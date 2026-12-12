@@ -7,26 +7,27 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <h1>Bank Receipt Check</h1>
-  <div class="working" aria-live="polite">
-    <span class="label">Entering</span>
-    <button id="prevDay" class="icon ghost" type="button" title="Previous day" aria-label="Previous day">‹</button>
-    <strong id="workingDate">–</strong>
-    <button id="nextDay" class="icon ghost" type="button" title="Next day" aria-label="Next day">›</button>
-    <button id="changeDate" class="ghost" type="button">Change date</button>
-  </div>
-  <span id="todayNote" class="today"></span>
-  <button id="openSettings" class="ghost" type="button">Settings</button>
-</header>
-
-<div class="layout">
-  <aside class="days" aria-label="Dates">
-    <h2>Dates</h2>
+<div class="app">
+  <aside class="side" aria-label="Dates">
+    <div class="brand"><span class="logo" aria-hidden="true">₹</span><h1>Bank Receipt Check</h1></div>
+    <h2 class="side-head">Dates</h2>
     <ul id="dayList"></ul>
+    <h2 class="side-head">App</h2>
+    <button id="openSettings" class="side-link" type="button"><span class="dot" aria-hidden="true"></span>Settings</button>
   </aside>
 
   <div class="page">
+    <header class="top">
+      <div class="working" aria-live="polite">
+        <span class="label">Entering</span>
+        <button id="prevDay" class="icon ghost" type="button" title="Previous day" aria-label="Previous day">‹</button>
+        <strong id="workingDate">–</strong>
+        <button id="nextDay" class="icon ghost" type="button" title="Next day" aria-label="Next day">›</button>
+        <button id="changeDate" class="ghost" type="button">Change date</button>
+      </div>
+      <span id="todayNote" class="today"></span>
+    </header>
+
     <section class="steps">
       <label class="field">Bank
         <select id="bank">
@@ -87,11 +88,11 @@
       <label class="field">Tally bank ledger for the other bank<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
     </div>
     <h3>For posting into Tally <span class="hint inline">(paste exactly as in Tally)</span></h3>
-    <table class="import-grid">
+    <table class="import-grid"><colgroup><col class="k"><col><col></colgroup>
       <thead><tr><th></th><th>SBI</th><th id="otherImportHead">Other bank</th></tr></thead>
       <tbody>
         <tr><th scope="row">Voucher type</th><td><input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></td><td><input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></td></tr>
-        <tr><th scope="row">Last serial number used <span class="hint inline">(the app also reads the latest from Tally and uses the higher)</span></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
+        <tr><th scope="row">Last serial number used<small>The app also reads the latest from Tally and uses the higher</small></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
         <tr><th scope="row">Ledger the entries go to</th><td><input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></td><td><input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank ledger the entries go to" autocomplete="off"></td></tr>
         <tr><th scope="row">Transaction type (bank allocation)</th><td><input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></td><td><input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></td></tr>
       </tbody>

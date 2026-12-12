@@ -123,17 +123,17 @@
   }
   function showSummary(e) {
     const onDate = e.statement.credits.filter((c) => c.date === working);
-    const card = (label, n, amount, kind = '', note = '') => `<div class="card ${kind}"><span>${esc(label)}</span><strong>${esc(String(n))}</strong><small>${amount == null ? '' : esc(money(amount))}${note ? ` · ${esc(note)}` : ''}</small></div>`;
-    let html = card(`Credit entries in the statement on ${dmy(working)}`, onDate.length, onDate.reduce((s, c) => s + c.amount, 0));
+    const card = (tone, label, n, amount, kind = '', note = '') => `<div class="card ${tone} ${kind}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(String(n))}</strong><small>${amount == null ? '' : esc(money(amount))}${note ? ` · ${esc(note)}` : ''}</small></div>`;
+    let html = card('c-blue', `Credit entries in the statement on ${dmy(working)}`, onDate.length, onDate.reduce((s, c) => s + c.amount, 0));
     if (e.result && e.result.summary) {
       const sm = e.result.summary;
-      html += card(`Receipts in Tally on ${dmy(working)}`, sm.tally.count, sm.tally.amount, '', e.result.ledger);
-      html += card('Already in Tally (cleared, will not be imported)', sm.cleared.count, sm.cleared.amount, 'ok');
-      html += card('Not in Tally yet (to import)', sm.toImport.count, sm.toImport.amount, sm.toImport.count ? 'attn' : '');
-      html += card('To check before import', sm.hold.count, sm.hold.amount, sm.hold.count ? 'bad' : '');
-      html += card('In Tally, not in the statement', sm.tallyOnly.count, sm.tallyOnly.amount, sm.tallyOnly.count ? 'bad' : '', sm.tallyNoUtr ? `${sm.tallyNoUtr} with no UTR in the narration` : '');
+      html += card('c-purple', `Receipts in Tally on ${dmy(working)}`, sm.tally.count, sm.tally.amount, '', e.result.ledger);
+      html += card('c-green', 'Already in Tally (cleared, will not be imported)', sm.cleared.count, sm.cleared.amount, 'ok');
+      html += card('c-amber', 'Not in Tally yet (to import)', sm.toImport.count, sm.toImport.amount, sm.toImport.count ? 'attn' : '');
+      html += card('c-red', 'To check before import', sm.hold.count, sm.hold.amount, sm.hold.count ? 'bad' : '');
+      html += card('c-cyan', 'In Tally, not in the statement', sm.tallyOnly.count, sm.tallyOnly.amount, sm.tallyOnly.count ? 'bad' : '', sm.tallyNoUtr ? `${sm.tallyNoUtr} with no UTR in the narration` : '');
     } else {
-      html += '<div class="card muted"><span>Next</span><strong>–</strong><small>Check with Tally to see which entries are already entered.</small></div>';
+      html += '<div class="card c-grey muted"><span><i class="pip" aria-hidden="true"></i>Next</span><strong>–</strong><small>Check with Tally to see which entries are already entered.</small></div>';
     }
     $('summary').innerHTML = html;
   }

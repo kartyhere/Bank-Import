@@ -154,7 +154,7 @@ function createWindow() {
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     title: `Bank Receipt Check ${app.getVersion()}`,
     autoHideMenuBar: true,
-    backgroundColor: '#F4F7F6',
+    backgroundColor: '#0E0F1F',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });

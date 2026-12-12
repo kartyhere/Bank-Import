@@ -76,6 +76,7 @@ tally.listen(0, '127.0.0.1', () => {
       const shown = await js(`[...document.querySelectorAll('[data-count]')].map((e) => e.textContent).join(',') + ' ' + document.querySelectorAll('#table tbody tr').length`);
       if (shown !== '1,1,1,1,1,1 2') return fail(`page shows ${shown}`);
       const summary = await js(`[...document.querySelectorAll('#summary .card strong')].map((e) => e.textContent).join(',')`);
+      if (process.env.SHOT_PAGE) fs.writeFileSync(process.env.SHOT_PAGE, (await wc.capturePage()).toPNG());
       if (summary !== '3,2,1,1,1,1') return fail(`summary shows ${summary}`);
       const cleared = await js(`(() => { document.querySelector('[data-tab="entered"]').click(); return document.querySelectorAll('#table .cleared').length; })()`);
       if (cleared !== 1) return fail(`cleared marks ${cleared}`);
@@ -116,6 +117,8 @@ tally.listen(0, '127.0.0.1', () => {
       // A ticked "To check" line posts too.
       const hold = await js(`window.brc.post('2026-12-10', 'sbi', [${JSON.stringify('KEY')}], false)`.replace('"KEY"', JSON.stringify(again.vouchers[0].key)));
       if (hold.posted !== 1 || hold.landedCount !== 1 || hold.landed[0].number !== 'RCT/0044') return fail(`to-check post ${JSON.stringify(hold.landed)}`);
+      if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());
+      if (process.env.SHOT_SET) { await js(`document.getElementById('postDialog').close(); document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
       console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back`);
       app.exit(0);
     } catch (err) { fail(err.message); }

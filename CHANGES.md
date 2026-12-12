@@ -1,3 +1,8 @@
+# 0.5.0 — New look
+- Dark navy design: sidebar with the dates and a highlighted current date, rounded panels, large figures over muted
+  labels, a coloured bar per summary tile (blue statement, purple Tally, green cleared, amber to import, red to check,
+  cyan in Tally only), blue gradient buttons. Poppins font bundled with the app (no web loading). Same behaviour.
+
 # 0.4.0 — Post receipts into Tally
 - "4. Post to Tally": reads Tally again for the date, previews each receipt (serial, date, amount, UTR, instrument date,
   narration) and the Tally company it posts into, and posts only after Post is pressed. "Not entered" lines come
