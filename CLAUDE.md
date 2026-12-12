@@ -46,6 +46,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   Layout (karty, 12 Dec 2026): `#recoBar` + `#recoSplit` are one screen tall (`calc(100vh - 70px)`) so the summary
   scrolls away; tables scroll on their own (`overscroll-behavior: contain`) and a wheel handler on `#recoSplit` scrolls
   the page first until the hovered side is fully in view. `#recoFocus` toggles `.reco-focus` (hides the summary).
+- Bank details on a posted receipt (`voucherXml`): NAME (unique), TRANSACTIONTYPE, PAYMENTFAVOURING, STATUS No and
+  PAYMENTMODE Transacted. Without PAYMENTMODE Tally's own BRS leaves the receipt out until it is re-saved on screen
+  (karty, 12 Dec 2026). `bankEntriesFrom` gives `bankDetails` (transacted / no-mode / none); reco marks no-mode lines.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

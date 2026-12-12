@@ -126,6 +126,11 @@ function buildVouchers(credits, date, cfg) {
   }));
 }
 
+// A name for the bank line that no other line has: the date, the statement line and a random part.
+function allocationName(v) {
+  const hash = require('node:crypto').createHash('sha1').update(String(v.key || '')).digest('hex').slice(0, 8);
+  return `brc-${tallyDate(v.date)}-${hash}-${require('node:crypto').randomUUID().slice(0, 8)}`;
+}
 function voucherXml(v) {
   const amt = rupees(v.amount);
   const d = tallyDate(v.date);
@@ -141,9 +146,16 @@ function voucherXml(v) {
     + '</ALLLEDGERENTRIES.LIST>'
     + '<ALLLEDGERENTRIES.LIST>'
     + `<LEDGERNAME>${xmlEscape(v.bankLedger)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-${amt}</AMOUNT>`
+    // The bank details as Tally fills them when a voucher is saved on its screen. Without
+    // PAYMENTMODE "Transacted" (and a name for the line) Tally keeps the line out of its bank
+    // reconciliation until the voucher is opened and saved again (karty, 12 Dec 2026).
     + '<BANKALLOCATIONS.LIST>'
     + `<DATE>${d}</DATE><INSTRUMENTDATE>${tallyDate(v.instrumentDate)}</INSTRUMENTDATE>`
-    + `<TRANSACTIONTYPE>${xmlEscape(v.transactionType)}</TRANSACTIONTYPE><INSTRUMENTNUMBER></INSTRUMENTNUMBER><BANKNAME></BANKNAME>`
+    + `<NAME>${xmlEscape(v.allocationName || allocationName(v))}</NAME>`
+    + `<TRANSACTIONTYPE>${xmlEscape(v.transactionType)}</TRANSACTIONTYPE>`
+    + `<PAYMENTFAVOURING>${xmlEscape(v.targetLedger)}</PAYMENTFAVOURING>`
+    + '<INSTRUMENTNUMBER></INSTRUMENTNUMBER><BANKNAME></BANKNAME>'
+    + '<STATUS>No</STATUS><PAYMENTMODE>Transacted</PAYMENTMODE>'
     + `<AMOUNT>-${amt}</AMOUNT>`
     + '</BANKALLOCATIONS.LIST>'
     + '</ALLLEDGERENTRIES.LIST>'

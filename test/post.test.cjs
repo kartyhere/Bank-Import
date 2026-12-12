@@ -35,10 +35,16 @@ test('a receipt voucher is built the way it is entered by hand', () => {
   assert.match(xml, /<VOUCHERNUMBER>RCT\/0043<\/VOUCHERNUMBER>/);
   assert.match(xml, /<LEDGERNAME>Suspense A\/c<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>1500.00<\/AMOUNT>/);
   assert.match(xml, /<LEDGERNAME>Test Bank<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><AMOUNT>-1500.00<\/AMOUNT><BANKALLOCATIONS.LIST>/);
-  assert.match(xml, /<INSTRUMENTDATE>20261209<\/INSTRUMENTDATE><TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE><INSTRUMENTNUMBER><\/INSTRUMENTNUMBER><BANKNAME><\/BANKNAME>/);
+  assert.match(xml, /<INSTRUMENTDATE>20261209<\/INSTRUMENTDATE><NAME>brc-20261210-[0-9a-f]{8}-[0-9a-f]{8}<\/NAME><TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE><PAYMENTFAVOURING>Suspense A\/c<\/PAYMENTFAVOURING><INSTRUMENTNUMBER><\/INSTRUMENTNUMBER><BANKNAME><\/BANKNAME>/);
+  // Without these Tally keeps the receipt out of its own bank reconciliation until it is saved again.
+  assert.match(xml, /<STATUS>No<\/STATUS><PAYMENTMODE>Transacted<\/PAYMENTMODE><AMOUNT>-1500.00<\/AMOUNT><\/BANKALLOCATIONS.LIST>/);
+  const [a, b] = P.buildVouchers([credit(), credit({ utr: '600000222222', description: 'other' })], '2026-12-10', cfg);
+  const names = P.importEnvelope([a, b], '').match(/<NAME>[^<]+<\/NAME>/g);
+  assert.equal(names.length, 2); assert.notEqual(names[0], names[1]);
   assert.doesNotMatch(xml, /BASICBUYERNAME|NAMEONRECEIPT/);
   const parsed = T.parseXml(xml);
   assert.equal(T.readVouchers(parsed).length, 1);
+  assert.deepEqual(T.readVouchers(parsed)[0].entries.find((e) => e.ledger === 'Test Bank').paymentModes, ['Transacted']);
 });
 
 test('text from the statement is escaped', () => {

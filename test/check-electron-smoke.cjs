@@ -200,6 +200,7 @@ tally.listen(0, '127.0.0.1', () => {
       if (hold.posted !== 1 || hold.landedCount !== 1 || hold.landed[0].number !== 'RCT/0047') return fail(`to-check post ${JSON.stringify(hold.landed)}`);
       const lastWrite = requests.filter((b) => /Import Data/.test(b)).pop();
       if (!/<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/.test(lastWrite) || !/<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE>/.test(writes[0])) return fail('transaction type by search not used');
+      if (!writes.concat([lastWrite]).every((w) => /<STATUS>No<\/STATUS><PAYMENTMODE>Transacted<\/PAYMENTMODE>/.test(w) && /<PAYMENTFAVOURING>Test Receipts<\/PAYMENTFAVOURING>/.test(w))) return fail('posted bank details have no payment mode');
       if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());
 
       // ---------- Bank reconciliation: read only, both sides, one date at a time ----------
@@ -224,6 +225,9 @@ tally.listen(0, '127.0.0.1', () => {
       if (rr.s !== 'Matched,Matched,Matched,Matched,Not in Tally') return fail(`reco statement ${JSON.stringify(rr)}`);
       if (rr.t !== 'Matched,Not in bank,Matched,Matched,Matched,Not in bank') return fail(`reco tally ${JSON.stringify(rr)}`);
       if (rr.cards !== '₹8,741.00|₹9,099.00|4|₹0.00') return fail(`reco cards ${rr.cards}`);
+      // P1's bank details have no payment mode while the posted receipts have one: flagged.
+      const gap = await js(`[...document.querySelectorAll('#recoTTable small.brs-gap')].map((e) => e.closest('td').querySelector('b').textContent).join(',') + '|' + /Not in Tally BRS/.test(document.getElementById('recoSummary').textContent)`);
+      if (gap !== 'P1|true') return fail(`not in Tally BRS flag ${gap}`);
       const res = await js(`window.brc.recoGet('sbi')`);
       const hows = res.result.pairs.map((p) => p.how).sort().join(',');
       if (hows !== 'Amount and date,Cheque no.,UTR,UTR') return fail(`reco matched by ${hows}`);

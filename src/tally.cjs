@@ -336,7 +336,11 @@ function readVouchers(root) {
       const instruments = allocs.map((b) => val(b, 'INSTRUMENTNUMBER')).filter(Boolean);
       const instrumentDates = allocs.map((b) => tallyToIso(val(b, 'INSTRUMENTDATE'))).filter(Boolean);
       const bankersDates = allocs.map((b) => tallyToIso(val(b, 'BANKERSDATE'))).filter(Boolean);
-      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates };
+      // Tally's own bank reconciliation lists a bank line only when its bank details say it was
+      // transacted. A voucher saved on Tally's screen gets PAYMENTMODE "Transacted"; one imported
+      // without it does not show there until it is opened and saved again.
+      const paymentModes = allocs.map((b) => val(b, 'PAYMENTMODE')).filter(Boolean);
+      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates, allocations: allocs.length, paymentModes };
     }).filter((e) => e.ledger);
     return {
       date: tallyToIso(val(v, 'DATE')),
@@ -409,7 +413,8 @@ function bankEntriesFrom(vouchers, ledger, day) {
     out.push({
       date: v.date || day, voucher: v.number, type: v.type, narration: v.narration, amount: net,
       instruments: own.flatMap((e) => e.instruments || []), instrumentDates: own.flatMap((e) => e.instrumentDates || []),
-      bankersDate: own.flatMap((e) => e.bankersDates || [])[0] || '', parties: [...new Set(others)]
+      bankersDate: own.flatMap((e) => e.bankersDates || [])[0] || '', parties: [...new Set(others)],
+      bankDetails: !own.some((e) => e.allocations) ? 'none' : own.some((e) => (e.paymentModes || []).length) ? 'transacted' : 'no-mode'
     });
   }
   return out;

@@ -273,6 +273,7 @@ button.link:hover:not(:disabled) { background: none; border: 0; text-decoration:
 .reco-table td.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reco-table td small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reco-table td b { font-weight: 500; }
+.reco-table td small.brs-gap { color: var(--warn); font-weight: 500; }
 .reco-table tr[data-pair] { cursor: pointer; }
 .reco-table tr.is-matched td { color: var(--muted); }
 .reco-table tr.is-matched td b { color: var(--muted); }

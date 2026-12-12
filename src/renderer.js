@@ -626,16 +626,25 @@
       return;
     }
     const f = { vch: $('ftVch').value, name: $('ftName').value, amt: $('ftAmount').value, text: $('ftText').value, dir: $('ftDir').value, st: $('ftStatus').value };
+    const gap = brsGap(r);
     const shown = r.tally.filter((t) => has(t.voucher, f.vch) && has(`${(t.parties || []).join(' ')} ${t.type || ''}`, f.name) && amountMatches(t.amount, f.amt) && has(`${t.narration || ''} ${(t.instruments || []).join(' ')}`, f.text) && dirOk(t.amount, f.dir) && statusOk(maps.t.has(t.id), f.st));
     const rows = shown.map((t) => {
       const p = maps.t.get(t.id);
       const status = p ? `<span class="pill ok" title="Matched by ${esc(HOW[p.how] || p.how)}${p.gap ? `, ${p.gap} day(s) apart` : ''}">Matched</span>` : '<span class="pill bad">Not in bank</span>';
       const inst = [(t.instruments || []).length ? `Instrument no. ${t.instruments.join(', ')}` : '', (t.instrumentDates || []).filter(Boolean).length ? `instrument date ${t.instrumentDates.filter(Boolean).map(dmy).join(', ')}` : '', t.bankersDate ? `bank date ${dmy(t.bankersDate)}` : ''].filter(Boolean).join(' · ');
       const party = (t.parties || []).join('; ');
-      return `<tr class="${p ? 'is-matched' : 'is-open'} ${picked && (picked === t.id || (p && picked === p.s)) ? 'is-picked' : ''}" data-id="${esc(t.id)}"${p ? ` data-pair="${esc(p.s)}" tabindex="0"` : ''}><td>${dmy(t.date)}</td><td class="clip" title="${esc(t.type)} ${esc(t.voucher)}"><b>${esc(t.voucher || '–')}</b><small>${esc(t.type || '')}</small></td><td class="clip" title="${esc([party, t.narration, inst].filter(Boolean).join('\n'))}">${esc(party || '–')}<small>${esc(t.narration || '')}${inst ? ` · ${esc(inst)}` : ''}</small></td><td class="num">${t.amount > 0 ? money(t.amount) : ''}</td><td class="num">${t.amount < 0 ? money(-t.amount) : ''}</td><td>${status}</td></tr>`;
+      const out = gap.has(t.id);
+      return `<tr class="${p ? 'is-matched' : 'is-open'} ${picked && (picked === t.id || (p && picked === p.s)) ? 'is-picked' : ''}" data-id="${esc(t.id)}"${p ? ` data-pair="${esc(p.s)}" tabindex="0"` : ''}><td>${dmy(t.date)}</td><td class="clip" title="${esc(t.type)} ${esc(t.voucher)}${out ? '\nNot in Tally\'s own bank reconciliation yet: its bank details have no payment mode. Open it in Tally and save it once.' : ''}"><b>${esc(t.voucher || '–')}</b><small${out ? ' class="brs-gap"' : ''}>${out ? 'Not in Tally BRS' : esc(t.type || '')}</small></td><td class="clip" title="${esc([party, t.narration, inst].filter(Boolean).join('\n'))}">${esc(party || '–')}<small>${esc(t.narration || '')}${inst ? ` · ${esc(inst)}` : ''}</small></td><td class="num">${t.amount > 0 ? money(t.amount) : ''}</td><td class="num">${t.amount < 0 ? money(-t.amount) : ''}</td><td>${status}</td></tr>`;
     }).join('');
     $('recoTCount').textContent = `${shown.length === r.tally.length ? '' : `${shown.length} of `}${r.tally.length} entr${r.tally.length === 1 ? 'y' : 'ies'} · ${r.ledger}`;
     $('recoTTable').innerHTML = `<table><colgroup><col class="w-date"><col class="w-vch"><col><col class="w-amt"><col class="w-amt"><col class="w-st"></colgroup><thead><tr><th>Date</th><th>Vch no.</th><th>Ledger and narration</th><th class="num">Dr (in)</th><th class="num">Cr (out)</th><th>Status</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${r.tally.length ? 'No entry matches the filters.' : 'Tally has no entries in this ledger in the period.'}</td></tr>`}</tbody></table>`;
+  }
+  // Entries whose bank details have no payment mode, when others in the period have one: Tally's
+  // own bank reconciliation leaves these out until they are opened and saved in Tally.
+  function brsGap(r) {
+    const list = r.tally || [];
+    if (!list.some((t) => t.bankDetails === 'transacted')) return new Set();
+    return new Set(list.filter((t) => t.bankDetails === 'no-mode').map((t) => t.id));
   }
   function recoSummary() {
     const r = reco.result; const el = $('recoSummary');
@@ -668,6 +677,8 @@
     if (!known(b.bankClosing)) notes.push('The statement has no balance column, so its closing balance is not known.');
     if (r.outside) notes.push(`${r.outside} statement line(s) outside ${dmy(r.from)} to ${dmy(r.to)} were left out.`);
     if (known(diff) && diff !== 0) notes.push('A difference left usually means an unmatched item from before this period, or an entry with a different amount in Tally than in the bank.');
+    const gapN = brsGap(r).size;
+    if (gapN) notes.push(`<span class="warn">${gapN} Tally entr${gapN === 1 ? 'y is' : 'ies are'} marked "Not in Tally BRS": the bank details have no payment mode, so Tally's own bank reconciliation leaves ${gapN === 1 ? 'it' : 'them'} out. Open ${gapN === 1 ? 'it' : 'each one'} in Tally and save once (Enter through to the end); receipts posted from 0.9.8 on are not affected.</span>`);
     notes.push(`Matched by cheque number, then UTR, then the same amount within 3 days. Read only: nothing was written to Tally.`);
     html += `<p class="hint">${notes.join(' ')}</p>`;
     el.innerHTML = html; el.hidden = false;

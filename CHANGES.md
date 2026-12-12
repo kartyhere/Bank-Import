@@ -1,3 +1,14 @@
+# 0.9.8 — Posted receipts show in Tally's own bank reconciliation
+- Why they were missing: the bank details the app sent with each receipt had the date, instrument date and
+  transaction type, but not the payment mode. Tally's bank reconciliation lists a bank line only when its payment mode
+  is "Transacted". Saving the voucher on Tally's screen fills that in, which is why opening it and pressing Enter
+  through to the end made it appear.
+- Receipts posted from now on carry the bank details the way Tally's screen saves them: payment mode Transacted,
+  status, a name for the bank line and the favouring name (the ledger the entry goes to).
+- Receipts posted before this version stay as they are: the app does not change vouchers already in Tally. The bank
+  reconciliation now marks them "Not in Tally BRS" (when other entries in the period have a payment mode), with a note
+  in the summary, so you can open each one in Tally and save it once.
+
 # 0.9.7 — Reconciliation tables get the screen
 - The two tables (Bank statement and Tally bank ledger) together are now one screen tall. Scroll down and the
   summary moves up and out of view, so both tables fill the screen. Each table scrolls on its own, with its column

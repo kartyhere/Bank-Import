@@ -79,3 +79,11 @@ test('bank entries: money in and out of the bank ledger, with the instrument num
   const list = T.bankEntriesFrom(T.readVouchers(T.parseXml(xml)), 'test bank', '2026-12-11');
   assert.deepEqual(list.map((e) => [e.voucher, e.amount, e.instruments.join(), e.parties.join()]), [['P1', -500000, '123456', 'Test Rent'], ['R1', 15000, '', 'Test Party']]);
 });
+
+test('bank entries say whether Tally will list them in its own bank reconciliation', () => {
+  const alloc = (mode) => `<BANKALLOCATIONS.LIST><TRANSACTIONTYPE>e-Fund Transfer</TRANSACTIONTYPE>${mode ? `<PAYMENTMODE>${mode}</PAYMENTMODE>` : ''}<AMOUNT>-1.00</AMOUNT></BANKALLOCATIONS.LIST>`;
+  const v = (no, extra) => `<VOUCHER VCHTYPE="Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1.00</AMOUNT>${extra}</ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Party</LEDGERNAME><AMOUNT>1.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>`;
+  const xml = `<ENVELOPE><BODY><DATA><COLLECTION>${v('R1', alloc('Transacted'))}${v('R2', alloc(''))}${v('R3', '')}</COLLECTION></DATA></BODY></ENVELOPE>`;
+  const got = T.bankEntriesFrom(T.readVouchers(T.parseXml(xml)), 'Test Bank', '2026-12-10').map((e) => `${e.voucher}:${e.bankDetails}`);
+  assert.deepEqual(got, ['R1:transacted', 'R2:no-mode', 'R3:none']);
+});
