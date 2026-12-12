@@ -225,8 +225,11 @@ async function post(settings, planned, keys, { send = Tally.postXml, onProgress 
     chosen.forEach((v, i) => { v.number = numbers[i]; });
   }
   const done = []; let failed = null;
+  // Never a number Tally already has for this voucher type (as read for the plan, just before posting).
+  const taken = new Set((planned.takenNumbers || []).map((n) => String(n).trim().toUpperCase()));
   for (const [i, v] of chosen.entries()) {
     onProgress({ done: i, total: chosen.length, posted: done.length });
+    if (v.number && taken.has(String(v.number).trim().toUpperCase())) { failed = { voucher: v, message: `Tally already has a "${planned.voucherType}" voucher numbered ${v.number}, so it was not posted.` }; break; }
     let r;
     try { r = await send(s, importEnvelope([v], planned.company || s.company)); } catch (error) { failed = { voucher: v, message: error.message }; break; }
     if (r.created !== 1 || r.errors) { failed = { voucher: v, message: r.messages.join(' ') || `Tally created ${r.created} voucher(s) and reported ${r.errors} error(s).` }; break; }

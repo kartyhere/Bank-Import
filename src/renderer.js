@@ -407,6 +407,11 @@
     sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
     try {
       const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''));
+      if (r.moved) {
+        showPlan(r.plan);
+        sayIn('postMessage', `Nothing was posted. The last "${r.plan.voucherType}" number in Tally changed from ${r.was} to ${r.plan.lastSerial} since the preview, so the serial numbers below are new. Check them and press Post again.`, 'bad');
+        return;
+      }
       day = r.day;
       settings = await api.getSettings();
       const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td><td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');

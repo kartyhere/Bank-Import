@@ -148,8 +148,8 @@ tally.listen(0, '127.0.0.1', () => {
       await js(`document.getElementById('postTally').click()`);
       await wait(1000);
       const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent, last: document.getElementById('postLast').hidden ? '' : document.querySelector('#postLast .le-f.big b').textContent, notes: document.getElementById('postNotes').textContent })`);
-      const moved = await js(`window.brc.post('2026-12-10', 'sbi', ['x'], true, 'RCT/0040').then(() => 'posted', (e) => e.message)`);
-      if (!/now RCT\/0045, not RCT\/0040 as in the preview.*Nothing was posted/.test(moved) || requests.some((b) => /Import Data/.test(b))) return fail(`serial guard ${moved}`);
+      const moved = await js(`window.brc.post('2026-12-10', 'sbi', ['x'], true, 'RCT/0040').then((r) => [r.moved, r.was, r.plan.lastSerial, r.plan.vouchers[0].number].join(' '), (e) => e.message)`);
+      if (moved !== 'true RCT/0040 RCT/0045 RCT/0046' || requests.some((b) => /Import Data/.test(b))) return fail(`serial guard ${moved}`);
       if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0046' || pv.last !== 'RCT/0045' || !/RCT\/0045, the last "Receipt" voucher number in Tally/.test(pv.notes)) return fail(`preview ${JSON.stringify(pv)}`);
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());

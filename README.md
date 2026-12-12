@@ -75,7 +75,9 @@ numbering in Tally, Tally numbers it. Otherwise the next number is the voucher t
 The app reads that voucher type's vouchers one date per request, from today back to the latest date that has one (up
 to 31 days back), plus the date being entered, and takes the highest number in the form the latest ones use. Only the
 voucher number, date, narration and ledger lines are read. The last serial in Settings is used only when Tally has no
-voucher of that type in that time. If the number changed between the preview and pressing Post, nothing is posted.
+voucher of that type in that time. Tally reserves no numbers while you check or preview. If the number changed between the preview and pressing
+Post, nothing is posted and the preview shows the new numbers to confirm again. A number Tally already has for the
+voucher type is never sent.
 After posting, Settings keeps the last number used.
 
 ## The four tabs

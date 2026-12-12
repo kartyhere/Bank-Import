@@ -268,3 +268,14 @@ test('lastEntry: the voucher type\'s last number, any ledger, one date at a time
   const none = await P.lastEntry({}, 'Bank Receipt', '2026-10-01', { tally, today: '2026-10-01' });
   assert.equal(none.found, false); assert.equal(asked.length, P.LOOK_BACK_DAYS + 1);
 });
+
+test('posting never sends a number Tally already has for the voucher type', async () => {
+  const { tally } = fakeTally();
+  const p = await P.plan(settings, 'sbi', '2026-12-10', [credit(), credit({ row: 26, description: 'NEFT 600000555555', amount: 3000, utr: '555555' })], {}, { tally });
+  p.takenNumbers = ['rct/0044'];
+  const bodies = [];
+  const r = await P.post(settings, p, p.vouchers.map((v) => v.key), { send: async (_s, xml) => { bodies.push(xml); return { created: 1, errors: 0, messages: [] }; } });
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(r.done.map((v) => v.number), ['RCT/0043']);
+  assert.match(r.failed.message, /already has a "Bank Receipt" voucher numbered RCT\/0044/);
+});

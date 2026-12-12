@@ -162,10 +162,11 @@ handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
     s = saveSettings({ backupConfirmed: true });
   }
   const p = await Post.plan(s, b, date, entry.statement.credits, entry.posted || {}, { today: Days.today() });
-  // The serial numbers must be the ones shown in the preview: if Tally's last number for the voucher type moved since,
-  // nothing is posted.
+  // Tally reserves no numbers for a preview: the plan above read the voucher type's last number again just now. If it
+  // moved since the preview (someone entered a voucher of that type), nothing is posted and the preview comes back with
+  // the new numbers to confirm again.
   if (!p.autoNumber && typeof expectSerial === 'string' && expectSerial.trim().toUpperCase() !== String(p.lastSerial || '').trim().toUpperCase()) {
-    throw new Error(`The last "${p.voucherType}" number in Tally is now ${p.lastSerial}, not ${expectSerial} as in the preview (someone may have entered a voucher). Nothing was posted. Open the preview again.`);
+    return { moved: true, was: expectSerial, plan: publicPlan(p, s) };
   }
   const wanted = keys.map(String);
   const gone = wanted.filter((k) => !p.vouchers.some((v) => v.key === k));

@@ -1,3 +1,9 @@
+# 0.9.4 — Numbers checked again at Post
+- Tally reserves no voucher numbers for a check or a preview. When you press Post, the app reads the voucher type's
+  last number again; if it moved since the preview (someone entered a voucher of that type), nothing is posted and the
+  preview comes back with the new serial numbers for you to check and confirm again.
+- A number Tally already has for the voucher type is never sent: posting stops before it.
+
 # 0.9.3 — Serial numbers from the voucher type
 - The next serial number now comes from the voucher type in Settings, as Tally's Display > Statistics shows it, not
   from the bank ledger. Every voucher of that type counts, whichever ledger it uses (including cancelled ones, which

@@ -34,7 +34,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - `src/post.cjs` the receipt voucher (Dr bank with bank allocation, Cr the pasted ledger, no bill-wise), serial numbers
   (Tally's own when Automatic, else the voucher type's last number in Tally, any ledger, as Statistics shows it: read with
   `fetchTypeVouchers` one date per request from today back, up to 31 days, plus the date being entered; the pasted last
-  serial only when Tally has none; `post:run` refuses if the number moved since the preview), the plan (fresh read of Tally) and posting one voucher per request.
+  serial only when Tally has none; `post:run` returns `{moved, plan}` with fresh numbers if it moved since the preview; `post` stops before a number in
+  `takenNumbers`), the plan (fresh read of Tally) and posting one voucher per request.
 - Transaction type per line: search rules `<bank>TypeRules` in settings (`cleanRules`, `typeFor` in `src/tally.cjs`),
   first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
   posting always passes through the confirmation pop-up.
