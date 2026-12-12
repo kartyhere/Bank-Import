@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Bank Receipt Check</title>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="#141416"/>
+  <path d="M70 50 a12 12 0 0 1 12 -12 h92 a12 12 0 0 1 12 12 v150 l-14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 z" fill="#FFFFFF"/>
+  <rect x="92" y="70" width="72" height="12" rx="6" fill="#141416"/>
+  <rect x="92" y="98" width="52" height="10" rx="5" fill="#C9CDD4"/>
+  <rect x="92" y="122" width="62" height="10" rx="5" fill="#C9CDD4"/>
+  <rect x="92" y="146" width="40" height="10" rx="5" fill="#C9CDD4"/>
+  <circle cx="178" cy="178" r="46" fill="#2F5BFF" stroke="#141416" stroke-width="12"/>
+  <path d="M158 179 l14 14 l27 -29" fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

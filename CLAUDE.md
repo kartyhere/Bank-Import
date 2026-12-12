@@ -26,6 +26,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - `src/style.css` Day and Night themes as CSS variables on `html[data-theme]` (Day default; the choice is kept in
   localStorage `brc-theme` by `renderer.js`); check both themes after any style change; Poppins woff2 files bundled in `src/fonts/` (SIL OFL, `src/fonts/OFL.txt`); CSP
   `font-src 'self'`, never load fonts from the web.
+- Logo: `build/logo.svg` (the same mark is inline in `src/index.html`, coloured by theme); `build/icon.ico` is the
+  Windows icon (package.json build.win.icon), rebuilt with `scripts/render-logo.cjs` then `scripts/make-ico.py`.
 - `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.
 - `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
 - `src/tally.cjs` Tally XML connection taken from BOH `src/payment/tally-journal.cjs`, plus the create-only write guard.

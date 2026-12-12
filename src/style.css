@@ -15,7 +15,7 @@
   --bg: #F3F4F6; --side: #FFFFFF; --panel: #FFFFFF; --panel-2: #F4F5F7; --field: #FFFFFF; --line: #E4E6EA; --line-soft: #ECEEF1;
   --ink: #111214; --muted: #6B7079; --faint: #9AA0A8;
   --accent: #2F5BFF; --accent-hover: #2149E8; --accent-ink: #FFFFFF; --accent-soft: #EAF0FF;
-  --solid: #141416; --solid-ink: #FFFFFF; --solid-muted: #A9ADB5; --solid-bad: #FF8A9C; --solid-ok: #5BE08F;
+  --solid: #141416; --solid-ink: #FFFFFF; --solid-muted: #A9ADB5; --solid-bad: #FF8A9C; --solid-ok: #5BE08F; --logo-line: #C9CDD4;
   --ok: #15A34A; --bad: #E0294A; --warn: #C76A08; --blue: #2F5BFF; --purple: #7C4DDB; --cyan: #0A8DAA;
   --ok-soft: #EAF8EF; --bad-soft: #FDEDF0; --warn-soft: #FFF3E8; --warn-line: #FAD9BE;
   --mark: #FFE9B8; --shadow: 0 1px 2px rgba(16, 18, 24, .05); --pop-shadow: 0 24px 60px rgba(16, 18, 24, .18); --backdrop: rgba(20, 22, 28, .35);
@@ -28,7 +28,7 @@
   --bg: #0B0B0D; --side: #121214; --panel: #161618; --panel-2: #1E1E21; --field: #121214; --line: #2A2A2E; --line-soft: #222225;
   --ink: #F2F3F5; --muted: #9A9DA5; --faint: #6C6F77;
   --accent: #4A72FF; --accent-hover: #5E82FF; --accent-ink: #FFFFFF; --accent-soft: #1A2240;
-  --solid: #F2F3F5; --solid-ink: #111214; --solid-muted: #5B5E66; --solid-bad: #B8173A; --solid-ok: #0E7A3B;
+  --solid: #F2F3F5; --solid-ink: #111214; --solid-muted: #5B5E66; --solid-bad: #B8173A; --solid-ok: #0E7A3B; --logo-line: #4A4D55;
   --ok: #3DD68C; --bad: #FF6B85; --warn: #FFB547; --blue: #6E8EFF; --purple: #B094FF; --cyan: #3CCFEA;
   --ok-soft: #12261C; --bad-soft: #2A1419; --warn-soft: #2A1E10; --warn-line: #4A3418;
   --mark: #5A4512; --shadow: none; --pop-shadow: 0 24px 60px rgba(0, 0, 0, .6); --backdrop: rgba(0, 0, 0, .6);
@@ -44,7 +44,12 @@ body { margin: 0; height: 100vh; background: var(--bg); }
 .side { width: 232px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 20px 14px 16px; display: flex; flex-direction: column; overflow: auto; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 16px; border-bottom: 1px solid var(--line-soft); margin-bottom: 6px; }
 .brand h1 { font-size: 15px; white-space: nowrap; font-weight: 600; margin: 0; }
-.logo { width: 30px; height: 30px; border-radius: 8px; background: var(--solid); color: var(--solid-ink); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+.logo { width: 32px; height: 32px; flex: none; display: block; }
+.logo .lg-bg { fill: var(--solid); }
+.logo .lg-paper { fill: var(--solid-ink); }
+.logo .lg-line { fill: var(--logo-line); }
+.logo .lg-tick { fill: #2F5BFF; stroke: var(--solid); stroke-width: 12; }
+.logo .lg-mark { fill: none; stroke: #FFFFFF; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
 .side-head { font-size: 10.5px; font-weight: 500; color: var(--faint); text-transform: uppercase; letter-spacing: .1em; margin: 16px 8px 6px; }
 .side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .side li button { width: 100%; text-align: left; background: transparent; color: var(--muted); border: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; box-shadow: none; }

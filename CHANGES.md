@@ -1,3 +1,8 @@
+# 0.8.1 — New logo
+- New logo: a receipt with a blue check mark on a rounded square. It is in the sidebar (black in Day, white in Night)
+  and is the Windows app icon. Source `build/logo.svg`; `scripts/render-logo.cjs` and `scripts/make-ico.py` rebuild
+  `build/icon.png` and `build/icon.ico` (16 to 256 px).
+
 # 0.8.0 — New look: Day and Night
 - Simple, light design with small highlights: white panels with thin borders, black text over muted grey labels, one
   blue button for the main action (Post to Tally) and plain outlined buttons for the rest, a filled current date in
