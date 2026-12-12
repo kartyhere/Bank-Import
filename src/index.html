@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta charset="utf-8">
+<title>Bank Receipt Check</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Bank Receipt Check</h1>
+  <p class="sub">Checks one day's bank credits against the receipts in Tally. Reads Tally only, never changes it.</p>
+  <button id="openSettings" class="ghost" type="button">Settings</button>
+</header>
+
+<section class="steps">
+  <label class="field">Bank
+    <select id="bank">
+      <option value="sbi">SBI</option>
+      <option value="other" id="otherOption">Other bank</option>
+    </select>
+  </label>
+  <button id="openStatement" type="button">1. Open statement</button>
+  <button id="check" type="button" disabled>2. Check with Tally</button>
+  <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
+  <span id="busy" class="busy" hidden>Working…</span>
+</section>
+
+<p id="message" class="message" role="status" aria-live="polite"></p>
+<p id="fileInfo" class="info"></p>
+
+<nav class="tabs" role="tablist" id="tabs" hidden>
+  <button role="tab" data-tab="notEntered" type="button">Not entered <span class="count" data-count="notEntered"></span></button>
+  <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
+  <button role="tab" data-tab="entered" type="button">Entered <span class="count" data-count="entered"></span></button>
+  <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
+</nav>
+
+<main id="table" class="table-wrap"></main>
+
+<dialog id="settings">
+  <form id="settingsForm">
+    <h2>Settings</h2>
+    <p class="hint">Tally Prime must be open with the company loaded, and F1 Help › Settings › Connectivity set to "Both" or "Server" on this port.</p>
+    <div class="grid">
+      <label class="field">Tally computer (name or IP)<input id="host" autocomplete="off"></label>
+      <label class="field">Port<input id="port" inputmode="numeric" autocomplete="off"></label>
+      <label class="field wide">Company (leave blank for the one open in Tally)<input id="company" list="companyList" autocomplete="off"></label>
+      <label class="field wide">Tally bank ledger for SBI<input id="sbiLedger" list="ledgerList" autocomplete="off"></label>
+      <label class="field">Name of the other bank<input id="otherName" autocomplete="off"></label>
+      <label class="field">Tally bank ledger for the other bank<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
+    </div>
+    <datalist id="companyList"></datalist>
+    <datalist id="ledgerList"></datalist>
+    <p id="settingsMessage" class="message" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button id="testTally" type="button" class="ghost">Test connection</button>
+      <button id="loadLedgers" type="button" class="ghost">Load ledger names</button>
+      <span class="spacer"></span>
+      <button id="closeSettings" type="button" class="ghost">Close</button>
+      <button id="saveSettings" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+<script src="renderer.js"></script>
+</body>
+</html>

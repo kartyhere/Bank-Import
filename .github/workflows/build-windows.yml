@@ -1,0 +1,49 @@
+name: Build Windows .exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'   # no code-signing certificate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build portable .exe
+        run: npx electron-builder --win portable --x64 --publish never
+
+      - name: Read version
+        shell: bash
+        run: echo "APP_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      # The .exe goes on the Releases page as v<version> (same pattern as BOH). Pushing again with the same
+      # version replaces that release's .exe.
+      - name: Publish .exe to Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${APP_VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.exe --clobber
+          else
+            gh release create "$tag" dist/*.exe --title "Bank Receipt Check ${APP_VERSION}" --notes "Windows build of commit ${GITHUB_SHA::7}. See CHANGES.md." --target "$GITHUB_SHA"
+          fi

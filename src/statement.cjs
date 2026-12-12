@@ -1,0 +1,142 @@
+'use strict';
+// Reads a bank statement (Excel or CSV): finds the heading row wherever it is, then reads the credit lines below it.
+// Debits are left out: payments are entered in Tally by hand.
+const XLSX = require('xlsx');
+
+const HEAD_SCAN_ROWS = 80;
+const norm = (v) => String(v == null ? '' : v).replace(/ /g, ' ').replace(/[.:]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// Heading words, compared after norm(). Order inside a list = preference.
+const HEADS = {
+  date: ['txn date', 'transaction date', 'tran date', 'date', 'value date', 'post date', 'posting date'],
+  description: ['description', 'narration', 'particulars', 'transaction remarks', 'remarks', 'transaction details', 'details'],
+  ref: ['ref no/cheque no', 'ref no / cheque no', 'chq/ref no', 'chq / ref no', 'cheque no', 'chq no', 'ref no', 'reference no', 'reference', 'utr no', 'utr'],
+  credit: ['credit', 'credit amount', 'credit amt', 'cr amount', 'deposit', 'deposits', 'deposit amt', 'deposit amount', 'credits'],
+  debit: ['debit', 'debit amount', 'debit amt', 'dr amount', 'withdrawal', 'withdrawals', 'withdrawal amt', 'withdrawal amount', 'debits'],
+  amount: ['amount', 'transaction amount', 'txn amount', 'amount (inr)', 'amount(inr)'],
+  drcr: ['dr/cr', 'cr/dr', 'dr / cr', 'cr / dr', 'type', 'transaction type', 'debit/credit']
+};
+
+function findColumns(row) {
+  const cells = row.map(norm);
+  const pick = (names) => {
+    for (const n of names) { const i = cells.indexOf(n); if (i >= 0) return i; }
+    return -1;
+  };
+  return {
+    date: pick(HEADS.date), description: pick(HEADS.description), ref: pick(HEADS.ref),
+    credit: pick(HEADS.credit), debit: pick(HEADS.debit), amount: pick(HEADS.amount), drcr: pick(HEADS.drcr)
+  };
+}
+const usable = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || (c.amount >= 0 && c.drcr >= 0));
+
+function findHeading(rows) {
+  for (let r = 0; r < Math.min(rows.length, HEAD_SCAN_ROWS); r += 1) {
+    const cols = findColumns(rows[r] || []);
+    if (usable(cols)) return { row: r, cols };
+  }
+  return null;
+}
+
+// ---------- values ----------
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+const pad = (n) => String(n).padStart(2, '0');
+function isoDate(y, m, d) {
+  if (y < 100) y += 2000;
+  const t = Date.UTC(y, m - 1, d);
+  const dt = new Date(t);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+// Dates arrive as Excel serial numbers (SBI), JS dates, or text in Indian day-month-year order.
+function toIsoDate(value) {
+  if (value == null || value === '') return '';
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return isoDate(value.getFullYear(), value.getMonth() + 1, value.getDate());
+  if (typeof value === 'number' || /^\d{5}(\.\d+)?$/.test(String(value).trim())) {
+    const serial = Math.floor(Number(value));
+    if (serial < 20000 || serial > 80000) return '';
+    const dt = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+    return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+  }
+  const s = String(value).trim();
+  let m = /^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{2,4})\b/.exec(s);
+  if (m) return isoDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = /^(\d{1,2})[\/\-. ]*([A-Za-z]{3,4})[A-Za-z]*[\/\-. ,]*(\d{2,4})\b/.exec(s);
+  if (m && MONTHS[m[2].toLowerCase()]) return isoDate(Number(m[3]), MONTHS[m[2].toLowerCase()], Number(m[1]));
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return isoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  return '';
+}
+
+// Amount in paise, or null when the cell has no amount.
+function toPaise(value) {
+  if (value == null) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value * 100) : null;
+  const s = String(value).replace(/[₹,\s]/g, '').replace(/(cr|dr|inr|rs\.?)$/i, '').replace(/^(inr|rs\.?)/i, '');
+  if (!s || s === '-') return null;
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+
+// ---------- UTR ----------
+// The six digits used to match: the last six digits of the number after "UTR NO" (also "UTR No.", "UTR:", "UTR-");
+// else the last six digits of the longest run of digits in the description; else none (the line goes to "To check").
+const UTR_RE = /\bUTR\s*(?:NO|NUMBER|NUM)?\s*[.:#\-]*\s*([A-Z0-9]*\d[A-Z0-9]*)/i;
+function extractUtr(description) {
+  const text = String(description || '');
+  const m = UTR_RE.exec(text);
+  if (m) {
+    const digits = m[1].replace(/\D/g, '');
+    if (digits.length >= 6) return { utr: digits.slice(-6), from: 'UTR number' };
+  }
+  const runs = text.match(/\d+/g) || [];
+  let best = '';
+  for (const r of runs) if (r.length > best.length) best = r;
+  if (best.length >= 6) return { utr: best.slice(-6), from: 'longest number' };
+  return { utr: '', from: '' };
+}
+
+// ---------- reading ----------
+function rowsFromBuffer(buffer, fileName = '') {
+  const book = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: /\.csv$/i.test(fileName) });
+  return book.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: '', blankrows: true }) }));
+}
+
+function readStatement(buffer, fileName = '') {
+  const sheets = rowsFromBuffer(buffer, fileName);
+  for (const sheet of sheets) {
+    const head = findHeading(sheet.rows);
+    if (!head) continue;
+    const { cols } = head;
+    const credits = []; const skipped = { debit: 0, noAmount: 0, noDate: [] };
+    let blankRun = 0;
+    for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
+      const row = sheet.rows[r] || [];
+      if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && credits.length) break; continue; }
+      blankRun = 0;
+      let credit = null;
+      if (cols.credit >= 0) credit = toPaise(row[cols.credit]);
+      else {
+        const amt = toPaise(row[cols.amount]);
+        const kind = norm(row[cols.drcr]);
+        credit = amt != null && /^(cr|c|credit|deposit)/.test(kind) ? Math.abs(amt) : null;
+      }
+      if (!credit || credit <= 0) {
+        const debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
+        if (debit && debit > 0) skipped.debit += 1; else skipped.noAmount += 1;
+        continue;
+      }
+      const date = toIsoDate(row[cols.date]);
+      const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
+      if (!date) { skipped.noDate.push({ row: r + 1, description }); continue; }
+      const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
+      const { utr, from } = extractUtr(description);
+      credits.push({ row: r + 1, date, description, ref, amount: credit, utr, utrFrom: from });
+    }
+    const days = [...new Set(credits.map((c) => c.date))].sort();
+    return { sheet: sheet.name, headingRow: head.row + 1, credits, days, skipped };
+  }
+  throw new Error('Could not find the heading row. The statement needs columns for the date, the description and the credit amount (for example "Txn Date", "Description", "Credit").');
+}
+
+module.exports = { readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };

@@ -1,0 +1,305 @@
+'use strict';
+// Read-only connection to Tally Prime's XML server, taken from BOH's Tally Journals (src/payment/tally-journal.cjs).
+// Only "Export" requests are ever sent: assertReadOnly() refuses anything else, so this app cannot create, alter or
+// delete anything in Tally.
+const http = require('node:http');
+
+const DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 9007, company: '', sbiLedger: '', otherLedger: '', otherName: 'Other bank' });
+const MAX_BYTES = 80 * 1024 * 1024;
+const TIMEOUT_MS = 90000;
+
+// ---------- small helpers ----------
+const xmlEscape = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const paise = (v) => Math.round(Number(v || 0) * 100);
+const ledgerKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
+
+function isoToTally(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) throw new Error('Pick a valid date.');
+  return `${m[1]}${m[2]}${m[3]}`;
+}
+function tallyToIso(value) {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(value || '').trim());
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+function cleanSettings(input = {}) {
+  const host = String(input.host ?? DEFAULTS.host).trim() || DEFAULTS.host;
+  if (!/^[A-Za-z0-9.-]{1,253}$/.test(host)) throw new Error('Tally computer name or IP can only have letters, digits, dots and dashes.');
+  const port = Number(input.port ?? DEFAULTS.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Tally port must be a whole number from 1 to 65535.');
+  const line = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return {
+    host, port,
+    company: line(input.company),
+    sbiLedger: line(input.sbiLedger),
+    otherLedger: line(input.otherLedger),
+    otherName: line(input.otherName, 40) || DEFAULTS.otherName
+  };
+}
+
+// ---------- XML ----------
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+function decodeEntities(text) {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, code) => {
+    if (code[0] === '#') {
+      const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      // Tally writes &#4; and similar control characters as "blank" markers.
+      return n >= 32 || n === 9 || n === 10 || n === 13 ? String.fromCodePoint(n) : '';
+    }
+    return ENTITIES[code.toLowerCase()] ?? all;
+  });
+}
+
+// Minimal, tolerant XML reader: enough for Tally's envelopes. Returns { name, attrs, children, text }.
+function parseXml(source) {
+  const root = { name: '#root', attrs: {}, children: [], text: '' };
+  const stack = [root];
+  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!(?:[^>]*)>|<\/\s*([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = re.exec(source))) {
+    const top = stack[stack.length - 1];
+    if (m[1] !== undefined) { top.text += m[1]; continue; }
+    if (m[2] !== undefined) {
+      const name = m[2].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i -= 1) {
+        if (stack[i].name === name) { stack.length = i; break; }
+      }
+      continue;
+    }
+    if (m[3] !== undefined) {
+      const node = { name: m[3].toUpperCase(), attrs: {}, children: [], text: '' };
+      const attrRe = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      let a;
+      while ((a = attrRe.exec(m[4] || ''))) node.attrs[a[1].toUpperCase()] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '');
+      top.children.push(node);
+      if (!m[5]) stack.push(node);
+      continue;
+    }
+    if (m[6] !== undefined && stack.length > 1) top.text += decodeEntities(m[6]);
+  }
+  return root;
+}
+const kids = (node, name) => (node?.children || []).filter((c) => c.name === name);
+const kid = (node, name) => (node?.children || []).find((c) => c.name === name);
+const val = (node, name) => (kid(node, name)?.text || '').trim();
+function findAll(node, name, out = []) {
+  for (const c of node.children) { if (c.name === name) out.push(c); else findAll(c, name, out); }
+  return out;
+}
+const yes = (v) => /^yes$/i.test(String(v || '').trim());
+
+function tallyError(root) {
+  const line = findAll(root, 'LINEERROR')[0];
+  if (line && line.text.trim()) return line.text.trim();
+  const status = val(kid(root, 'ENVELOPE') && kid(kid(root, 'ENVELOPE'), 'HEADER'), 'STATUS');
+  if (status === '0') {
+    const desc = findAll(root, 'DATA')[0];
+    return (desc && desc.text.trim()) || 'Tally refused the request.';
+  }
+  return '';
+}
+
+// ---------- requests (export only) ----------
+function staticVars(extra, company) {
+  return `<STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>${company ? `<SVCURRENTCOMPANY>${xmlEscape(company)}</SVCURRENTCOMPANY>` : ''}${extra || ''}</STATICVARIABLES>`;
+}
+function collectionRequest(id, type, fetch, company) {
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>${id}</ID></HEADER>`
+    + `<BODY><DESC>${staticVars('', company)}<TDL><TDLMESSAGE><COLLECTION NAME="${id}" ISMODIFY="No"><TYPE>${type}</TYPE><FETCH>${fetch}</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+function companiesRequest() { return collectionRequest('BRCCompanyList', 'Company', 'Name', ''); }
+function ledgersRequest(company) { return collectionRequest('BRCLedgerList', 'Ledger', 'Name,Parent', company); }
+function dayBookRequest(day, company) {
+  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE><EXPLODEFLAG>Yes</EXPLODEFLAG>`;
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE><ID>Day Book</ID></HEADER>`
+    + `<BODY><DESC>${staticVars(vars, company)}</DESC></BODY></ENVELOPE>`;
+}
+function tdlString(value) {
+  const text = String(value || '');
+  if (/["\r\n]/.test(text)) throw new Error('The ledger name cannot contain double quotes or line breaks.');
+  return `"${xmlEscape(text)}"`;
+}
+// The quick request: Tally itself keeps only that day's vouchers that use the bank ledger, and sends back only the
+// fields this app shows. Nothing else from that day leaves Tally.
+function ledgerVouchersRequest(day, company, ledger) {
+  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE>`;
+  const fetch = ['Date', 'VoucherNumber', 'VoucherTypeName', 'Narration', 'IsCancelled', 'IsOptional',
+    'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount',
+    'AllLedgerEntries.BankAllocations.InstrumentNumber'].join(',');
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCLedgerVouchers</ID></HEADER>`
+    + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
+    + `<COLLECTION NAME="BRCLedgerVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${fetch}</FETCH><FILTER>BRCInDates,BRCHasLedger</FILTER></COLLECTION>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCInDates">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCHasLedger">$$FilterCount:AllLedgerEntries:BRCLedgerRow &gt; 0</SYSTEM>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCLedgerRow">$LedgerName = ${tdlString(ledger)}</SYSTEM>`
+    + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+
+function assertReadOnly(xml) {
+  const req = /<TALLYREQUEST>\s*([^<]*?)\s*<\/TALLYREQUEST>/i.exec(xml);
+  if (!req || !/^export( data)?$/i.test(req[1])) throw new Error('Blocked: only read-only requests can be sent to Tally.');
+  if (/<\s*(IMPORTDATA|TALLYMESSAGE|ACTION)\b|ACTION\s*=|ISMODIFY\s*=\s*"yes"/i.test(xml)) throw new Error('Blocked: only read-only requests can be sent to Tally.');
+  return xml;
+}
+
+function decodeBody(buffer) {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString('utf16le');
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const swapped = Buffer.from(buffer.subarray(2)); swapped.swap16(); return swapped.toString('utf16le');
+  }
+  // UTF-16 without a BOM: every other byte is zero for ASCII text.
+  if (buffer.length >= 4 && buffer[1] === 0 && buffer[3] === 0) return buffer.toString('utf16le');
+  return buffer.toString('utf8').replace(/^﻿/, '');
+}
+
+function send(settings, xml, { timeout = TIMEOUT_MS } = {}) {
+  const { host, port } = cleanSettings(settings);
+  const body = Buffer.from(assertReadOnly(xml), 'utf8');
+  return new Promise((resolve, reject) => {
+    const where = `${host}:${port}`;
+    const req = http.request({ host, port, method: 'POST', path: '/', headers: { 'Content-Type': 'text/xml; charset=utf-8', 'Content-Length': body.length } }, (res) => {
+      const chunks = []; let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_BYTES) { req.destroy(new Error('Tally sent more data than expected.')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve(decodeBody(Buffer.concat(chunks))));
+      res.on('error', reject);
+    });
+    req.setTimeout(timeout, () => req.destroy(Object.assign(new Error(`Tally at ${where} did not answer in ${Math.round(timeout / 1000)} seconds.`), { code: 'TIMEOUT' })));
+    req.on('error', (error) => {
+      if (error.code === 'ECONNREFUSED') reject(new Error(`Tally is not answering at ${where}. Open Tally Prime with the company loaded, and check F1 Help > Settings > Connectivity: client/server set to "Both" or "Server" on port ${port}.`));
+      else if (error.code === 'ENOTFOUND' || error.code === 'EAI_AGAIN') reject(new Error(`Could not find the computer "${host}". Check the Tally computer name or IP.`));
+      else reject(error.code === 'TIMEOUT' ? error : new Error(`Could not reach Tally at ${where}: ${error.message}`));
+    });
+    req.end(body);
+  });
+}
+
+async function ask(settings, xml, options) {
+  const root = parseXml(await send(settings, xml, options));
+  const error = tallyError(root);
+  if (error) throw new Error(`Tally says: ${error}`);
+  return root;
+}
+
+// ---------- reading answers ----------
+const nameOf = (node) => (node.attrs.NAME || val(node, 'NAME') || kid(node, 'NAME.LIST') && val(kid(node, 'NAME.LIST'), 'NAME') || '').trim();
+
+function readCompanies(root) {
+  return [...new Set(findAll(root, 'COMPANY').map(nameOf).filter(Boolean))];
+}
+function readLedgers(root) {
+  const seen = new Map();
+  for (const node of findAll(root, 'LEDGER')) {
+    const name = nameOf(node);
+    if (name && !seen.has(ledgerKey(name))) seen.set(ledgerKey(name), { name, group: val(node, 'PARENT') });
+  }
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Tally amounts: negative = Debit, positive = Credit.
+const side = (p) => (p < 0 ? 'Dr' : 'Cr');
+
+function readVouchers(root) {
+  return findAll(root, 'VOUCHER').map((v) => {
+    const entries = [...kids(v, 'ALLLEDGERENTRIES.LIST'), ...kids(v, 'LEDGERENTRIES.LIST')].map((e) => {
+      const amount = paise(val(e, 'AMOUNT'));
+      const instruments = kids(e, 'BANKALLOCATIONS.LIST').map((b) => val(b, 'INSTRUMENTNUMBER')).filter(Boolean);
+      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments };
+    }).filter((e) => e.ledger);
+    return {
+      date: tallyToIso(val(v, 'DATE')),
+      number: val(v, 'VOUCHERNUMBER'),
+      type: v.attrs.VCHTYPE || val(v, 'VOUCHERTYPENAME'),
+      narration: val(v, 'NARRATION'),
+      cancelled: yes(val(v, 'ISCANCELLED')) || yes(val(v, 'ISDELETED')),
+      optional: yes(val(v, 'ISOPTIONAL')),
+      entries
+    };
+  });
+}
+
+function suggestLedgers(target, names) {
+  const words = (s) => new Set(ledgerKey(s).split(/[^A-Z0-9]+/).filter(Boolean));
+  const t = words(target);
+  if (!t.size) return [];
+  return [...new Set(names)].map((n) => {
+    const w = words(n); let common = 0;
+    for (const x of t) if (w.has(x)) common += 1;
+    return { n, s: common / Math.max(t.size, w.size) };
+  }).filter((x) => x.s >= 0.3).sort((a, b) => b.s - a.s).slice(0, 5).map((x) => x.n);
+}
+
+// ---------- operations ----------
+async function testConnection(settings) {
+  const s = cleanSettings(settings);
+  const root = await ask(s, companiesRequest(), { timeout: 15000 });
+  return { companies: readCompanies(root) };
+}
+async function listLedgers(settings) {
+  const s = cleanSettings(settings);
+  return { ledgers: readLedgers(await ask(s, ledgersRequest(s.company))) };
+}
+
+// One day's receipts in the bank ledger: every voucher of that day, not cancelled or optional, in which the bank
+// ledger is debited (money in). Whatever the voucher type (Receipt, Journal, Contra), it counts.
+function receiptsFrom(vouchers, ledger, day) {
+  const target = ledgerKey(ledger);
+  const out = [];
+  for (const v of vouchers) {
+    if (v.date && v.date !== day) continue;
+    if (v.cancelled || v.optional) continue;
+    const own = v.entries.filter((e) => ledgerKey(e.ledger) === target);
+    if (!own.length) continue;
+    const net = own.reduce((s, e) => s + (e.side === 'Dr' ? e.amount : -e.amount), 0);
+    if (net <= 0) continue;
+    const others = v.entries.filter((e) => ledgerKey(e.ledger) !== target).map((e) => e.ledger);
+    out.push({
+      date: v.date || day, voucher: v.number, type: v.type, narration: v.narration, amount: net,
+      instruments: own.flatMap((e) => e.instruments || []), parties: [...new Set(others)]
+    });
+  }
+  return out;
+}
+
+async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
+  const s = cleanSettings(settings);
+  if (!ledger) throw new Error('Set the Tally bank ledger for this bank in Settings first.');
+  if (!days.length) throw new Error('The statement has no credit dates to check.');
+  if (days.length > 31) throw new Error('The statement covers more than 31 days. Open one day (or a few days) at a time.');
+  days.forEach(isoToTally);
+
+  // 1. Is the ledger there? Only names travel, so a typo never costs a voucher pull.
+  const ledgers = readLedgers(await tally(s, ledgersRequest(s.company)));
+  const exact = ledgers.find((l) => ledgerKey(l.name) === ledgerKey(ledger));
+  if (!exact) {
+    const close = suggestLedgers(ledger, ledgers.map((l) => l.name));
+    throw new Error(`Tally has no ledger called "${ledger}".${close.length ? ` Close names: ${close.join(', ')}.` : ' Press "Load ledger names" in Settings to pick it from the list.'}`);
+  }
+
+  // 2. Ask Tally for this ledger's vouchers, one day at a time. Only if that fails or finds nothing, check the Day Book.
+  const receipts = []; const methods = new Set(); let quickError = '';
+  for (const day of days) {
+    let vouchers = []; let err = '';
+    try { vouchers = readVouchers(await tally(s, ledgerVouchersRequest(day, s.company, exact.name))); } catch (e) { err = e.message; quickError = err; }
+    let found = receiptsFrom(vouchers, exact.name, day);
+    let method = 'quick';
+    if (err || !vouchers.length) {
+      const byDay = readVouchers(await tally(s, dayBookRequest(day, s.company)));
+      const fromBook = receiptsFrom(byDay, exact.name, day);
+      if (err || fromBook.length) { found = fromBook; method = 'daybook'; }
+    }
+    methods.add(method);
+    receipts.push(...found);
+  }
+  return { ledger: exact.name, receipts, method: [...methods].join(', '), quickError };
+}
+
+module.exports = {
+  DEFAULTS, cleanSettings, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  companiesRequest, ledgersRequest, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
+  testConnection, listLedgers, fetchReceipts, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
+};
