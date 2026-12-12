@@ -72,6 +72,8 @@ function matchCredits(credits, receipts) {
 // The UTR found in a Tally receipt, for the report: the last six digits of the longest number in its narration or
 // instrument number, or '' when it has none.
 function tallyUtr(receipt) {
+  const ref = require('./statement.cjs').referenceUtr(receipt.narration);
+  if (ref) return ref;
   let best = '';
   for (const t of [receipt.narration, ...(receipt.instruments || [])]) {
     for (const run of utrsIn(t)) if (run.length > best.length) best = run;

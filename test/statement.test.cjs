@@ -123,3 +123,65 @@ test('S.NO statement with a column missing says which', () => {
   const heading = ['S.NO', 'Transaction Date', 'Value Date', 'Particulars', 'Cheque Number', 'Branch', 'Amount', 'Mode', 'Balance'];
   assert.throws(() => readStatement(snoBook({ heading }), 'other.xlsx'), /S\.NO cell on row 21.*"Debit\/Credit" beside "Amount"/);
 });
+
+// Made-up statement in the Axis shape: one sheet per day, numbered opening, total and closing rows,
+// numbered empty rows after the closing balance, Indian commas, CR/DR in its own column.
+function axisBook() {
+  const head = ['S.NO', 'Transaction Date (dd/mm/yyyy)', 'Value Date (dd/mm/yyyy)', 'Particulars', 'Amount(INR)', 'Debit/Credit', 'Balance(INR)', 'Cheque Number', 'Branch Name(SOL)'];
+  const day1 = [];
+  for (let i = 0; i < 20; i += 1) day1.push([`Note line ${i + 1}`]);
+  day1.push(['From : 08/12/2026 To : 08/12/2026']);
+  day1.push(head);
+  day1.push([1, '', '', 'OPENING BALANCE', '', '', '1,00,000.00', '', '']);
+  day1.push([2, '08/12/2026', '08/12/2026', 'NEFT/TESTB000000000001/123456789012/SAMPLE TRADERS', '1,25,000.00', 'CR', '2,25,000.00', '', 'Test Branch']);
+  day1.push([3, '08/12/2026', '08/12/2026', 'IFT/CB0000000077/1234567890123456/SAMPLE FOODS', '5,000.00', 'CR', '2,30,000.00', '', 'Test Branch']);
+  day1.push([4, '08/12/2026', '08/12/2026', 'BRN/SI/D00000001/SAMPLE RENT', '20,000.00', 'DR', '2,10,000.00', '445566', 'Test Branch']);
+  day1.push([5, '', '', 'TRANSACTION TOTAL DR/CR', '20,000.00/1,30,000.00', '', '', '', '']);
+  day1.push([6, '', '', 'CLOSING BALANCE', '', '', '2,10,000.00', '', '']);
+  day1.push(['Unless the constituent notifies the bank of any discrepancy, the statement is taken as correct 1,00,000.00 CR']);
+  const day2 = [head];
+  day2.push([1, '', '', 'OPENING BALANCE', '', '', '2,10,000.00', '', '']);
+  day2.push([2, '09/12/2026', '09/12/2026', 'RTGS/TESTR22222222222222/SAMPLE MILLS', '50,000.00', 'CR', '2,60,000.00', '', 'Test Branch']);
+  day2.push([3, '09/12/2026', '09/12/2026', 'SAK/CASH DEP/SAK000333/TEST', '2,500.00', 'CR', '2,62,500.00', '', 'Test Branch']);
+  day2.push([4, '', '', 'TRANSACTION TOTAL DR/CR', '0.00/52,500.00', '', '', '', '']);
+  day2.push([5, '', '', 'CLOSING BALANCE', '', '', '2,62,500.00', '', '']);
+  for (let n = 6; n < 12; n += 1) day2.push([n, '', '', '', '', '', '', '', '']);
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(day1), '08-12-2026');
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(day2), '09-12-2026');
+  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
+}
+
+test('Axis shape: the sheet for the working date is used; opening, total and closing rows are left out', () => {
+  const st = readStatement(axisBook(), 'axis.xlsx', { date: '2026-12-08' });
+  assert.equal(st.sheet, '08-12-2026');
+  assert.equal(st.headingRow, 22);
+  assert.deepEqual(st.credits.map((c) => [c.date, c.amount, c.utr, c.utrFrom]),
+    [['2026-12-08', 12500000, '000001', 'reference'], ['2026-12-08', 500000, '000077', 'reference']]);
+  assert.equal(st.skipped.debit, 1);
+  assert.equal(st.skipped.noAmount, 0);
+  assert.equal(st.sheets.length, 2);
+  const next = readStatement(axisBook(), 'axis.xlsx', { date: '2026-12-09' });
+  assert.equal(next.sheet, '09-12-2026');
+  assert.equal(next.headingRow, 1);
+  assert.deepEqual(next.credits.map((c) => [c.amount, c.utr]), [[5000000, '222222'], [250000, '000333']]);
+  assert.equal(next.skipped.noAmount, 0);
+});
+
+test('Axis shape: the reconciliation joins the sheets in date order', () => {
+  const { readLines } = require('../src/statement.cjs');
+  const all = readLines(axisBook(), 'axis.xlsx');
+  assert.deepEqual(all.lines.map((l) => [l.date, l.amount, l.balance]), [
+    ['2026-12-08', 12500000, 22500000], ['2026-12-08', 500000, 23000000], ['2026-12-08', -2000000, 21000000],
+    ['2026-12-09', 5000000, 26000000], ['2026-12-09', 250000, 26250000]]);
+  assert.equal(all.from, '2026-12-08'); assert.equal(all.to, '2026-12-09');
+  assert.deepEqual(all.skipped, { noAmount: 0, noDate: 0 });
+});
+
+test('UTR from the reference field after NEFT, RTGS, IFT, SAK', () => {
+  assert.equal(extractUtr('NEFT/TESTB000000000001/123456789012/SAMPLE').utr, '000001');
+  assert.equal(extractUtr('IFT/CB0000000077/1234567890123456/SAMPLE').utr, '000077');
+  assert.equal(extractUtr('RTGS/TESTR22222222222222/SAMPLE').utr, '222222');
+  assert.equal(extractUtr('SAK/CASH DEP/SAK000333/TEST').utr, '000333');
+  assert.equal(extractUtr('UPI/CR/123456789012/SAMPLE').utr, '789012');
+});

@@ -69,7 +69,7 @@ handle('statement:open', async (date, bank) => {
   if (pick.canceled || !pick.filePaths.length) return null;
   const file = pick.filePaths[0];
   if (fs.statSync(file).size > MAX_FILE) throw new Error('That file is larger than 25 MB. Open one day\'s statement.');
-  const statement = { fileName: path.basename(file), openedAt: new Date().toISOString(), ...readStatement(fs.readFileSync(file), file) };
+  const statement = { fileName: path.basename(file), openedAt: new Date().toISOString(), ...readStatement(fs.readFileSync(file), file, { date }) };
   return days().setStatement(date, Days.checkBank(bank), statement);
 });
 

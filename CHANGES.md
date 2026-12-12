@@ -1,3 +1,12 @@
+# 0.9.2 — Axis statements, one sheet per day
+- Checked against an Axis statement in BOH's suspense tracker layout. The table ends at CLOSING BALANCE, so the
+  numbered empty rows after it are ignored; numbered OPENING BALANCE and TRANSACTION TOTAL DR/CR rows are left out.
+- A file with one sheet per day: the daily check uses the sheet with the most credits on the date being entered (the
+  file line says which, out of how many). The reconciliation joins all sheets in date order, a line on two sheets once.
+- UTR for NEFT/..., RTGS/..., IFT/..., IMPS/..., UPI/..., SAK/..., BRN/... lines: the first field after the type that
+  has 6 or more digits is the transfer's reference, and its last 6 digits are the UTR (later fields can be the
+  sender's account number). Other lines are read as before; SBI statements give the same UTRs as before.
+
 # 0.9.1 — Statements that start at S.NO
 - The other bank's statement is read: its table starts at the S.NO cell (row 21 or wherever it is), with
   Transaction Date, Particulars, Cheque, Amount, Debit/Credit and Balance, the layout BOH's suspense tracker reads.

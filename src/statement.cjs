@@ -84,7 +84,12 @@ function missingNames(c, ok) {
 const usableBoth = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || c.debit >= 0 || (c.amount >= 0 && c.drcr >= 0));
 // Under an S.NO heading only numbered rows are entries (opening/closing balance, totals and notes have no number).
 const BALANCE_ROW = /^\W*(opening|closing)\s+balance\b|^\W*balance\s+(b\/?f|c\/?f|brought forward|carried forward)\b|^\W*(b\/f|c\/f)\b/i;
+const TOTAL_ROW = /^\W*(transaction\s+)?totals?\b/i;
+function tableEnds(row, cols) {
+  return cols.sno >= 0 && /^\W*closing\s+balance\b/i.test(String(row[cols.description] ?? '').trim());
+}
 function notAnEntry(row, cols) {
+  if (TOTAL_ROW.test(String(row[cols.description] ?? '').trim())) return true;
   if (cols.sno >= 0 && !/^\d+$/.test(String(row[cols.sno] ?? '').trim())) return true;
   return BALANCE_ROW.test(String(row[cols.description] ?? '').trim());
 }
@@ -144,11 +149,26 @@ function extractUtr(description) {
     const digits = m[1].replace(/\D/g, '');
     if (digits.length >= 6) return { utr: digits.slice(-6), from: 'UTR number' };
   }
+  // NEFT/<ref>/..., RTGS/<ref>/..., IFT/<ref>/..., SAK/CASH DEP/<ref>/...: the first field with 6 or more digits
+  // after the type is the transfer's own reference (later fields can be the sender's account number).
+  const ref = referenceUtr(text);
+  if (ref) return { utr: ref, from: 'reference' };
   const runs = text.match(/\d+/g) || [];
   let best = '';
   for (const r of runs) if (r.length > best.length) best = r;
   if (best.length >= 6) return { utr: best.slice(-6), from: 'longest number' };
   return { utr: '', from: '' };
+}
+
+const REF_FIRST_RE = /^\s*(NEFT|RTGS|IMPS|IFT|SAK|BRN|UPI)\s*\//i;
+function referenceUtr(text) {
+  const t = String(text || '');
+  if (!REF_FIRST_RE.test(t)) return '';
+  for (const field of t.replace(REF_FIRST_RE, '').split('/')) {
+    const digits = field.replace(/\D/g, '');
+    if (digits.length >= 6) return digits.slice(-6);
+  }
+  return '';
 }
 
 // ---------- reading ----------
@@ -157,44 +177,57 @@ function rowsFromBuffer(buffer, fileName = '') {
   return book.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: '', blankrows: true }) }));
 }
 
-function readStatement(buffer, fileName = '') {
-  const sheets = rowsFromBuffer(buffer, fileName);
-  let partial = null;
-  for (const sheet of sheets) {
+const HEADING_HELP = 'The statement needs columns for the date, the description and the amounts (for example "Txn Date", "Description", "Debit", "Credit"), or a table that starts at an S.NO cell with "Transaction Date", "Particulars", "Amount" and "Debit/Credit".';
+
+// One sheet's credit lines. Under an S.NO heading the table ends at CLOSING BALANCE (numbered empty rows can follow).
+function sheetCredits(sheet, head) {
+  const { cols } = head;
+  const credits = []; const skipped = { debit: 0, noAmount: 0, noDate: [] };
+  let blankRun = 0;
+  for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
+    const row = sheet.rows[r] || [];
+    if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && credits.length) break; continue; }
+    blankRun = 0;
+    if (tableEnds(row, cols)) break;
+    if (notAnEntry(row, cols)) continue;
+    let credit = null;
+    if (cols.credit >= 0) credit = toPaise(row[cols.credit]);
+    else {
+      const amt = toPaise(row[cols.amount]);
+      const kind = norm(row[cols.drcr]);
+      credit = amt != null && /^(cr|c|credit|deposit)/.test(kind) ? Math.abs(amt) : null;
+    }
+    if (!credit || credit <= 0) {
+      const debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
+      const drcrDebit = cols.credit < 0 && cols.drcr >= 0 && /^(dr|d|debit|withdraw)/.test(norm(row[cols.drcr]));
+      if ((debit && debit > 0) || drcrDebit) skipped.debit += 1; else skipped.noAmount += 1;
+      continue;
+    }
+    const date = toIsoDate(row[cols.date]);
+    const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
+    if (!date) { skipped.noDate.push({ row: r + 1, description }); continue; }
+    const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const { utr, from } = extractUtr(description);
+    credits.push({ row: r + 1, date, description, ref, amount: credit, utr, utrFrom: from });
+  }
+  const days = [...new Set(credits.map((c) => c.date))].sort();
+  return { sheet: sheet.name, headingRow: head.row + 1, credits, days, skipped };
+}
+
+// The day's credits. A file can hold one sheet per day (Axis): the sheet with the most credits on `date` is used,
+// else the first sheet that can be read. `sheets` lists every readable sheet with its dates.
+function readStatement(buffer, fileName = '', { date = '' } = {}) {
+  let partial = null; const read = [];
+  for (const sheet of rowsFromBuffer(buffer, fileName)) {
     const head = findHeading(sheet.rows);
     if (!head || head.missing) { partial = partial || head; continue; }
-    const { cols } = head;
-    const credits = []; const skipped = { debit: 0, noAmount: 0, noDate: [] };
-    let blankRun = 0;
-    for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
-      const row = sheet.rows[r] || [];
-      if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && credits.length) break; continue; }
-      blankRun = 0;
-      if (notAnEntry(row, cols)) continue;
-      let credit = null;
-      if (cols.credit >= 0) credit = toPaise(row[cols.credit]);
-      else {
-        const amt = toPaise(row[cols.amount]);
-        const kind = norm(row[cols.drcr]);
-        credit = amt != null && /^(cr|c|credit|deposit)/.test(kind) ? Math.abs(amt) : null;
-      }
-      if (!credit || credit <= 0) {
-        const debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
-        const drcrDebit = cols.credit < 0 && cols.drcr >= 0 && /^(dr|d|debit|withdraw)/.test(norm(row[cols.drcr]));
-        if ((debit && debit > 0) || drcrDebit) skipped.debit += 1; else skipped.noAmount += 1;
-        continue;
-      }
-      const date = toIsoDate(row[cols.date]);
-      const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
-      if (!date) { skipped.noDate.push({ row: r + 1, description }); continue; }
-      const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
-      const { utr, from } = extractUtr(description);
-      credits.push({ row: r + 1, date, description, ref, amount: credit, utr, utrFrom: from });
-    }
-    const days = [...new Set(credits.map((c) => c.date))].sort();
-    return { sheet: sheet.name, headingRow: head.row + 1, credits, days, skipped };
+    read.push(sheetCredits(sheet, head));
   }
-  throw headingError(partial, 'Could not find the heading row. The statement needs columns for the date, the description and the credit amount (for example "Txn Date", "Description", "Credit"), or a table that starts at an S.NO cell with "Transaction Date", "Particulars", "Amount" and "Debit/Credit".');
+  if (!read.length) throw headingError(partial, `Could not find the heading row. ${HEADING_HELP}`);
+  const onDate = (x) => x.credits.filter((c) => c.date === date).length;
+  let best = read.find((x) => x.credits.length) || read[0];
+  for (const x of read) if (onDate(x) > onDate(best)) best = x;
+  return { ...best, sheets: read.map((x) => ({ name: x.sheet, days: x.days, credits: x.credits.length })) };
 }
 
 // A balance cell: "12,345.67", "12,345.67 Cr", or "1,200.00 Dr" (overdrawn, so negative).
@@ -207,41 +240,63 @@ function toBalance(value) {
 
 // Every line of the statement, money in and money out, for the bank reconciliation. Amounts in paise: credit is
 // money into the bank (positive), debit money out (negative). Lines are kept in the file's order.
-function readLines(buffer, fileName = '') {
-  const sheets = rowsFromBuffer(buffer, fileName);
-  let partial = null;
-  for (const sheet of sheets) {
-    const head = findHeading(sheet.rows, usableBoth);
-    if (!head || head.missing) { partial = partial || head; continue; }
-    const { cols } = head;
-    const lines = []; const skipped = { noAmount: 0, noDate: 0 };
-    let blankRun = 0;
-    for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
-      const row = sheet.rows[r] || [];
-      if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && lines.length) break; continue; }
-      blankRun = 0;
-      if (notAnEntry(row, cols)) continue;
-      let credit = cols.credit >= 0 ? toPaise(row[cols.credit]) : null;
-      let debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
-      if (cols.credit < 0 && cols.debit < 0) {
-        const amt = toPaise(row[cols.amount]); const kind = norm(row[cols.drcr]);
-        if (amt != null && /^(cr|c|credit|deposit)/.test(kind)) credit = Math.abs(amt);
-        else if (amt != null && /^(dr|d|debit|withdraw)/.test(kind)) debit = Math.abs(amt);
-      }
-      const amount = (credit && credit > 0 ? credit : 0) - (debit && debit > 0 ? debit : 0);
-      if (!amount) { skipped.noAmount += 1; continue; }
-      const date = toIsoDate(row[cols.date]);
-      if (!date) { skipped.noDate += 1; continue; }
-      const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
-      const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
-      const balance = cols.balance >= 0 ? toBalance(row[cols.balance]) : null;
-      lines.push({ row: r + 1, date, description, ref, amount, utr: extractUtr(`${description} ${ref}`).utr, balance });
+function sheetLines(sheet, head) {
+  const { cols } = head;
+  const lines = []; const skipped = { noAmount: 0, noDate: 0 };
+  let blankRun = 0;
+  for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
+    const row = sheet.rows[r] || [];
+    if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && lines.length) break; continue; }
+    blankRun = 0;
+    if (tableEnds(row, cols)) break;
+    if (notAnEntry(row, cols)) continue;
+    let credit = cols.credit >= 0 ? toPaise(row[cols.credit]) : null;
+    let debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
+    if (cols.credit < 0 && cols.debit < 0) {
+      const amt = toPaise(row[cols.amount]); const kind = norm(row[cols.drcr]);
+      if (amt != null && /^(cr|c|credit|deposit)/.test(kind)) credit = Math.abs(amt);
+      else if (amt != null && /^(dr|d|debit|withdraw)/.test(kind)) debit = Math.abs(amt);
     }
-    if (!lines.length) continue;
-    const dates = lines.map((l) => l.date).sort();
-    return { sheet: sheet.name, headingRow: head.row + 1, lines, from: dates[0], to: dates[dates.length - 1], hasBalance: cols.balance >= 0, skipped };
+    const amount = (credit && credit > 0 ? credit : 0) - (debit && debit > 0 ? debit : 0);
+    if (!amount) { skipped.noAmount += 1; continue; }
+    const date = toIsoDate(row[cols.date]);
+    if (!date) { skipped.noDate += 1; continue; }
+    const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
+    const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const balance = cols.balance >= 0 ? toBalance(row[cols.balance]) : null;
+    lines.push({ row: r + 1, date, description, ref, amount, utr: extractUtr(`${description} ${ref}`).utr, balance });
   }
-  throw headingError(partial, 'Could not find the statement lines. The statement needs columns for the date, the description and the amounts (for example "Txn Date", "Description", "Debit", "Credit"), or a table that starts at an S.NO cell with "Transaction Date", "Particulars", "Amount" and "Debit/Credit".');
+  return { sheet: sheet.name, headingRow: head.row + 1, lines, hasBalance: cols.balance >= 0, skipped };
 }
 
-module.exports = { readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };
+// Every line of the statement, for the reconciliation. With one sheet per day (Axis), the sheets are joined in date
+// order (each sheet keeps its own order) and a line that is on two sheets is kept once.
+function readLines(buffer, fileName = '') {
+  let partial = null; const read = [];
+  for (const sheet of rowsFromBuffer(buffer, fileName)) {
+    const head = findHeading(sheet.rows, usableBoth);
+    if (!head || head.missing) { partial = partial || head; continue; }
+    const x = sheetLines(sheet, head);
+    if (x.lines.length) read.push(x);
+  }
+  if (!read.length) throw headingError(partial, `Could not find the statement lines. ${HEADING_HELP}`);
+  const first = (x) => x.lines.map((l) => l.date).sort()[0];
+  const sheets = read.length > 1 ? [...read].sort((a, b) => first(a).localeCompare(first(b))) : read;
+  const seen = new Set(); const lines = [];
+  for (const x of sheets) {
+    for (const l of x.lines) {
+      const key = `${l.date}|${l.amount}|${l.description}|${l.ref}|${l.balance}`;
+      if (sheets.length > 1 && seen.has(key)) continue;
+      seen.add(key); lines.push(sheets.length > 1 ? { ...l, sheet: x.sheet } : l);
+    }
+  }
+  const dates = lines.map((l) => l.date).sort();
+  return {
+    sheet: sheets.map((x) => x.sheet).join(', '), headingRow: sheets[0].headingRow, lines,
+    from: dates[0], to: dates[dates.length - 1], hasBalance: sheets.every((x) => x.hasBalance),
+    skipped: { noAmount: sheets.reduce((t, x) => t + x.skipped.noAmount, 0), noDate: sheets.reduce((t, x) => t + x.skipped.noDate, 0) },
+    sheets: sheets.map((x) => ({ name: x.sheet, lines: x.lines.length }))
+  };
+}
+
+module.exports = { referenceUtr, readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };

@@ -139,7 +139,7 @@
     }
     showSearch();
     const st = e.statement;
-    $('fileInfo').textContent = `${st.fileName} · sheet "${st.sheet}", table starts on row ${st.headingRow} · ${st.credits.length} credit line(s), ${money(st.credits.reduce((s, c) => s + c.amount, 0))}${st.skipped.debit ? ` · ${st.skipped.debit} debit line(s) left out` : ''}`;
+    $('fileInfo').textContent = `${st.fileName} · sheet "${st.sheet}"${st.sheets && st.sheets.length > 1 ? ` (1 of ${st.sheets.length} sheets, picked for this date)` : ''}, table starts on row ${st.headingRow} · ${st.credits.length} credit line(s), ${money(st.credits.reduce((s, c) => s + c.amount, 0))}${st.skipped.debit ? ` · ${st.skipped.debit} debit line(s) left out` : ''}`;
     showIssue(e.dateCheck);
     showSummary(e);
     if (e.result) {
@@ -584,7 +584,7 @@
   function showReco() {
     const st = reco.statement;
     $('recoInfo').textContent = st
-      ? `${st.fileName} · sheet "${st.sheet}", table starts on row ${st.headingRow} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}${st.hasBalance ? '' : ' · no balance column'}`
+      ? `${st.fileName} · ${st.sheets && st.sheets.length > 1 ? `${st.sheets.length} sheets joined` : `sheet "${st.sheet}", table starts on row ${st.headingRow}`} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}${st.hasBalance ? '' : ' · no balance column'}`
       : `Open the ${recoBankLabel()} statement, pick the period, then reconcile it with Tally. Both credits and debits are matched.`;
     $('recoSplit').hidden = !st;
     recoSummary();
