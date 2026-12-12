@@ -1,4 +1,4 @@
 {
-  "server": "",
-  "publicKey": ""
+  "server": "https://aulzzkptgwxpmbkxwjsz.supabase.co/functions/v1/license",
+  "publicKey": "J72LPEsp9alKzah5h0LTkT0dpBugtvZxLBpFoRmcKZs="
 }
