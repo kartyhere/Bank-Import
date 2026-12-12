@@ -163,12 +163,29 @@
       <thead><tr><th></th><th>SBI</th><th id="otherImportHead">Other bank</th></tr></thead>
       <tbody>
         <tr><th scope="row">Voucher type</th><td><input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></td><td><input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></td></tr>
-        <tr><th scope="row">Last serial number used<small>The app also reads the latest from Tally and uses the higher</small></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
+        <tr><th scope="row">Last serial number used<small>Used only when Tally has no voucher of this type to follow</small></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
         <tr><th scope="row">Ledger the entries go to</th><td><input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></td><td><input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank ledger the entries go to" autocomplete="off"></td></tr>
         <tr><th scope="row">Transaction type (bank allocation)</th><td><input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></td><td><input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></td></tr>
       </tbody>
     </table>
     <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
+    <h3>UTR search in Tally narration</h3>
+    <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
+    <ol class="utr-rules hint">
+      <li><b>A number after a label</b>, such as "UTR :97612" or "UTR NO. 123456789012". A number of 6 digits or more must end with the statement's 6 digits; a shorter one (4 or 5 digits) must be the end of them. Spaces, a colon, dot, dash or # between the label and the number are fine, and letters just before the digits (SBIN…) are skipped.</li>
+      <li><b>Any number of 6 digits or more</b> that ends with the statement's 6 digits.</li>
+    </ol>
+    <div id="utrLabels" class="rules utr-labels" aria-label="Labels"></div>
+    <div class="utr-add">
+      <label class="field">Add a label written before the UTR in your narrations<input id="utrLabelNew" autocomplete="off" placeholder="For example: Txn ID"></label>
+      <button id="utrLabelAdd" type="button" class="ghost">Add label</button>
+    </div>
+    <div class="utr-add">
+      <label class="field wide">Try a Tally narration<input id="utrTryText" autocomplete="off" placeholder="For example: Received UTR :97612"></label>
+      <label class="field">Statement UTR (6 digits, optional)<input id="utrTryUtr" inputmode="numeric" autocomplete="off"></label>
+      <button id="utrTryRun" type="button" class="ghost">Try</button>
+    </div>
+    <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>

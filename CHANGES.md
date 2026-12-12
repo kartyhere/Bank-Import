@@ -1,3 +1,16 @@
+# 0.9.6 — UTR search in Tally narration, shown and editable in Settings
+- Why "UTR :97612" was not matched: the app only looked for numbers of 6 digits or more in the Tally narration. 97612
+  has 5 digits, so it was never seen, and the line showed as not entered.
+- Now a number written after a label counts too ("UTR :97612", "UTR NO. 123456789012", "UTR-…", letters such as SBIN
+  before the digits are skipped). A number of 6 digits or more must end with the statement's 6 digits; a shorter one
+  (4 or 5 digits) must be the end of them. Built-in labels: UTR, UTR NO, UTR NUMBER, REF NO, RRN. A short number with
+  no label still does not count, so a bill or cheque number does not match by chance.
+- Settings has a new section, UTR search in Tally narration: how the search works, the labels, a box to add your own
+  labels (the word written before the UTR in your narrations, such as "Txn ID") and remove them, and a box to try a
+  narration and see what is found and whether it matches a statement UTR.
+- The UTR report uses the same search, and so does the bank reconciliation's UTR match.
+- Settings: the note under Last serial number now says it is used only when Tally has no voucher of the type to follow.
+
 # 0.9.5 — Select all / Unselect all in the posting preview
 - The posting preview has Select all and Unselect all above the entries. Select all ticks every ready line; "To check"
   lines stay unticked, to be ticked one by one after checking them against the statement.

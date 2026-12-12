@@ -92,6 +92,18 @@ tally.listen(0, '127.0.0.1', () => {
       await js(`document.querySelector('[data-theme-pick="${process.env.THEME === 'night' ? 'night' : 'day'}"]').click()`);
       const head = await js(`document.getElementById('workingDate').textContent`);
       if (!/10\/12\/2026/.test(head)) return fail(`working date shows ${head}`);
+      // Settings › UTR search: add a label, try a narration, save.
+      await js(`document.getElementById('openSettings').click()`);
+      await wait(200);
+      await js(`(() => { const i = document.getElementById('utrLabelNew'); i.value = ' txn id: '; document.getElementById('utrLabelAdd').click(); document.getElementById('utrTryText').value = 'Received UTR :97612'; document.getElementById('utrTryUtr').value = '097612'; document.getElementById('utrTryRun').click(); })()`);
+      await wait(400);
+      const utrUi = await js(`document.getElementById('utrLabels').textContent + ' | ' + document.getElementById('utrTryResult').textContent`);
+      if (!/UTRUTR NOUTR NUMBERREF NORRNTXN ID×/.test(utrUi) || !/"UTR :97612" gives 97612.*report shows 97612.*matches the statement UTR 097612 \(after the label UTR\)/.test(utrUi)) return fail(`utr settings ${utrUi}`);
+      if (process.env.SHOT_SETTINGS) { await js(`document.getElementById('utrTryResult').scrollIntoView()`); await wait(300); fs.writeFileSync(process.env.SHOT_SETTINGS, (await wc.capturePage()).toPNG()); }
+      await js(`document.getElementById('settingsForm').requestSubmit()`);
+      await wait(400);
+      const savedLabels = await js(`window.brc.getSettings().then((s) => s.utrLabels.join(',') + ' ' + document.getElementById('settings').open)`);
+      if (savedLabels !== 'TXN ID false') return fail(`utr labels saved ${savedLabels}`);
       // Check before any upload: lists the date's receipts already in Tally.
       if (await js(`document.getElementById('check').disabled`)) return fail('check locked before upload');
       await js(`document.getElementById('check').click()`);

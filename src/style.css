@@ -273,3 +273,12 @@ button.link:hover:not(:disabled) { background: none; border: 0; text-decoration:
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.attn { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
+
+/* Settings › UTR search */
+.utr-rules { margin: 4px 0 8px; padding-left: 20px; line-height: 1.5; }
+.utr-rules li { margin-bottom: 3px; }
+.utr-labels { margin: 6px 0; }
+.rule.built-in { color: var(--muted); padding-right: 9px; }
+.utr-add { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0; }
+.utr-add .field { flex: 1 1 220px; }
+.utr-add .field.wide { flex: 2 1 320px; }

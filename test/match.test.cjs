@@ -65,3 +65,37 @@ test('Excel has the summary, the UTR report and the four tabs', () => {
   const entered = XLSX.utils.sheet_to_json(book.Sheets['Entered (cleared)'], { header: 1 });
   assert.equal(entered[1][4], 1500);
 });
+
+test('UTR after a label: "UTR :97612" matches the statement UTR that ends with it', () => {
+  const M = require('../src/match.cjs');
+  M.setUtrLabels([]);
+  const r = { narration: 'Received from test party UTR :97612', instruments: [] };
+  assert.equal(M.hasUtr(r, '097612'), true);
+  assert.equal(M.hasUtr(r, '097613'), false);
+  assert.equal(M.tallyUtr(r), '97612');
+  assert.deepEqual(M.utrHit(r, '097612'), { how: 'label', found: 'UTR :97612', label: 'UTR' });
+  // Long numbers after a label, letters before the digits, other spacing.
+  assert.equal(M.hasUtr({ narration: 'utr no. SBIN0123456789012' }, '789012'), true);
+  assert.equal(M.hasUtr({ narration: 'UTR-123456789012 x' }, '789012'), true);
+  assert.equal(M.hasUtr({ narration: 'UTR NUMBER # 4455' }, '114455'), true);
+  // A short number with no label is not a UTR (too easy to match by chance).
+  assert.equal(M.hasUtr({ narration: 'Bill 97612' }, '097612'), false);
+  // Three digits after a label are not enough.
+  assert.equal(M.hasUtr({ narration: 'UTR 612' }, '097612'), false);
+});
+
+test('UTR labels of your own', () => {
+  const M = require('../src/match.cjs');
+  const T = require('../src/tally.cjs');
+  assert.deepEqual(T.cleanUtrLabels([' txn  id: ', 'UTR', '1234', 'bad;label', 'Ref', 'ref']), ['TXN ID', 'REF']);
+  const r = { narration: 'Txn ID-55443 from party' };
+  M.setUtrLabels([]);
+  assert.equal(M.hasUtr(r, '655443'), false);
+  M.setUtrLabels(['Txn ID']);
+  assert.equal(M.hasUtr(r, '655443'), true);
+  const ex = M.explainUtr('Txn ID-55443', '655443', ['txn id']);
+  assert.equal(ex.hit.how, 'label'); assert.equal(ex.tallyUtr, '55443');
+  M.setUtrLabels([]);
+  const res = M.matchCredits([{ date: '2026-12-10', amount: 100000, utr: '097612', description: 'NEFT/x' }], [{ date: '2026-12-10', amount: 100000, narration: 'UTR :97612', voucher: 'R1', type: 'Receipt' }]);
+  assert.equal(res.entered.length, 1);
+});

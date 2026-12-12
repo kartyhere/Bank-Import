@@ -40,8 +40,23 @@ function cleanSettings(input = {}) {
     narrationAmount: input.narrationAmount !== false,
     backupConfirmed: input.backupConfirmed === true,
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
-    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])]))
+    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
+    utrLabels: cleanUtrLabels(input.utrLabels)
   };
+}
+// Words written just before the UTR in Tally narrations ("UTR :97612", "Ref 123456"), added by the user in Settings.
+// Letters, digits, spaces, dots, slashes and dashes; a colon at the end is dropped (any colon is allowed when searching).
+const BUILT_IN_UTR_LABELS = Object.freeze(['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN']);
+function cleanUtrLabels(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(BUILT_IN_UTR_LABELS); const out = [];
+  for (const raw of list) {
+    const label = String(raw ?? '').replace(/\s+/g, ' ').replace(/[\s:#=.-]+$/, '').trim().toUpperCase().slice(0, 30);
+    if (!label || !/^[A-Z0-9][A-Z0-9 ./-]*$/.test(label) || /^\d+$/.test(label) || seen.has(label)) continue;
+    seen.add(label); out.push(label);
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 // Transaction type by search: [{ match: text found in the statement line, type: Tally transaction type }], newest first.
 // Kept per bank so they apply again on later dates.
@@ -446,6 +461,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 }
 
 module.exports = {
+  BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers

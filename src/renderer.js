@@ -253,11 +253,56 @@
     settings = s;
     fields.forEach((f) => { $(f).value = s[f] ?? ''; });
     $('narrationAmount').checked = s.narrationAmount !== false;
+    utrLabels = [...(s.utrLabels || [])];
+    showUtrLabels();
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
     $('recoOtherOption').textContent = s.otherName || 'Other bank';
   }
-  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked });
+  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels });
+  // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
+  let utrLabels = [];
+  const BUILT_IN_LABELS = ['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN'];
+  function showUtrLabels() {
+    $('utrLabels').innerHTML = '<span>Labels:</span>'
+      + BUILT_IN_LABELS.map((l) => `<span class="rule built-in" title="Built in">${esc(l)}</span>`).join('')
+      + utrLabels.map((l, i) => `<span class="rule">${esc(l)}<button type="button" data-remove-label="${i}" aria-label="Remove the label ${esc(l)}">×</button></span>`).join('')
+      + (utrLabels.length ? '' : '<span>No labels of your own yet.</span>');
+  }
+  function addUtrLabel() {
+    const label = $('utrLabelNew').value.replace(/\s+/g, ' ').replace(/[\s:#=.-]+$/, '').trim().toUpperCase();
+    if (!label) return;
+    if (!/^[A-Z0-9][A-Z0-9 ./-]*$/.test(label) || /^\d+$/.test(label)) { sayIn('settingsMessage', 'A label can have letters, digits, spaces, dots, slashes and dashes, and must not be only digits.', 'bad'); return; }
+    if (BUILT_IN_LABELS.includes(label) || utrLabels.includes(label)) { sayIn('settingsMessage', `"${label}" is already a label.`, 'bad'); return; }
+    utrLabels.push(label);
+    $('utrLabelNew').value = '';
+    showUtrLabels();
+    sayIn('settingsMessage', `Label "${label}" added. Press Save to keep it.`, 'ok');
+  }
+  $('utrLabelAdd').addEventListener('click', addUtrLabel);
+  $('utrLabelNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addUtrLabel(); } });
+  $('utrLabels').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove-label]');
+    if (!b) return;
+    utrLabels = utrLabels.filter((_, i) => i !== Number(b.dataset.removeLabel));
+    showUtrLabels();
+    sayIn('settingsMessage', 'Label removed. Press Save to keep the change.', 'ok');
+  });
+  async function tryUtr() {
+    const text = $('utrTryText').value;
+    if (!text.trim()) { $('utrTryResult').textContent = 'Type or paste a narration from Tally first.'; return; }
+    try {
+      const r = await api.utrTry(text, $('utrTryUtr').value, utrLabels);
+      const parts = [];
+      if (r.labelled.length) parts.push(`After a label: ${r.labelled.map((x) => `"${x.text}" gives ${x.digits}`).join('; ')}.`);
+      else parts.push('No number after a label.');
+      parts.push(r.numbers.length ? `Numbers of 6 digits or more: ${r.numbers.join(', ')}.` : 'No number of 6 digits or more.');
+      parts.push(r.tallyUtr ? `The UTR report shows ${r.tallyUtr} for it.` : 'The UTR report would say it has no UTR.');
+      if (r.utr) parts.push(r.hit ? `It matches the statement UTR ${r.utr} (${r.hit.how === 'label' ? `after the label ${r.hit.label}` : 'as a long number'}).` : `It does not match the statement UTR ${r.utr}.`);
+      $('utrTryResult').textContent = parts.join(' ');
+    } catch (err) { $('utrTryResult').textContent = err.message; }
+  }
+  $('utrTryRun').addEventListener('click', tryUtr);
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
   let opener = null;
   $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); $('settings').showModal(); $('host').focus(); });

@@ -72,6 +72,11 @@ Settings (usually Suspense; no bill-wise, Agst Ref or On Account details), the a
 line's transaction type (search rule, else the default in Settings) and instrument date = the statement's Txn Date (instrument number and bank name left
 blank), narration = the statement description plus "Rs. 1,500.00" (switch the amount off in Settings). No name on receipt.
 
+**UTR search in Tally narration** (Settings): a Tally receipt carries a statement line's UTR (its last 6 digits)
+when its narration or instrument number has either a number after a label ("UTR :97612"; 6+ digits must end with the
+6, 4 or 5 digits must be the end of them) or any number of 6+ digits ending with the 6. Labels UTR, UTR NO, UTR
+NUMBER, REF NO and RRN are built in; add your own there, and try a narration to see what is found.
+
 **Serial number**: it comes from the voucher type, not the bank ledger. If the voucher type is set to Automatic
 numbering in Tally, Tally numbers it. Otherwise the next number is the voucher type's last number in Tally plus one.
 The app reads that voucher type's vouchers one date per request, from today back to the latest date that has one (up

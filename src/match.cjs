@@ -1,15 +1,55 @@
 'use strict';
 // Matches the statement's credits to the receipts already in Tally's bank ledger, by UTR (last six digits) and amount.
 
-// The six digits are looked for in the voucher's narration and the bank allocation's instrument number: a run of digits
-// that is those six digits or ends with them (the full UTR written in Tally).
+const { BUILT_IN_UTR_LABELS, cleanUtrLabels } = require('./tally.cjs');
+
+// How the statement's UTR (its last six digits) is looked for in a Tally receipt, in the narration and the bank
+// allocation's instrument number. Two ways, shown in Settings:
+// 1. A number written after a label: "UTR :97612", "UTR NO. 123456789012", "Ref-SBIN0012345678" (built-in labels plus
+//    the user's). A number of 6 digits or more matches when it ends with the six; a shorter one (4 or 5 digits) matches
+//    when the six end with it, because people often type only the last few digits.
+// 2. Any run of 6 or more digits that ends with the six (the full UTR written in Tally).
+let userLabels = [];
+function setUtrLabels(list) { userLabels = cleanUtrLabels(list); }
+const utrLabels = () => [...BUILT_IN_UTR_LABELS, ...userLabels];
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+function labelledIn(text, labels = utrLabels()) {
+  const t = String(text || ''); const out = [];
+  // Longer labels first, so "UTR NO" is taken before "UTR".
+  for (const label of [...labels].sort((a, b) => b.length - a.length)) {
+    const re = new RegExp(`(?:^|[^A-Z0-9])${escapeRe(label).replace(/ /g, '\\s*')}\\s*[:.#=\\-]*\\s*([A-Z]{0,6}\\d{4,})`, 'gi');
+    for (const m of t.matchAll(re)) {
+      const digits = m[1].replace(/\D/g, '');
+      if (!out.some((x) => x.digits === digits)) out.push({ label, digits, text: m[0].replace(/^[^A-Z0-9]/i, '') });
+    }
+  }
+  return out;
+}
 function utrsIn(text) {
   return (String(text || '').match(/\d{6,}/g) || []);
 }
-function hasUtr(receipt, utr) {
-  if (!utr) return false;
+const labelMatches = (digits, utr) => (digits.length >= 6 ? digits.endsWith(utr) : utr.endsWith(digits));
+// How a receipt carries the UTR, or null: { how: 'label' | 'number', found, label }.
+function utrHit(receipt, utr, labels = utrLabels()) {
+  if (!utr) return null;
   const texts = [receipt.narration, ...(receipt.instruments || [])];
-  return texts.some((t) => utrsIn(t).some((run) => run.endsWith(utr)));
+  for (const t of texts) for (const x of labelledIn(t, labels)) if (labelMatches(x.digits, utr)) return { how: 'label', found: x.text, label: x.label };
+  for (const t of texts) for (const run of utrsIn(t)) if (run.endsWith(utr)) return { how: 'number', found: run };
+  return null;
+}
+function hasUtr(receipt, utr) { return !!utrHit(receipt, utr); }
+// For the Settings page: what the search finds in a narration, and whether it matches a statement UTR.
+function explainUtr(narration, utr, labels) {
+  const list = labels ? [...BUILT_IN_UTR_LABELS, ...cleanUtrLabels(labels)] : utrLabels();
+  const six = String(utr || '').replace(/\D/g, '').slice(-6);
+  const r = { narration };
+  return {
+    labelled: labelledIn(narration, list).map((x) => ({ label: x.label, text: x.text, digits: x.digits })),
+    numbers: utrsIn(narration),
+    tallyUtr: tallyUtr(r, list),
+    utr: six,
+    hit: six ? utrHit(r, six, list) : null
+  };
 }
 
 const rupees = (p) => (Number(p) || 0) / 100;
@@ -69,9 +109,13 @@ function matchCredits(credits, receipts) {
   return result;
 }
 
-// The UTR found in a Tally receipt, for the report: the last six digits of the longest number in its narration or
-// instrument number, or '' when it has none.
-function tallyUtr(receipt) {
+// The UTR found in a Tally receipt, for the report: a labelled number first (last six digits, or all of a shorter one),
+// else the reference field, else the last six digits of the longest number, or '' when it has none.
+function tallyUtr(receipt, labels = utrLabels()) {
+  for (const t of [receipt.narration, ...(receipt.instruments || [])]) {
+    const x = labelledIn(t, labels)[0];
+    if (x) return x.digits.length >= 6 ? x.digits.slice(-6) : x.digits;
+  }
   const ref = require('./statement.cjs').referenceUtr(receipt.narration);
   if (ref) return ref;
   let best = '';
@@ -149,4 +193,4 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { matchCredits, hasUtr, tallyUtr, workbook, money };
+module.exports = { matchCredits, hasUtr, utrHit, tallyUtr, labelledIn, explainUtr, setUtrLabels, workbook, money };

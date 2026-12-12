@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('brc', {
   testTally: (s) => call('tally:test', s),
   loadLedgers: (s) => call('tally:ledgers', s),
   today: () => call('app:today'),
+  utrTry: (narration, utr, labels) => call('utr:try', narration, utr, labels),
   listDays: () => call('day:list'),
   openDay: (date) => call('day:open', date),
   openStatement: (date, bank) => call('statement:open', date, bank),

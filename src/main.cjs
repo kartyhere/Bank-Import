@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const Tally = require('./tally.cjs');
 const { readStatement } = require('./statement.cjs');
-const { matchCredits, workbook } = require('./match.cjs');
+const { matchCredits, workbook, setUtrLabels, explainUtr } = require('./match.cjs');
 const Post = require('./post.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
@@ -17,13 +17,18 @@ const Days = require('./days.cjs');
 const days = () => Days.store(path.join(app.getPath('userData'), 'days'));
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+// The user's UTR labels (Settings) are handed to the matching each time settings are read or saved.
 function loadSettings() {
-  try { return Tally.cleanSettings(JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); } catch { return Tally.cleanSettings({}); }
+  let s;
+  try { s = Tally.cleanSettings(JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); } catch { s = Tally.cleanSettings({}); }
+  setUtrLabels(s.utrLabels);
+  return s;
 }
 function saveSettings(input) {
   const s = Tally.cleanSettings({ ...loadSettings(), ...(input || {}) });
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+  setUtrLabels(s.utrLabels);
   return s;
 }
 // Progress to the page: { phase, done, total, label }.
@@ -52,6 +57,11 @@ function handle(channel, fn) {
 
 handle('settings:get', () => loadSettings());
 handle('settings:save', (input) => saveSettings(input));
+// Settings › UTR search: what the search finds in a narration typed in, with the labels on screen (nothing is saved).
+handle('utr:try', (narration, utr, labels) => {
+  loadSettings();
+  return { builtIn: [...Tally.BUILT_IN_UTR_LABELS], ...explainUtr(String(narration || '').slice(0, 500), String(utr || '').slice(0, 40), Array.isArray(labels) ? labels : []) };
+});
 handle('tally:test', async (input) => Tally.testConnection(saveSettings(input)));
 handle('tally:ledgers', async (input) => Tally.listLedgers(saveSettings(input)));
 
