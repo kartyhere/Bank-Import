@@ -239,6 +239,28 @@ tally.listen(0, '127.0.0.1', () => {
       const picked = await js(`document.querySelectorAll('#recoSplit tr.is-picked').length + ' ' + document.querySelector('#recoTTable tr.is-picked td:nth-child(2) b').textContent`);
       if (picked !== '2 P1') return fail(`matched pair highlight ${picked}`);
       await js(`(() => { const a = document.getElementById('fsAmount'); a.value = ''; a.dispatchEvent(new Event('input')); })()`);
+      // Layout: the two tables are one screen tall, "Go to entries" scrolls the summary away,
+      // the wheel over a table first brings it fully into view, and "Hide summary" hides it.
+      {
+        const { BrowserWindow } = require('electron');
+        BrowserWindow.fromWebContents(wc).setSize(1400, 860); await wait(300);
+        await js(`document.getElementById('recoView').scrollTop = 0`); await wait(100);
+        const lay = await js(`(() => { const p = document.getElementById('recoView'); const sp = document.getElementById('recoSplit').getBoundingClientRect(); return { page: p.clientHeight, split: Math.round(sp.height), bar: !document.getElementById('recoBar').hidden }; })()`);
+        if (!lay.bar || lay.split < lay.page - 100 || lay.split > lay.page) return fail(`reco tables height ${JSON.stringify(lay)}`);
+        await js(`(() => { document.getElementById('recoSTable').dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })); })()`); await wait(150);
+        const wheeled = await js(`document.getElementById('recoView').scrollTop + ' ' + document.getElementById('recoSTable').scrollTop`);
+        if (!/^[1-9]\d* 0$/.test(wheeled)) return fail(`wheel over the table did not move the page first ${wheeled}`);
+        await js(`document.getElementById('recoGoEntries').click()`); await wait(300);
+        const went = await js(`(() => { const p = document.getElementById('recoView').getBoundingClientRect(); const b = document.getElementById('recoBar').getBoundingClientRect(); const s = document.getElementById('recoSplit').getBoundingClientRect(); const sum = document.getElementById('recoSummary').getBoundingClientRect(); return { bar: Math.round(b.top - p.top), splitEnd: Math.round(p.bottom - s.bottom), summaryGone: sum.bottom <= p.top + 1 }; })()`);
+        if (went.bar < 0 || went.bar > 30 || went.splitEnd < 0 || !went.summaryGone) return fail(`go to entries ${JSON.stringify(went)}`);
+        await js(`document.getElementById('recoFocus').click()`); await wait(150);
+        const focus = await js(`(() => { const p = document.getElementById('recoView'); return [getComputedStyle(document.getElementById('recoSummary')).display, getComputedStyle(p.querySelector('section.steps')).display, document.getElementById('recoFocus').textContent, document.getElementById('recoGoEntries').hidden, p.scrollHeight <= p.clientHeight + 140].join('|'); })()`);
+        if (focus !== 'none|none|Show summary|true|true') return fail(`hide summary ${focus}`);
+        if (process.env.SHOT_FOCUS) fs.writeFileSync(process.env.SHOT_FOCUS, (await wc.capturePage()).toPNG());
+        await js(`document.getElementById('recoFocus').click()`); await wait(150);
+        const back = await js(`getComputedStyle(document.getElementById('recoSummary')).display + '|' + document.getElementById('recoFocus').textContent + '|' + document.getElementById('recoView').scrollTop`);
+        if (back !== 'grid|Hide summary|0') return fail(`show summary ${back}`);
+      }
       if (process.env.SHOT_RECO) {
         const { BrowserWindow } = require('electron');
         BrowserWindow.fromWebContents(wc).setSize(1600, 1000);

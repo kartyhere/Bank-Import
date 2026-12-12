@@ -103,6 +103,12 @@
     <p id="recoMessage" class="message" role="status" aria-live="polite"></p>
     <p id="recoInfo" class="info"></p>
     <section id="recoSummary" class="reco-summary" aria-label="Reconciliation" hidden></section>
+    <div id="recoBar" class="reco-bar" hidden>
+      <h3>Entries</h3>
+      <span class="hint">Scroll down and the summary moves up, so both tables fill the screen. Each table then scrolls on its own.</span>
+      <button id="recoGoEntries" type="button" class="ghost small">Go to entries</button>
+      <button id="recoFocus" type="button" class="ghost small" aria-pressed="false">Hide summary</button>
+    </div>
     <section id="recoSplit" class="reco-split" hidden>
       <div class="reco-side" role="region" aria-label="Bank statement">
         <div class="reco-head"><h3>Bank statement</h3><span id="recoSCount" class="hint"></span></div>

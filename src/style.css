@@ -245,19 +245,30 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .reco-statement .hint { margin: 0; }
 button.link { background: none; border: 0; box-shadow: none; padding: 0 2px; color: var(--accent); font-size: 12px; font-weight: 500; }
 button.link:hover:not(:disabled) { background: none; border: 0; text-decoration: underline; }
-.reco-split { flex: 1 0 380px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 380px; }
-@media (max-width: 1150px) { .reco-split { grid-template-columns: minmax(0, 1fr); } .reco-summary { grid-template-columns: minmax(0, 1fr); } }
+/* The two tables get the screen: the bar and the split together are one screen tall,
+   so scrolling the page down pushes the summary up and out of view. */
+.reco-bar { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; min-height: 30px; scroll-margin-top: 10px; }
+.reco-bar h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.reco-bar .hint { flex: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reco-split { flex: none; height: calc(100vh - 70px); min-height: 420px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 1150px) {
+  .reco-split { height: auto; grid-template-columns: minmax(0, 1fr); }
+  .reco-side { height: calc(100vh - 70px); min-height: 420px; }
+  .reco-summary { grid-template-columns: minmax(0, 1fr); }
+}
+#recoView.reco-focus > header.top, #recoView.reco-focus > section.steps,
+#recoView.reco-focus > #recoInfo, #recoView.reco-focus > #recoSummary { display: none; }
 .reco-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .reco-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px 0; }
 .reco-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .reco-head .hint { margin: 0; }
 .reco-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; padding: 10px 14px 12px; border-bottom: 1px solid var(--line); }
 .reco-filters input, .reco-filters select { min-width: 0; width: 100%; padding: 5px 9px; font-size: 12.5px; }
-.reco-table { flex: 1; overflow: auto; min-height: 240px; max-height: 70vh; }
-.reco-table table { table-layout: fixed; min-width: 600px; }
+.reco-table { flex: 1; overflow: auto; min-height: 0; overscroll-behavior: contain; }
+.reco-table table { table-layout: fixed; min-width: 560px; }
 .reco-table th, .reco-table td { padding: 7px 9px; font-size: 12.5px; }
 .reco-table col.w-date { width: 80px; } .reco-table col.w-ref { width: 104px; } .reco-table col.w-vch { width: 88px; }
-.reco-table col.w-amt { width: 94px; } .reco-table col.w-st { width: 92px; }
+.reco-table col.w-amt { width: 88px; } .reco-table col.w-st { width: 86px; }
 .reco-table td:last-child, .reco-table th:last-child { padding-right: 12px; }
 .reco-table td.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reco-table td small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

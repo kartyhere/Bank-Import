@@ -1,3 +1,15 @@
+# 0.9.7 — Reconciliation tables get the screen
+- The two tables (Bank statement and Tally bank ledger) together are now one screen tall. Scroll down and the
+  summary moves up and out of view, so both tables fill the screen. Each table scrolls on its own, with its column
+  headings kept at the top.
+- Scrolling with the mouse over a table first scrolls the page until the table is fully in view, then scrolls the
+  table itself; at the end of a table the page carries on. So moving through and between the two tables no longer
+  jumps around.
+- An Entries bar above the tables has Go to entries (scrolls the summary away) and Hide summary (takes the heading,
+  the buttons and the summary off the page until Show summary is pressed). Show in the summary also goes to the
+  entries.
+- Slightly narrower amount and status columns, so the status shows without scrolling sideways on smaller screens.
+
 # 0.9.6 — UTR search in Tally narration, shown and editable in Settings
 - Why "UTR :97612" was not matched: the app only looked for numbers of 6 digits or more in the Tally narration. 97612
   has 5 digits, so it was never seen, and the line showed as not entered.

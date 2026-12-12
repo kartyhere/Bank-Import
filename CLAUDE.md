@@ -43,6 +43,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   amount within 3 days, `balances`, `recoWorkbook`), `readLines` in `src/statement.cjs` (in and out, balance column),
   `fetchBankEntries` and `ledgerBalanceRequest` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
   `<userData>/reco/<bank>.json`. The sidebar has sections (`navDaily`, `navReco`), no list of dates.
+  Layout (karty, 12 Dec 2026): `#recoBar` + `#recoSplit` are one screen tall (`calc(100vh - 70px)`) so the summary
+  scrolls away; tables scroll on their own (`overscroll-behavior: contain`) and a wheel handler on `#recoSplit` scrolls
+  the page first until the hovered side is fully in view. `#recoFocus` toggles `.reco-focus` (hides the summary).
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

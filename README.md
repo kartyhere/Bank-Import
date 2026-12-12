@@ -62,6 +62,9 @@ the bank ledger's closing balance on the To date is read on its own.
   Tally, receipts and payments in Tally not in the bank yet), the worked-out bank balance, the statement's closing
   balance and the difference left. *Show* filters a side to that group.
 - *Save as Excel*: Reconciliation, Statement, Tally and Matched sheets.
+- The two tables are one screen tall: scroll down and the summary moves up out of view. The mouse wheel over a table
+  brings it fully into view first, then scrolls inside it. *Go to entries* scrolls straight there; *Hide summary*
+  leaves only the tables until *Show summary*.
 
 **Theme**: Day (light, the default) or Night (dark), switched at the bottom of the sidebar and remembered on this computer.
 

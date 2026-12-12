@@ -678,6 +678,7 @@
       ? `${st.fileName} · ${st.sheets && st.sheets.length > 1 ? `${st.sheets.length} sheets joined` : `sheet "${st.sheet}", table starts on row ${st.headingRow}`} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}${st.hasBalance ? '' : ' · no balance column'}`
       : `Open the ${recoBankLabel()} statement, pick the period, then reconcile it with Tally. Both credits and debits are matched.`;
     $('recoSplit').hidden = !st;
+    $('recoBar').hidden = !st;
     recoSummary();
     if (st) { const maps = pairMaps(); statementRows(maps); tallyRows(maps); }
     refreshButtons();
@@ -697,8 +698,37 @@
     $(`${side}Dir`).value = g.endsWith('In') ? 'in' : 'out';
     $(`${side}Status`).value = 'open';
     refilter();
-    $(side === 'fs' ? 'recoSTable' : 'recoTTable').scrollIntoView({ block: 'nearest' });
+    goEntries();
+    $(side === 'fs' ? 'recoSTable' : 'recoTTable').scrollTop = 0;
   });
+  // The tables get the screen. "Go to entries" scrolls the summary away; "Hide summary"
+  // takes it off the page until pressed again.
+  function goEntries() { $('recoBar').scrollIntoView({ block: 'start' }); }
+  $('recoGoEntries').addEventListener('click', goEntries);
+  $('recoFocus').addEventListener('click', () => {
+    const page = $('recoView'); const on = !page.classList.contains('reco-focus');
+    page.classList.toggle('reco-focus', on);
+    $('recoFocus').setAttribute('aria-pressed', String(on));
+    $('recoFocus').textContent = on ? 'Show summary' : 'Hide summary';
+    $('recoGoEntries').hidden = on;
+    page.scrollTop = 0;
+  });
+  // The mouse wheel over a table: first bring the table fully into view by scrolling the
+  // page, then scroll the table itself, and at the table's end go back to the page.
+  $('recoSplit').addEventListener('wheel', (e) => {
+    if (!e.deltaY || e.ctrlKey) return;
+    const page = $('recoView'); const side = e.target.closest('.reco-side'); if (!side) return;
+    const table = side.querySelector('.reco-table');
+    const box = page.getBoundingClientRect(); const r = side.getBoundingClientRect();
+    const down = e.deltaY > 0;
+    const pageCan = down ? page.scrollTop + page.clientHeight < page.scrollHeight - 1 : page.scrollTop > 0;
+    const sideHidden = down ? r.bottom > box.bottom + 1 : r.top < box.top - 1;
+    const tableCan = down ? table.scrollTop + table.clientHeight < table.scrollHeight - 1 : table.scrollTop > 0;
+    const usePage = pageCan && (sideHidden || !tableCan);
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * page.clientHeight : e.deltaY;
+    (usePage ? page : table).scrollBy({ top: dy });
+  }, { passive: false });
   // A matched row: light up both rows and bring the other one into view.
   function pick(tr) {
     if (!tr || !tr.dataset.pair) return;
