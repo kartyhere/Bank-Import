@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>License key</title>
+  <link rel="stylesheet" href="license.css">
+</head>
+<body>
+  <main class="card">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm5.65-4A6 6 0 1 0 12.65 14H17v3h3v-3h1v-4h-8.35Z"/></svg>
+    </div>
+    <h1 id="title">License key</h1>
+    <p class="lead" id="lead">Enter the license key you were given. It works on this computer only.</p>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <form id="form" autocomplete="off">
+      <label for="key">License key</label>
+      <input id="key" name="key" spellcheck="false" autocapitalize="characters" maxlength="40"
+             placeholder="XXX-XXXX-XXXX-XXXX-XXXX" aria-describedby="hint">
+      <p class="hint" id="hint">Letters and numbers. Dashes and spaces don't matter.</p>
+      <div class="error" id="error" role="alert" hidden></div>
+      <button type="submit" id="go" class="primary">Activate</button>
+    </form>
+
+    <div class="done" id="done" hidden>
+      <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+      <p id="doneText">Activated.</p>
+    </div>
+
+    <footer>
+      <span>This computer: <strong id="computer"></strong></span>
+      <span class="links">
+        <button type="button" class="link" id="copy">Copy computer name</button>
+        <button type="button" class="link" id="quit">Close</button>
+      </span>
+    </footer>
+    <p class="small">The internet is used only to check the key.</p>
+  </main>
+  <script src="license-renderer.js"></script>
+</body>
+</html>

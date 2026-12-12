@@ -1,0 +1,176 @@
+'use strict';
+// Electron side of the license check. One call before the app opens its main window:
+//
+//   const { ensureLicensed } = require('./license/gate.cjs');
+//   app.whenReady().then(async () => {
+//     if (!(await ensureLicensed({ appId: 'bank-receipt-check', appName: 'Bank Receipt Check' }))) return app.quit();
+//     createWindow();
+//   });
+//
+// With an empty license/config.json this returns true at once and nothing else happens.
+
+const path = require('node:path');
+const os = require('node:os');
+const { pathToFileURL } = require('node:url');
+const { app, BrowserWindow, ipcMain, safeStorage, nativeTheme } = require('electron');
+const { createLicenseClient } = require('./client.cjs');
+
+const PAGE = path.join(__dirname, 'license.html');
+const PAGE_URL = pathToFileURL(PAGE).href;
+
+function loadConfig() {
+  try {
+    const cfg = require('./config.json');
+    return { server: String(cfg.server || ''), publicKey: String(cfg.publicKey || '') };
+  } catch {
+    return { server: '', publicKey: '' };
+  }
+}
+
+function protector() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    return {
+      encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+      decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
+    };
+  } catch {
+    return null;
+  }
+}
+
+let client = null;
+
+function getClient(opts) {
+  if (client) return client;
+  // A test can stand in a fake PC id, but never in the packaged app.
+  const testId = !app.isPackaged && process.env.LICENSE_TEST_DEVICE_ID;
+  const testServer = !app.isPackaged && process.env.LICENSE_TEST_SERVER;
+  const config = loadConfig();
+  if (testServer) {
+    config.server = testServer;
+    config.publicKey = process.env.LICENSE_TEST_PUBLIC_KEY || config.publicKey;
+  }
+  client = createLicenseClient({
+    appId: opts.appId,
+    appVersion: app.getVersion(),
+    config,
+    file: path.join(app.getPath('userData'), 'license.json'),
+    deviceId: testId ? () => `test:${testId}` : undefined,
+    deviceName: () => os.hostname(),
+    protect: protector(),
+  });
+  return client;
+}
+
+function fromOurPage(event) {
+  try {
+    return event.senderFrame && event.senderFrame.url === PAGE_URL;
+  } catch {
+    return false;
+  }
+}
+
+/** Shows the key window. Resolves true once a key is activated, false if the window is closed. */
+function askForKey(lic, opts, first) {
+  return new Promise((resolve) => {
+    let done = false;
+    const win = new BrowserWindow({
+      width: 520,
+      height: 600,
+      resizable: false,
+      maximizable: false,
+      minimizable: true,
+      fullscreenable: false,
+      autoHideMenuBar: true,
+      title: `${opts.appName}: license key`,
+      icon: opts.icon,
+      show: false,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#14161a' : '#f6f7f9',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+        devTools: !app.isPackaged,
+      },
+    });
+    win.setMenu(null);
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+    const handlers = {
+      'license:info': () => ({
+        appName: opts.appName,
+        computer: os.hostname(),
+        message: first.message || null,
+        contact: opts.contact || null,
+      }),
+      'license:activate': async (_e, key) => {
+        const r = await lic.activate(key);
+        if (r.ok) {
+          setTimeout(() => {
+            done = true;
+            cleanup();
+            // Resolve first so the app opens its main window, then close this one: closing it first
+            // would leave no window open, and most apps quit then.
+            resolve(true);
+            setTimeout(() => { if (!win.isDestroyed()) win.destroy(); }, 400);
+          }, 1400);
+        }
+        return r;
+      },
+      'license:quit': () => {
+        win.close();
+      },
+      'license:copy-device': () => {
+        const { clipboard } = require('electron');
+        clipboard.writeText(`${os.hostname()} ${lic.deviceHash().slice(0, 12)}`);
+        return true;
+      },
+    };
+    for (const [ch, fn] of Object.entries(handlers)) {
+      ipcMain.handle(ch, (event, ...args) => {
+        if (!fromOurPage(event)) throw new Error('refused');
+        return fn(event, ...args);
+      });
+    }
+    function cleanup() {
+      for (const ch of Object.keys(handlers)) ipcMain.removeHandler(ch);
+    }
+    win.on('closed', () => {
+      if (!done) {
+        cleanup();
+        resolve(false);
+      }
+    });
+    win.once('ready-to-show', () => win.show());
+    win.loadFile(PAGE);
+  });
+}
+
+/**
+ * Call once at start, before the main window. Returns true when the app may open.
+ * opts: { appId, appName, icon?, contact? }
+ */
+async function ensureLicensed(opts) {
+  const lic = getClient(opts);
+  if (!lic.enabled) return true;
+  const first = await lic.status();
+  if (first.state === 'off') return true;
+  if (first.state === 'ok') {
+    if (first.renewDue) setTimeout(() => { lic.renewInBackground(); }, 5000);
+    // While the app stays open for days, renew once a day.
+    setInterval(() => { lic.renewInBackground(); }, 24 * 3600 * 1000).unref();
+    return true;
+  }
+  return askForKey(lic, opts, first);
+}
+
+/** For an About or Settings line: { state: 'off' | 'none' | 'ok', holder, expiresAt, hint }. */
+function licenseInfo(opts) {
+  return getClient(opts).info();
+}
+
+module.exports = { ensureLicensed, licenseInfo };

@@ -8,6 +8,7 @@ const { matchCredits, workbook, setUtrLabels, explainUtr } = require('./match.cj
 const Post = require('./post.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
+const { ensureLicensed } = require('./license/gate.cjs');
 
 app.commandLine.appendSwitch('lang', 'en-IN');
 
@@ -296,6 +297,12 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
-app.whenReady().then(createWindow);
+// License key: asked for once per computer before the main window opens. Off while
+// src/license/config.json is empty (it is until the key server is set up).
+app.whenReady().then(async () => {
+  const allowed = await ensureLicensed({ appId: 'bank-receipt-check', appName: 'Bank Receipt Check', contact: 'Ask Karthik for one.' });
+  if (!allowed) { app.quit(); return; }
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());
 app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (e) => e.preventDefault()));

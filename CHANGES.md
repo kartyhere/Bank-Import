@@ -1,3 +1,10 @@
+# 0.10.0 — Ready for license keys (still off)
+- The app can now ask for a license key on first start, check it without internet afterwards and renew it online
+  once a day (up to 7 days offline). A key works on one computer only.
+- It is off in this release: `src/license/config.json` is empty, so the app opens exactly as before and makes no
+  internet calls. It is switched on once the key server in Supabase is live.
+- The only internet use, once on, is the key check with the license server.
+
 # 0.9.9 — Compare two vouchers in Tally (read only)
 - 0.9.8's change (payment mode Transacted on the bank details) did not bring posted receipts into Tally's own bank
   reconciliation, so the cause is something else that Tally fills in when a voucher is saved on its screen.
