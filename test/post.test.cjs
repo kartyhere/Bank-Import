@@ -94,7 +94,9 @@ test('the plan offers only lines not in Tally, not on hold and not posted before
   const p = await P.plan(settings, 'sbi', '2026-12-10', credits, posted, { tally });
   assert.equal(p.company, 'Test Co (Backup)');
   assert.equal(p.vouchers.length, 2);
-  assert.equal(p.vouchers[0].number, 'RCT/0043');
+  // The serial follows the voucher type's last number in Tally (RCT/0040), not the higher one in Settings.
+  assert.equal(p.serialFrom, 'Tally');
+  assert.equal(p.vouchers[0].number, 'RCT/0041');
   assert.equal(p.vouchers[0].amount, 150000);
   assert.equal(p.vouchers[0].hold, undefined);
   // The "To check" line is offered too, marked hold (shown unticked).
@@ -230,26 +232,39 @@ test('the plan uses each line\'s transaction type and stops when a line has none
   await assert.rejects(P.plan({ ...settings, sbiTransactionType: '', sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally }), /1 line\(s\) have no transaction type/);
 });
 
-test('lastEntry: highest serial of the voucher type, walking back one date at a time', async () => {
+test('lastEntry: the voucher type\'s last number, any ledger, one date at a time from today back', async () => {
   const P = require('../src/post.cjs');
-  const days = [];
-  const fake = { receiptsOn: { '2026-12-08': [{ voucher: 'RCT/0040', type: 'Receipt', date: '2026-12-08', amount: 100000, narration: 'NEFT UTR NO 600000123456', instruments: [], parties: ['Suspense'] },
-    { voucher: 'RCT/0041', type: 'Receipt', date: '2026-12-08', amount: 250000, narration: 'cheque', instruments: [], parties: ['Suspense'] },
-    { voucher: 'J/9', type: 'Journal', date: '2026-12-08', amount: 5, narration: '', instruments: [], parties: [] }] } };
-  const Tally = require('../src/tally.cjs');
-  const orig = Tally.fetchReceipts;
-  Tally.fetchReceipts = async (s, ledger, ds) => { assert.equal(ds.length, 1); days.push(ds[0]); return { receipts: fake.receiptsOn[ds[0]] || [] }; };
-  try {
-    const le = await P.lastEntry({}, 'Test Bank', 'Receipt', '2026-12-10', [], { pasted: 'RCT/0039' });
-    assert.deepEqual(days, ['2026-12-09', '2026-12-08']);
-    assert.equal(le.found, true); assert.equal(le.day, '2026-12-08'); assert.equal(le.receipt.voucher, 'RCT/0041');
-    const pub = P.publicLast(le);
-    assert.equal(pub.voucher, 'RCT/0041'); assert.equal(pub.amount, 250000); assert.equal(pub.settingsAhead, false);
-    assert.equal(P.publicLast(await P.lastEntry({}, 'Test Bank', 'Receipt', '2026-12-10', [], { pasted: 'RCT/0050' })).settingsAhead, true);
-    days.length = 0;
-    const none = await P.lastEntry({}, 'Test Bank', 'Payment', '2026-12-10', [], {});
-    assert.equal(none.found, false); assert.equal(days.length, P.LOOK_BACK_DAYS);
-    const same = await P.lastEntry({}, 'Test Bank', 'Receipt', '2026-12-10', fake.receiptsOn['2026-12-08'], {});
-    assert.equal(same.day, '2026-12-10'); assert.equal(same.receipt.voucher, 'RCT/0041');
-  } finally { Tally.fetchReceipts = orig; }
+  const asked = [];
+  const v = (date, no, ledger, extra = '') => `<VOUCHER VCHTYPE="Bank Receipt"><DATE>${date}</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><NARRATION>NEFT UTR NO 600000123456</NARRATION>${extra}`
+    + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${ledger}</LEDGERNAME><AMOUNT>-2500.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Suspense A/c</LEDGERNAME><AMOUNT>2500.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>`;
+  const onDay = {
+    20261211: v('20261211', 'RCT/0061', 'Other Bank') + v('20261211', 'RCT/0060', 'Test Bank') + v('20261211', 'X-9', 'Test Bank'),
+    20261209: v('20261209', 'RCT/0063', 'Test Bank'),
+    20261208: v('20261208', 'RCT/0050', 'Test Bank')
+  };
+  const tally = async (_s, xml) => {
+    assert.match(xml, /<TALLYREQUEST>Export<\/TALLYREQUEST>/);
+    const from = /<SVFROMDATE[^>]*>(\d+)</.exec(xml)[1]; const to = /<SVTODATE[^>]*>(\d+)</.exec(xml)[1];
+    assert.equal(from, to);
+    assert.match(xml, /\$VoucherTypeName = "Bank Receipt"/);
+    assert.doesNotMatch(xml, /Test Bank/);
+    asked.push(from);
+    return T.parseXml(envelope(onDay[from] || ''));
+  };
+  // Today is 12/12; the date being entered is 09/12, entered after 11/12.
+  const le = await P.lastEntry({}, 'Bank Receipt', '2026-12-09', { tally, today: '2026-12-12', pasted: 'RCT/0042' });
+  assert.deepEqual(asked, ['20261212', '20261211', '20261209']);
+  assert.equal(le.found, true); assert.equal(le.day, '2026-12-11');
+  assert.equal(le.receipt.voucher, 'RCT/0063');
+  const pub = P.publicLast(le);
+  assert.equal(pub.voucher, 'RCT/0063'); assert.equal(pub.amount, 250000); assert.deepEqual(pub.parties, ['Suspense A/c']);
+  assert.equal(pub.otherForms, 1); assert.equal(pub.settingsDiffer, true); assert.equal(pub.utr, '123456');
+  // Entering the latest date: the other ledger's voucher of the same type still counts.
+  asked.length = 0;
+  const top = await P.lastEntry({}, 'Bank Receipt', '2026-12-11', { tally, today: '2026-12-11' });
+  assert.deepEqual(asked, ['20261211']); assert.equal(top.receipt.voucher, 'RCT/0061');
+  // None at all: up to LOOK_BACK_DAYS back, one date per request.
+  asked.length = 0;
+  const none = await P.lastEntry({}, 'Bank Receipt', '2026-10-01', { tally, today: '2026-10-01' });
+  assert.equal(none.found, false); assert.equal(asked.length, P.LOOK_BACK_DAYS + 1);
 });

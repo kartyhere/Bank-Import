@@ -1,3 +1,14 @@
+# 0.9.3 — Serial numbers from the voucher type
+- The next serial number now comes from the voucher type in Settings, as Tally's Display > Statistics shows it, not
+  from the bank ledger. Every voucher of that type counts, whichever ledger it uses (including cancelled ones, which
+  keep their number). Tally is read one date per request: from today back to the latest date with a voucher of that
+  type (up to 31 days), plus the date being entered; only number, date, narration and ledger lines are read.
+- The last serial in Settings is used only when Tally has no voucher of that type in that time; it no longer wins
+  over Tally when it is higher.
+- The Last entry by serial number panel shows that voucher, and the preview says which number the serials follow.
+- If Tally's last number changed between the preview and pressing Post, nothing is posted and the preview has to be
+  opened again.
+
 # 0.9.2 — Axis statements, one sheet per day
 - Checked against an Axis statement in BOH's suspense tracker layout. The table ends at CLOSING BALANCE, so the
   numbered empty rows after it are ignored; numbered OPENING BALANCE and TRANSACTION TOTAL DR/CR rows are left out.

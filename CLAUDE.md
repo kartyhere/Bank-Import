@@ -32,8 +32,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - `src/statement.cjs` heading detection (an S.NO row first, as BOH's suspense tracker; then exact names, then name prefixes), credits, UTR extraction (reference field after NEFT/RTGS/IFT/IMPS/UPI/SAK/BRN first). S.NO tables stop at CLOSING BALANCE; a file with one sheet per day: readStatement picks the sheet for the date, readLines joins them. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
 - `src/tally.cjs` Tally XML connection taken from BOH `src/payment/tally-journal.cjs`, plus the create-only write guard.
 - `src/post.cjs` the receipt voucher (Dr bank with bank allocation, Cr the pasted ledger, no bill-wise), serial numbers
-  (Tally's own when Automatic, else the higher of the pasted last serial and Tally's latest, read a day at a time up to
-  7 days back), the plan (fresh read of Tally) and posting one voucher per request.
+  (Tally's own when Automatic, else the voucher type's last number in Tally, any ledger, as Statistics shows it: read with
+  `fetchTypeVouchers` one date per request from today back, up to 31 days, plus the date being entered; the pasted last
+  serial only when Tally has none; `post:run` refuses if the number moved since the preview), the plan (fresh read of Tally) and posting one voucher per request.
 - Transaction type per line: search rules `<bank>TypeRules` in settings (`cleanRules`, `typeFor` in `src/tally.cjs`),
   first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
   posting always passes through the confirmation pop-up.
@@ -42,4 +43,5 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `fetchBankEntries` and `ledgerBalanceRequest` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
   `<userData>/reco/<bank>.json`. The sidebar has sections (`navDaily`, `navReco`), no list of dates.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
-  after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back.
+  after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
+  The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

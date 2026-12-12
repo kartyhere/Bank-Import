@@ -145,7 +145,7 @@ function dayBookRequest(day, company) {
 }
 function tdlString(value) {
   const text = String(value || '');
-  if (/["\r\n]/.test(text)) throw new Error('The ledger name cannot contain double quotes or line breaks.');
+  if (/["\r\n]/.test(text)) throw new Error('A ledger or voucher type name cannot contain double quotes or line breaks.');
   return `"${xmlEscape(text)}"`;
 }
 // The quick request: Tally itself keeps only that day's vouchers that use the bank ledger, and sends back only the
@@ -163,6 +163,34 @@ function ledgerVouchersRequest(day, company, ledger) {
     + `<SYSTEM TYPE="Formulae" NAME="BRCHasLedger">$$FilterCount:AllLedgerEntries:BRCLedgerRow &gt; 0</SYSTEM>`
     + `<SYSTEM TYPE="Formulae" NAME="BRCLedgerRow">$LedgerName = ${tdlString(ledger)}</SYSTEM>`
     + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+
+// The serial numbers of one voucher type on one date, whichever ledgers the vouchers use: the same vouchers Tally's
+// Display > Statistics lists under that voucher type. Only the number, date, narration and ledger lines travel.
+function typeVouchersRequest(day, company, voucherType) {
+  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE>`;
+  const fetch = ['Date', 'VoucherNumber', 'VoucherTypeName', 'Narration', 'IsCancelled', 'IsOptional',
+    'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount'].join(',');
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCTypeVouchers</ID></HEADER>`
+    + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
+    + `<COLLECTION NAME="BRCTypeVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${fetch}</FETCH><FILTER>BRCInDates,BRCOfType</FILTER></COLLECTION>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCInDates">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCOfType">$VoucherTypeName = ${tdlString(voucherType)}</SYSTEM>`
+    + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+// One date's vouchers of the voucher type that carry a number. Cancelled ones count: they keep their number in Tally.
+// If the quick request fails, the Day Book for that one date is read instead.
+async function fetchTypeVouchers(settings, voucherType, day, { tally = ask } = {}) {
+  const s = cleanSettings(settings);
+  isoToTally(day);
+  let vouchers;
+  try { vouchers = readVouchers(await tally(s, typeVouchersRequest(day, s.company, voucherType))); }
+  catch (e) { vouchers = readVouchers(await tally(s, dayBookRequest(day, s.company))); }
+  return vouchers.filter((v) => v.number && (!v.date || v.date === day) && ledgerKey(v.type) === ledgerKey(voucherType)).map((v) => ({
+    voucher: v.number, date: v.date || day, type: v.type, narration: v.narration, cancelled: v.cancelled,
+    amount: v.entries.filter((e) => e.side === 'Dr').reduce((t, e) => t + e.amount, 0),
+    parties: [...new Set(v.entries.filter((e) => e.side === 'Cr').map((e) => e.ledger))], instruments: []
+  }));
 }
 
 // The bank ledger's closing balance on a date (read only: one ledger, one figure).
@@ -420,5 +448,5 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 module.exports = {
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
-  testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
+  typeVouchersRequest, fetchTypeVouchers, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

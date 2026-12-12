@@ -104,15 +104,15 @@
     const head = (t) => `<h3><i class="pip" aria-hidden="true"></i>Last entry by serial number${t ? ` <span class="hint">${esc(t)}</span>` : ''}</h3>`;
     if (le.noType) return `${head('')}<p class="hint">Set the voucher type for ${esc(bankLabel())} in Settings to see the last entry by serial number.</p>`;
     if (le.error) return `${head('')}<p class="warn">Could not read it from Tally: ${esc(le.error)}</p>`;
-    if (!le.found) return `${head(`${le.voucherType} · ${le.bankLedger}`)}<p class="warn">Tally has no "${esc(le.voucherType)}" voucher in ${esc(le.bankLedger)} from ${esc(dmy(le.from))} to ${esc(dmy(le.to))}.${le.pasted ? ` Numbering follows the last serial in Settings, ${esc(le.pasted)}.` : ' Paste the last serial number used in Settings.'}</p>`;
+    if (!le.found) return `${head(`Voucher type ${le.voucherType}`)}<p class="warn">Tally has no "${esc(le.voucherType)}" voucher from ${esc(dmy(le.from))} to ${esc(dmy(le.to))}.${le.pasted ? ` Numbering follows the last serial in Settings, ${esc(le.pasted)}.` : ' Paste the last serial number used in Settings.'}</p>`;
     const f = (label, value, cls = '') => `<div class="le-f ${cls}"><span>${esc(label)}</span><b>${value}</b></div>`;
     const notes = [];
-    if (le.day && le.day !== working) notes.push(`No "${esc(le.voucherType)}" voucher on ${esc(dmy(working))}; this is the latest from ${esc(dmy(le.day))}.`);
-    else notes.push(`The highest of ${le.count} "${esc(le.voucherType)}" voucher(s) on ${esc(dmy(le.day))}.`);
+    notes.push(`The highest "${esc(le.voucherType)}" number Tally has on ${esc(dmy(le.day))}, the latest date with one${le.day !== working ? ', and on the date being entered' : ''}, whichever ledger the voucher uses. The next serial number follows it.`);
+    if (le.cancelled) notes.push('It is a cancelled voucher; its number still counts.');
     if (le.same > 1) notes.push(`<span class="warn">${le.same} vouchers have this same number in Tally.</span>`);
-    if (le.otherForm) notes.push(`<span class="warn">Its number is not in the same form as the last serial in Settings, ${esc(le.pasted)}, so numbering follows Settings.</span>`);
-    if (le.settingsAhead) notes.push(`<span class="warn">Settings has a higher last serial, ${esc(le.pasted)}, so numbering follows that.</span>`);
-    return `${head(`${le.voucherType} · ${le.bankLedger}`)}<div class="le-grid">`
+    if (le.otherForms) notes.push(`<span class="warn">${le.otherForms} voucher(s) of this type have numbers in another form and were left aside.</span>`);
+    if (le.settingsDiffer) notes.push(`<span class="hint">Settings has ${esc(le.pasted)} as the last serial; numbering follows Tally.</span>`);
+    return `${head(`Voucher type ${le.voucherType}`)}<div class="le-grid">`
       + f('Serial no.', esc(le.voucher), 'big')
       + f('Date', esc(dmy(le.date)))
       + f('Amount', esc(money(le.amount)))
@@ -348,8 +348,8 @@
     const serialNote = p.autoNumber
       ? `Tally numbers "${p.voucherType}" vouchers itself (${p.numbering || 'automatic'}), so no serial number is sent; the numbers Tally gives show after posting.`
       : p.serialFrom === 'Tally'
-        ? `Serial numbers follow ${p.lastSerial}, the latest "${p.voucherType}" number Tally shows in ${p.bankLedger} on ${dmy(p.serialDate)}.`
-        : `Serial numbers follow ${p.lastSerial}, the last serial in Settings (Tally showed no later one in ${p.bankLedger} on ${dmy(p.date)} or the days just before).`;
+        ? `Serial numbers follow ${p.lastSerial}, the last "${p.voucherType}" voucher number in Tally (dated ${dmy(p.serialDate)}), taken from the voucher type, not the bank ledger.`
+        : `Serial numbers follow ${p.lastSerial}, the last serial in Settings: Tally has no "${p.voucherType}" voucher with a number in the last ${p.lookBack || 31} days.`;
     $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.`;
     sayIn('postMessage', '');
     postCount();
@@ -406,7 +406,7 @@
     $('postRun').disabled = true;
     sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
     try {
-      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked);
+      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''));
       day = r.day;
       settings = await api.getSettings();
       const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td><td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');

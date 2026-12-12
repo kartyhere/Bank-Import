@@ -30,9 +30,9 @@ page; ‹ › and *Change date* move between dates. The sidebar has the sections
    The page then shows a summary (statement entries, Tally receipts, already in Tally and cleared, to import, to check)
    and a **UTR report** of every Tally receipt: UTR, Tally amount, statement amount, difference, result.
    Entries already in Tally are marked cleared and are never to be imported.
-   A **Last entry by serial number** panel shows the voucher of the bank's voucher type with the highest serial number
-   (serial no., date, amount, Cr ledger, UTR, narration), on that date or the latest of the 7 days before, read one
-   date at a time. It shows in the posting preview too, so you can see where numbering continues from.
+   A **Last entry by serial number** panel shows the last voucher of the bank's voucher type (the one in Settings),
+   whichever ledger it uses, the way Tally's Display > Statistics lists that voucher type: serial no., date, amount,
+   Cr ledger, UTR, narration. It shows in the posting preview too, so you can see where numbering continues from.
 4. **Save as Excel**: Summary, UTR report and the four tabs below (plus Other dates when there is a date issue).
 5. **Post to Tally**: reads Tally again and shows a preview with the Tally company it will post into (the one in
    Settings, or the only one open; with several open and none set, it stops). "Not entered" lines dated on the date
@@ -70,10 +70,13 @@ Settings (usually Suspense; no bill-wise, Agst Ref or On Account details), the a
 line's transaction type (search rule, else the default in Settings) and instrument date = the statement's Txn Date (instrument number and bank name left
 blank), narration = the statement description plus "Rs. 1,500.00" (switch the amount off in Settings). No name on receipt.
 
-**Serial number**: if the voucher type is set to Automatic numbering in Tally, Tally numbers it. Otherwise the app
-follows the higher of the last serial in Settings and the latest number of that voucher type in the bank ledger, read
-from Tally for the date being entered or, if none, the days before it, one day at a time (up to 7 days). After
-posting, Settings keeps the last number used.
+**Serial number**: it comes from the voucher type, not the bank ledger. If the voucher type is set to Automatic
+numbering in Tally, Tally numbers it. Otherwise the next number is the voucher type's last number in Tally plus one.
+The app reads that voucher type's vouchers one date per request, from today back to the latest date that has one (up
+to 31 days back), plus the date being entered, and takes the highest number in the form the latest ones use. Only the
+voucher number, date, narration and ledger lines are read. The last serial in Settings is used only when Tally has no
+voucher of that type in that time. If the number changed between the preview and pressing Post, nothing is posted.
+After posting, Settings keeps the last number used.
 
 ## The four tabs
 

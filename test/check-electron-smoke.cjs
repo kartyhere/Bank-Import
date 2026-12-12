@@ -52,7 +52,11 @@ const tally = http.createServer((req, res) => {
       + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Rent</LEDGERNAME><AMOUNT>-5000.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>'
       + '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P2</VOUCHERNUMBER><NARRATION>cheque to a supplier</NARRATION>'
       + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>700.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
-      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Supplier</LEDGERNAME><AMOUNT>-700.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Supplier</LEDGERNAME><AMOUNT>-700.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>'
+      // The same voucher type used with another bank: its number counts for the serial, the voucher is not this bank's.
+      + '<VOUCHER VCHTYPE="Receipt"><DATE>20261211</DATE><VOUCHERNUMBER>RCT/0045</VOUCHERNUMBER><NARRATION>other bank</NARRATION>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Other Bank</LEDGERNAME><AMOUNT>-50.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Receipts</LEDGERNAME><AMOUNT>50.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
     else if (!/20261210/.test(body)) data = '';
     else data = '<VOUCHER VCHTYPE="Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>R1</VOUCHERNUMBER><NARRATION>UPI 600000111111</NARRATION>'
       + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1500.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
@@ -95,7 +99,7 @@ tally.listen(0, '127.0.0.1', () => {
       const before = await js(`document.querySelectorAll('#table tbody tr').length + ' ' + document.querySelector('#summary .card strong').textContent + ' ' + document.getElementById('filterBar').hidden`);
       if (before !== '2 2 true') return fail(`check before upload shows ${before}`);
       const lastBefore = await js(`(document.getElementById('lastEntry').hidden ? 'hidden' : document.querySelector('#lastEntry .le-f.big b').textContent + ' ' + /not in the same form/.test(document.getElementById('lastEntry').textContent))`);
-      if (lastBefore !== 'R2 true') return fail(`last entry before upload shows ${lastBefore}`);
+      if (lastBefore !== 'RCT/0045 false') return fail(`last entry before upload shows ${lastBefore}`);
       if (process.env.SHOT_BEFORE) { await wait(1600); fs.writeFileSync(process.env.SHOT_BEFORE, (await wc.capturePage()).toPNG()); }
       await js(`document.getElementById('openStatement').click()`);
       await wait(800);
@@ -128,7 +132,7 @@ tally.listen(0, '127.0.0.1', () => {
       const saved = XLSX.read(fs.readFileSync(out), { type: 'buffer' });
       if (saved.SheetNames.join('|') !== 'Summary|UTR report|Not entered|To check|Entered (cleared)|In Tally only|Other dates') return fail(saved.SheetNames.join('|'));
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('non-export request');
-      if (!requests.some((b) => /20261210/.test(b)) || requests.some((b) => /20261211/.test(b))) return fail('asked Tally for the wrong date');
+      if (!requests.some((b) => /20261210/.test(b)) || requests.some((b) => /20261211/.test(b) && !/BRCTypeVouchers/.test(b)) || !requests.some((b) => /BRCTypeVouchers/.test(b) && /20261211/.test(b))) return fail('asked Tally for the wrong date');
       // The date's page is kept: change to the 11th (empty), then back to the 10th with the arrow.
       // The sidebar has the sections, not a list of dates.
       if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 2 || !/10\\/12\\/2026/.test(document.getElementById('navDailyDate').textContent)`)) return fail('sidebar still lists dates');
@@ -143,8 +147,10 @@ tally.listen(0, '127.0.0.1', () => {
       // Post to Tally: preview, backup confirmation, post, read back.
       await js(`document.getElementById('postTally').click()`);
       await wait(1000);
-      const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent, last: document.getElementById('postLast').hidden ? '' : document.querySelector('#postLast .le-f.big b').textContent })`);
-      if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0043' || pv.last !== 'R2') return fail(`preview ${JSON.stringify(pv)}`);
+      const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent, last: document.getElementById('postLast').hidden ? '' : document.querySelector('#postLast .le-f.big b').textContent, notes: document.getElementById('postNotes').textContent })`);
+      const moved = await js(`window.brc.post('2026-12-10', 'sbi', ['x'], true, 'RCT/0040').then(() => 'posted', (e) => e.message)`);
+      if (!/now RCT\/0045, not RCT\/0040 as in the preview.*Nothing was posted/.test(moved) || requests.some((b) => /Import Data/.test(b))) return fail(`serial guard ${moved}`);
+      if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0046' || pv.last !== 'RCT/0045' || !/RCT\/0045, the last "Receipt" voucher number in Tally/.test(pv.notes)) return fail(`preview ${JSON.stringify(pv)}`);
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);
@@ -160,15 +166,15 @@ tally.listen(0, '127.0.0.1', () => {
       const done = await js(`document.getElementById('postMessage').textContent + ' | ' + [...document.querySelectorAll('#postTable .landed')].length`);
       if (!/Posted 1 into "Test Co \(Backup\)"; 1 found in Tally on read-back/.test(done) || !/\| 1$/.test(done)) return fail(`post shows ${done}`);
       const writes = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b));
-      if (writes.length !== 1 || !/<VOUCHERNUMBER>RCT\/0043<\/VOUCHERNUMBER>/.test(writes[0]) || !/600000222222/.test(writes[0]) || !/Rs\. 2,000\.00/.test(writes[0])) return fail('wrong import sent');
+      if (writes.length !== 1 || !/<VOUCHERNUMBER>RCT\/0046<\/VOUCHERNUMBER>/.test(writes[0]) || !/600000222222/.test(writes[0]) || !/Rs\. 2,000\.00/.test(writes[0])) return fail('wrong import sent');
       if (requests.some((b) => /SVFROMDATE[^>]*>(\d+)<\/SVFROMDATE><SVTODATE[^>]*>(?!\1)/.test(b))) return fail('asked Tally for a date range');
       const after = await js(`window.brc.getSettings()`);
-      if (after.sbiLastSerial !== 'RCT/0043' || after.backupConfirmed !== true) return fail(`settings after post ${after.sbiLastSerial} ${after.backupConfirmed}`);
+      if (after.sbiLastSerial !== 'RCT/0046' || after.backupConfirmed !== true) return fail(`settings after post ${after.sbiLastSerial} ${after.backupConfirmed}`);
       const again = await js(`window.brc.previewPost('2026-12-10', 'sbi')`);
       if (again.vouchers.length !== 1 || !again.vouchers[0].hold || again.cleared !== 2) return fail(`second preview ${again.vouchers.length} ${again.cleared}`);
       // A ticked "To check" line posts too.
       const hold = await js(`window.brc.post('2026-12-10', 'sbi', [${JSON.stringify('KEY')}], false)`.replace('"KEY"', JSON.stringify(again.vouchers[0].key)));
-      if (hold.posted !== 1 || hold.landedCount !== 1 || hold.landed[0].number !== 'RCT/0044') return fail(`to-check post ${JSON.stringify(hold.landed)}`);
+      if (hold.posted !== 1 || hold.landedCount !== 1 || hold.landed[0].number !== 'RCT/0047') return fail(`to-check post ${JSON.stringify(hold.landed)}`);
       const lastWrite = requests.filter((b) => /Import Data/.test(b)).pop();
       if (!/<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/.test(lastWrite) || !/<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE>/.test(writes[0])) return fail('transaction type by search not used');
       if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());

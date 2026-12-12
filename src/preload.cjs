@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('brc', {
   check: (date, bank) => call('statement:check', date, bank),
   save: (date, bank) => call('result:save', date, bank),
   previewPost: (date, bank) => call('post:preview', date, bank),
-  post: (date, bank, keys, backupConfirmed) => call('post:run', date, bank, keys, backupConfirmed),
+  post: (date, bank, keys, backupConfirmed, expectSerial) => call('post:run', date, bank, keys, backupConfirmed, expectSerial),
   recoGet: (bank) => call('reco:get', bank),
   recoOpenStatement: (bank) => call('reco:openStatement', bank),
   recoRun: (bank, from, to) => call('reco:run', bank, from, to),
