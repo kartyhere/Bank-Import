@@ -205,6 +205,27 @@ tally.listen(0, '127.0.0.1', () => {
 
       // ---------- Bank reconciliation: read only, both sides, one date at a time ----------
       await js(`document.getElementById('postDialog').close()`);
+      // Settings: compare a posted receipt with another voucher, field by field, read only.
+      {
+        const before = requests.length;
+        out = path.join(dir, 'compare.txt');
+        await js(`(() => { document.getElementById('openSettings').click(); document.getElementById('diagDate').value = '2026-12-10'; })()`);
+        const typed = await js(`document.getElementById('diagType').value`);
+        if (typed !== 'Receipt') return fail(`compare voucher type ${typed}`);
+        await js(`document.getElementById('diagRead').click()`); await wait(600);
+        const opts = await js(`[...document.getElementById('diagA').options].map((o) => o.textContent.split(' · ')[0]).join(',')`);
+        if (opts !== 'R1,R2,RCT/0046,RCT/0047') return fail(`compare list ${opts}`);
+        await js(`(() => { document.getElementById('diagA').value = '2'; document.getElementById('diagB').value = '0'; document.getElementById('diagCompare').click(); })()`);
+        const keyRows = await js(`[...document.querySelectorAll('#diagResult tr.key td.path')].map((t) => t.textContent).join('|')`);
+        if (!/ALLLEDGERENTRIES.LIST\[Test Bank\]\/BANKALLOCATIONS.LIST\/PAYMENTMODE/.test(keyRows) || /VOUCHERNUMBER/.test(keyRows)) return fail(`compare rows ${keyRows}`);
+        await js(`document.getElementById('diagSave').click()`); await wait(300);
+        const txt = fs.readFileSync(out, 'utf8');
+        if (!/Differences that are likely the cause/.test(txt) || !/PAYMENTMODE = Transacted/.test(txt)) return fail('compare text file');
+        if (requests.slice(before).some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b) || !/<SVFROMDATE[^>]*>20261210<\/SVFROMDATE><SVTODATE[^>]*>20261210</.test(b))) return fail('compare was not a one-date read');
+        if (process.env.SHOT_DIAG) { await js(`document.getElementById('diagResult').scrollIntoView({ block: 'end' })`); await wait(150); }
+        if (process.env.SHOT_DIAG) fs.writeFileSync(process.env.SHOT_DIAG, (await wc.capturePage()).toPNG());
+        await js(`document.getElementById('settings').close()`);
+      }
       const writesBefore = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length;
       const recoStart = requests.length;
       await js(`document.getElementById('navReco').click()`);

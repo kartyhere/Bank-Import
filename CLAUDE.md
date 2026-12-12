@@ -49,6 +49,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Bank details on a posted receipt (`voucherXml`): NAME (unique), TRANSACTIONTYPE, PAYMENTFAVOURING, STATUS No and
   PAYMENTMODE Transacted. Without PAYMENTMODE Tally's own BRS leaves the receipt out until it is re-saved on screen
   (karty, 12 Dec 2026). `bankEntriesFrom` gives `bankDetails` (transacted / no-mode / none); reco marks no-mode lines.
+- 0.9.8's PAYMENTMODE fix did NOT bring posted receipts into Tally's BRS (karty, 12 Dec 12:00). Real cause unknown:
+  Settings > Compare two vouchers (`fetchVoucherDetails`/`flattenVoucher`, IPC `diag:vouchers`, `diag:save`) diffs a
+  posted receipt and a re-saved one, read only, one Day Book date. Fix the posting from that diff, not from guesses.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

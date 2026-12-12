@@ -294,3 +294,11 @@ button.link:hover:not(:disabled) { background: none; border: 0; text-decoration:
 .utr-add { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0; }
 .utr-add .field { flex: 1 1 220px; }
 .utr-add .field.wide { flex: 2 1 320px; }
+
+/* Settings: two vouchers compared field by field. */
+.diag-result { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.diag-result table { table-layout: fixed; width: 100%; }
+.diag-result th, .diag-result td { padding: 5px 9px; font-size: 12px; vertical-align: top; overflow-wrap: anywhere; }
+.diag-result td.path { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.diag-result tr.key td { background: var(--accent-soft); }
+.diag-result tr.group td { font-weight: 600; background: var(--panel-2); }

@@ -192,6 +192,21 @@
       <button id="utrTryRun" type="button" class="ghost">Try</button>
     </div>
     <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
+    <h3>Compare two vouchers in Tally <span class="hint inline">(read only)</span></h3>
+    <p class="hint">For a receipt that is missing from Tally's own bank reconciliation: pick one posted by this app that is still missing, and one you opened and saved again in Tally. Every field Tally exports is compared, so the difference shows what Tally needs. Nothing is written to Tally.</p>
+    <div class="utr-add">
+      <label class="field">Date<input id="diagDate" type="date"></label>
+      <label class="field">Voucher type (blank for all)<input id="diagType" autocomplete="off"></label>
+      <button id="diagRead" type="button" class="ghost">Read vouchers</button>
+    </div>
+    <div class="utr-add" id="diagPick" hidden>
+      <label class="field wide">Posted by the app, still missing<select id="diagA"></select></label>
+      <label class="field wide">Opened and saved again in Tally<select id="diagB"></select></label>
+      <button id="diagCompare" type="button" class="ghost">Compare</button>
+      <button id="diagSave" type="button" class="ghost" disabled>Save as text</button>
+    </div>
+    <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
+    <div id="diagResult" class="diag-result" hidden></div>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>

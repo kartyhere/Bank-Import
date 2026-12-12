@@ -68,6 +68,10 @@ the bank ledger's closing balance on the To date is read on its own.
   brings it fully into view first, then scrolls inside it. *Go to entries* scrolls straight there; *Hide summary*
   leaves only the tables until *Show summary*.
 
+**Compare two vouchers** (Settings, read only): reads one date's vouchers of a type from Tally and lists every field
+that differs between two of them, the likely cause first. Made for receipts missing from Tally's own bank
+reconciliation: compare one posted by the app with one opened and saved again in Tally. *Save as text* keeps it all.
+
 **Theme**: Day (light, the default) or Night (dark), switched at the bottom of the sidebar and remembered on this computer.
 
 ## The receipt voucher

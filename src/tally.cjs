@@ -195,6 +195,51 @@ function typeVouchersRequest(day, company, voucherType) {
 }
 // One date's vouchers of the voucher type that carry a number. Cancelled ones count: they keep their number in Tally.
 // If the quick request fails, the Day Book for that one date is read instead.
+// Every field of a voucher as Tally exports it, as "path = value" lines, to compare a voucher that was imported
+// with the same voucher after it was opened and saved on Tally's screen. Ledger lines are named by their ledger.
+function flattenVoucher(node) {
+  const out = [];
+  for (const [k, v] of Object.entries(node.attrs || {})) out.push([`@${k}`, v]);
+  const walk = (n, prefix) => {
+    const count = {};
+    for (const c of n.children) {
+      count[c.name] = (count[c.name] || 0) + 1;
+    }
+    const seen = {};
+    for (const c of n.children) {
+      seen[c.name] = (seen[c.name] || 0) + 1;
+      const ledger = val(c, 'LEDGERNAME');
+      const label = ledger ? `${c.name}[${ledger}]` : count[c.name] > 1 ? `${c.name}[${seen[c.name]}]` : c.name;
+      const path = prefix ? `${prefix}/${label}` : label;
+      if (c.children.length) walk(c, path);
+      else out.push([path, c.text.trim()]);
+    }
+  };
+  walk(node, '');
+  // The same ledger twice in one voucher: number the repeats so no line hides another.
+  const used = new Map();
+  return out.map(([path, value]) => {
+    const n = (used.get(path) || 0) + 1; used.set(path, n);
+    return { path: n > 1 ? `${path}#${n}` : path, value };
+  });
+}
+// Read only: that date's Day Book, one date, and the vouchers of one type (or all) with every field.
+async function fetchVoucherDetails(settings, voucherType, day, { tally = ask } = {}) {
+  const s = cleanSettings(settings);
+  isoToTally(day);
+  const root = await tally(s, dayBookRequest(day, s.company));
+  return findAll(root, 'VOUCHER').map((node) => {
+    const [v] = readVouchers({ name: '#root', attrs: {}, children: [node], text: '' });
+    return { v, node };
+  }).filter(({ v }) => (!v.date || v.date === day) && (!voucherType || ledgerKey(v.type) === ledgerKey(voucherType)))
+    .map(({ v, node }) => ({
+      number: v.number, date: v.date || day, type: v.type, cancelled: v.cancelled,
+      amount: v.entries.filter((e) => e.side === 'Dr').reduce((t, e) => t + e.amount, 0),
+      parties: [...new Set(v.entries.filter((e) => e.side === 'Cr').map((e) => e.ledger))],
+      fields: flattenVoucher(node)
+    }));
+}
+
 async function fetchTypeVouchers(settings, voucherType, day, { tally = ask } = {}) {
   const s = cleanSettings(settings);
   isoToTally(day);
@@ -469,5 +514,5 @@ module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
-  typeVouchersRequest, fetchTypeVouchers, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
+  typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchVoucherDetails, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

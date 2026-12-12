@@ -87,3 +87,15 @@ test('bank entries say whether Tally will list them in its own bank reconciliati
   const got = T.bankEntriesFrom(T.readVouchers(T.parseXml(xml)), 'Test Bank', '2026-12-10').map((e) => `${e.voucher}:${e.bankDetails}`);
   assert.deepEqual(got, ['R1:transacted', 'R2:no-mode', 'R3:none']);
 });
+
+test('a voucher is flattened field by field, ledger lines named by their ledger', () => {
+  const xml = '<ENVELOPE><VOUCHER VCHTYPE="Receipt" REMOTEID="x"><DATE>20261210</DATE><VOUCHERNUMBER>R1</VOUCHERNUMBER>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1.00</AMOUNT><BANKALLOCATIONS.LIST><PAYMENTMODE>Transacted</PAYMENTMODE></BANKALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Party</LEDGERNAME><AMOUNT>1.00</AMOUNT></ALLLEDGERENTRIES.LIST><HASCASHFLOW>Yes</HASCASHFLOW></VOUCHER></ENVELOPE>';
+  const [v] = T.parseXml(xml).children[0].children;
+  const f = Object.fromEntries(T.flattenVoucher(v).map((x) => [x.path, x.value]));
+  assert.equal(f['@VCHTYPE'], 'Receipt');
+  assert.equal(f['ALLLEDGERENTRIES.LIST[Test Bank]/BANKALLOCATIONS.LIST/PAYMENTMODE'], 'Transacted');
+  assert.equal(f['ALLLEDGERENTRIES.LIST[Test Party]/AMOUNT'], '1.00');
+  assert.equal(f.HASCASHFLOW, 'Yes');
+});

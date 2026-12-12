@@ -251,6 +251,21 @@ handle('reco:run', async (bank, from, to) => {
   progress('reco', total, total, `Done: ${r.pairs.length} matched`);
   return saveReco(b, { statement: data.statement, result });
 });
+// Settings: compare two vouchers field by field (read only, one date).
+handle('diag:vouchers', async (day, voucherType) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) throw new Error('Pick the date of the two vouchers first.');
+  return Tally.fetchVoucherDetails(loadSettings(), String(voucherType || '').trim(), day);
+});
+handle('diag:save', async (text) => {
+  const pick = await dialog.showSaveDialog(win, {
+    title: 'Save the voucher comparison',
+    defaultPath: 'Voucher comparison.txt',
+    filters: [{ name: 'Text', extensions: ['txt'] }]
+  });
+  if (pick.canceled || !pick.filePath) return null;
+  fs.writeFileSync(pick.filePath, String(text || ''), 'utf8');
+  return pick.filePath;
+});
 handle('reco:save', async (bank) => {
   const data = loadReco(bank);
   if (!data.result) throw new Error('Reconcile with Tally first.');

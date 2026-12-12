@@ -303,9 +303,55 @@
     } catch (err) { $('utrTryResult').textContent = err.message; }
   }
   $('utrTryRun').addEventListener('click', tryUtr);
+  // Compare two vouchers field by field (read only).
+  let diagList = []; let diagText = '';
+  // Fields that differ from one voucher to the next anyway (ids, number, amounts, names, dates, times).
+  const ROUTINE = /(^|\/)(@REMOTEID|@VCHKEY|@VCHTYPE|@ACTION|@OBJVIEW|GUID|MASTERID|ALTERID|VOUCHERKEY|VOUCHERRETAINKEY|REMOTEID|VOUCHERNUMBER|NARRATION|AMOUNT|DATE|EFFECTIVEDATE|INSTRUMENTDATE|NAME|UNIQUEREFERENCENUMBER|ENTEREDBY|ALTEREDBY|ALTEREDON|UPDATEDDATETIME|ALTERTIME|PAYMENTFAVOURING|BANKPARTYNAME|PARTYNAME|BASICBUYERNAME)(#\d+)?$/;
+  const vchLabel = (v) => `${v.number || '(no number)'} · ${money(v.amount)}${v.parties.length ? ` · ${v.parties.join(', ')}` : ''}${v.cancelled ? ' · cancelled' : ''}`;
+  $('diagRead').addEventListener('click', async () => {
+    $('diagMessage').textContent = 'Reading Tally…'; $('diagResult').hidden = true; $('diagSave').disabled = true;
+    try {
+      diagList = await api.diagVouchers($('diagDate').value, $('diagType').value);
+      if (!diagList.length) { $('diagPick').hidden = true; $('diagMessage').textContent = 'Tally has no voucher of that type on that date.'; return; }
+      const opts = diagList.map((v, i) => `<option value="${i}">${esc(vchLabel(v))}</option>`).join('');
+      $('diagA').innerHTML = opts; $('diagB').innerHTML = opts;
+      if (diagList.length > 1) $('diagB').value = '1';
+      $('diagPick').hidden = false;
+      $('diagMessage').textContent = `${diagList.length} voucher(s) read. Pick the two and press Compare.`;
+    } catch (err) { $('diagPick').hidden = true; $('diagMessage').textContent = err.message; }
+  });
+  $('diagCompare').addEventListener('click', () => {
+    const a = diagList[Number($('diagA').value)]; const b = diagList[Number($('diagB').value)];
+    if (!a || !b) return;
+    if (a === b) { $('diagMessage').textContent = 'Pick two different vouchers.'; return; }
+    const ma = new Map(a.fields.map((f) => [f.path, f.value])); const mb = new Map(b.fields.map((f) => [f.path, f.value]));
+    const paths = [...new Set([...ma.keys(), ...mb.keys()])];
+    const rows = paths.filter((p) => ma.get(p) !== mb.get(p)).map((p) => ({ p, a: ma.has(p) ? ma.get(p) : null, b: mb.has(p) ? mb.get(p) : null, routine: ma.has(p) && mb.has(p) && ROUTINE.test(p) }));
+    const key = rows.filter((r) => !r.routine); const routine = rows.filter((r) => r.routine);
+    const cell = (v) => (v === null ? '<span class="hint">not there</span>' : v === '' ? '<span class="hint">(blank)</span>' : esc(v));
+    const tr = (r, cls) => `<tr class="${cls}"><td class="path">${esc(r.p)}</td><td>${cell(r.a)}</td><td>${cell(r.b)}</td></tr>`;
+    $('diagResult').innerHTML = `<table><colgroup><col style="width:46%"><col><col></colgroup><thead><tr><th>Field</th><th>${esc(a.number || 'First')} (posted by the app)</th><th>${esc(b.number || 'Second')} (saved again)</th></tr></thead><tbody>`
+      + `<tr class="group"><td colspan="3">Differences that are likely the cause (${key.length})</td></tr>`
+      + (key.length ? key.map((r) => tr(r, 'key')).join('') : '<tr><td colspan="3" class="hint">None: only numbers, amounts, names, dates and ids differ.</td></tr>')
+      + `<tr class="group"><td colspan="3">Differences expected between any two vouchers (${routine.length})</td></tr>`
+      + routine.map((r) => tr(r, '')).join('') + '</tbody></table>';
+    $('diagResult').hidden = false;
+    const line = (r) => `${r.p}\n    posted by the app: ${r.a === null ? '(not there)' : r.a}\n    saved again:       ${r.b === null ? '(not there)' : r.b}`;
+    diagText = [`Voucher comparison, Bank Receipt Check, read from Tally on ${$('diagDate').value}`,
+      `Posted by the app: ${vchLabel(a)}`, `Saved again in Tally: ${vchLabel(b)}`, '',
+      `Differences that are likely the cause (${key.length}):`, ...key.map(line), '',
+      `Differences expected between any two vouchers (${routine.length}):`, ...routine.map(line), '',
+      'All fields, posted by the app:', ...a.fields.map((f) => `${f.path} = ${f.value}`), '',
+      'All fields, saved again:', ...b.fields.map((f) => `${f.path} = ${f.value}`), ''].join('\n');
+    $('diagSave').disabled = false;
+    $('diagMessage').textContent = key.length ? `${key.length} difference(s) besides numbers, amounts, names and ids. Save as text to send it on.` : 'Only numbers, amounts, names, dates and ids differ.';
+  });
+  $('diagSave').addEventListener('click', async () => {
+    try { const file = await api.diagSave(diagText); if (file) $('diagMessage').textContent = `Saved to ${file}.`; } catch (err) { $('diagMessage').textContent = err.message; }
+  });
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
   let opener = null;
-  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); $('settings').showModal(); $('host').focus(); });
+  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || ''; $('settings').showModal(); $('host').focus(); });
   $('settings').addEventListener('close', () => { if (opener && opener.focus) opener.focus(); });
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {

@@ -1,3 +1,13 @@
+# 0.9.9 — Compare two vouchers in Tally (read only)
+- 0.9.8's change (payment mode Transacted on the bank details) did not bring posted receipts into Tally's own bank
+  reconciliation, so the cause is something else that Tally fills in when a voucher is saved on its screen.
+- Settings has a new section, Compare two vouchers in Tally: pick a date and the voucher type, press Read vouchers,
+  then pick a receipt posted by the app that is still missing and one you opened and saved again in Tally, and press
+  Compare. Every field Tally exports for both is listed where they differ, the likely cause first and the fields that
+  differ between any two vouchers (numbers, amounts, ids, names, dates) after. Save as text writes the whole
+  comparison, with every field of both vouchers, to a file you can send on.
+- Read only: one Day Book request for that one date; nothing is written to Tally.
+
 # 0.9.8 — Posted receipts show in Tally's own bank reconciliation
 - Why they were missing: the bank details the app sent with each receipt had the date, instrument date and
   transaction type, but not the payment mode. Tally's bank reconciliation lists a bank line only when its payment mode
