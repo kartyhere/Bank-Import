@@ -18,8 +18,17 @@ const rows = [...Array.from({ length: 19 }, (_, i) => [`line ${i + 1}`]),
   [46367, 46367, 'BY TRANSFER-UPI/CR/600000333333/TEST THREE/X/y--', '', 1, ' ', 400, 1]];
 const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Sheet1');
 const stmt = path.join(dir, 'statement.xlsx'); fs.writeFileSync(stmt, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
-const out = path.join(dir, 'out.xlsx');
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [stmt] });
+// A statement with money in and out over two dates, for the bank reconciliation (made-up lines).
+const recoRows = [['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Branch Code', 'Debit', 'Credit', 'Balance'],
+  [46366, 46366, 'BY TRANSFER-UPI/CR/600000111111/TEST ONE/X/y--', '', 1, ' ', 1500, 11500],
+  [46366, 46366, 'BY TRANSFER-UPI/CR/600000222222/TEST TWO/X/y--', '', 1, ' ', 2000, 13500],
+  [46366, 46366, 'CASH DEPOSIT', '', 1, ' ', 300, 13800],
+  [46367, 46367, 'TO CLEARING CHQ PAID', '000123456', 1, 5000, ' ', 8800],
+  [46367, 46367, 'SERVICE CHARGES', '', 1, 59, ' ', 8741]];
+const recoBook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(recoBook, XLSX.utils.aoa_to_sheet(recoRows), 'Sheet1');
+const recoStmt = path.join(dir, 'reco.xlsx'); fs.writeFileSync(recoStmt, XLSX.write(recoBook, { type: 'buffer', bookType: 'xlsx' }));
+let openFile = stmt; let out = path.join(dir, 'out.xlsx');
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [openFile] });
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: out });
 
 const requests = []; const imported = [];
@@ -37,6 +46,13 @@ const tally = http.createServer((req, res) => {
     if (/BRCCompanyList/.test(body)) data = '<COMPANY NAME="Test Co (Backup)"></COMPANY>';
     else if (/BRCLedgerList/.test(body)) data = '<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Receipts"><PARENT>Suspense A/c</PARENT></LEDGER>';
     else if (/BRCVoucherTypes/.test(body)) data = '<VOUCHERTYPE NAME="Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERTYPE>';
+    else if (/BRCLedgerBalance/.test(body)) data = '<LEDGER NAME="Test Bank"><CLOSINGBALANCE>-9099.00</CLOSINGBALANCE></LEDGER>';
+    else if (/20261211/.test(body)) data = '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P1</VOUCHERNUMBER><NARRATION>rent</NARRATION>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>5000.00</AMOUNT><BANKALLOCATIONS.LIST><INSTRUMENTNUMBER>123456</INSTRUMENTNUMBER></BANKALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Rent</LEDGERNAME><AMOUNT>-5000.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>'
+      + '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P2</VOUCHERNUMBER><NARRATION>cheque to a supplier</NARRATION>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>700.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
+      + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Supplier</LEDGERNAME><AMOUNT>-700.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
     else if (!/20261210/.test(body)) data = '';
     else data = '<VOUCHER VCHTYPE="Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>R1</VOUCHERNUMBER><NARRATION>UPI 600000111111</NARRATION>'
       + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1500.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
@@ -113,11 +129,13 @@ tally.listen(0, '127.0.0.1', () => {
       if (saved.SheetNames.join('|') !== 'Summary|UTR report|Not entered|To check|Entered (cleared)|In Tally only|Other dates') return fail(saved.SheetNames.join('|'));
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('non-export request');
       if (!requests.some((b) => /20261210/.test(b)) || requests.some((b) => /20261211/.test(b))) return fail('asked Tally for the wrong date');
-      // The date's page is kept: change to the 11th (empty), then back to the 10th from the list.
+      // The date's page is kept: change to the 11th (empty), then back to the 10th with the arrow.
+      // The sidebar has the sections, not a list of dates.
+      if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 2 || !/10\\/12\\/2026/.test(document.getElementById('navDailyDate').textContent)`)) return fail('sidebar still lists dates');
       await js(`document.getElementById('nextDay').click()`);
       await wait(600);
       const empty = await js(`document.querySelector('#table .empty') ? 1 : 0`);
-      await js(`document.querySelector('#dayList button[data-date="2026-12-10"]').click()`);
+      await js(`document.getElementById('prevDay').click()`);
       await wait(800);
       const back = await js(`document.querySelectorAll('[data-count]')[0].textContent + ' ' + document.getElementById('workingDate').textContent`);
       if (!empty || !/^1 .*10\/12\/2026/.test(back)) return fail(`page per date: empty=${empty} back=${back}`);
@@ -154,8 +172,63 @@ tally.listen(0, '127.0.0.1', () => {
       const lastWrite = requests.filter((b) => /Import Data/.test(b)).pop();
       if (!/<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/.test(lastWrite) || !/<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE>/.test(writes[0])) return fail('transaction type by search not used');
       if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());
-      if (process.env.SHOT_SET) { await js(`document.getElementById('postDialog').close(); document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
-      console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back`);
+
+      // ---------- Bank reconciliation: read only, both sides, one date at a time ----------
+      await js(`document.getElementById('postDialog').close()`);
+      const writesBefore = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length;
+      const recoStart = requests.length;
+      await js(`document.getElementById('navReco').click()`);
+      await wait(500);
+      const views = await js(`document.getElementById('dailyView').hidden + ' ' + document.getElementById('recoView').hidden + ' ' + document.getElementById('navReco').getAttribute('aria-current') + ' ' + document.getElementById('recoRun').disabled`);
+      if (views !== 'true false page true') return fail(`reco view ${views}`);
+      openFile = recoStmt;
+      await js(`document.getElementById('recoOpen').click()`);
+      await wait(800);
+      const opened = await js(`document.getElementById('recoFrom').value + ' ' + document.getElementById('recoTo').value + ' ' + document.querySelectorAll('#recoSTable tbody tr').length + ' ' + document.getElementById('recoRun').disabled`);
+      if (opened !== '2026-12-10 2026-12-11 5 false') return fail(`reco opened ${opened}`);
+      await js(`document.getElementById('recoRun').click()`);
+      await wait(1800);
+      const recoReqs = requests.slice(recoStart);
+      if (recoReqs.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('reconciliation wrote to Tally');
+      if (recoReqs.some((b) => /SVFROMDATE[^>]*>(\d+)<\/SVFROMDATE><SVTODATE[^>]*>(?!\1)/.test(b))) return fail('reconciliation asked Tally for a date range');
+      const rr = await js(`({ s: [...document.querySelectorAll('#recoSTable tbody .pill')].map((p) => p.textContent).join(','), t: [...document.querySelectorAll('#recoTTable tbody .pill')].map((p) => p.textContent).join(','), cards: [...document.querySelectorAll('#recoSummary .card strong')].map((e) => e.textContent).join('|'), msg: document.getElementById('recoMessage').textContent })`);
+      if (rr.s !== 'Matched,Matched,Matched,Matched,Not in Tally') return fail(`reco statement ${JSON.stringify(rr)}`);
+      if (rr.t !== 'Matched,Not in bank,Matched,Matched,Matched,Not in bank') return fail(`reco tally ${JSON.stringify(rr)}`);
+      if (rr.cards !== '₹8,741.00|₹9,099.00|4|₹0.00') return fail(`reco cards ${rr.cards}`);
+      const res = await js(`window.brc.recoGet('sbi')`);
+      const hows = res.result.pairs.map((p) => p.how).sort().join(',');
+      if (hows !== 'Amount and date,Cheque no.,UTR,UTR') return fail(`reco matched by ${hows}`);
+      // Filters: Tally by voucher number, statement by "Show" debits not in Tally.
+      await js(`(() => { const v = document.getElementById('ftVch'); v.value = 'P2'; v.dispatchEvent(new Event('input')); })()`);
+      const ftv = await js(`document.querySelectorAll('#recoTTable tbody tr').length + ' ' + document.querySelector('#recoTTable tbody td:nth-child(2) b').textContent`);
+      if (ftv !== '1 P2') return fail(`tally filter ${ftv}`);
+      await js(`(() => { const v = document.getElementById('ftVch'); v.value = ''; v.dispatchEvent(new Event('input')); document.querySelector('#recoSummary button[data-show="bankOut"]').click(); })()`);
+      const shownOut = await js(`[...document.querySelectorAll('#recoSTable tbody td:nth-child(2)')].map((t) => t.textContent).join('|')`);
+      if (shownOut !== 'SERVICE CHARGES') return fail(`show debits not in Tally ${shownOut}`);
+      await js(`(() => { for (const id of ['fsDir', 'fsStatus']) { const v = document.getElementById(id); v.value = ''; v.dispatchEvent(new Event('change')); } const a = document.getElementById('fsAmount'); a.value = '5000'; a.dispatchEvent(new Event('input')); })()`);
+      await js(`document.querySelector('#recoSTable tr[data-pair]').click()`);
+      const picked = await js(`document.querySelectorAll('#recoSplit tr.is-picked').length + ' ' + document.querySelector('#recoTTable tr.is-picked td:nth-child(2) b').textContent`);
+      if (picked !== '2 P1') return fail(`matched pair highlight ${picked}`);
+      await js(`(() => { const a = document.getElementById('fsAmount'); a.value = ''; a.dispatchEvent(new Event('input')); })()`);
+      if (process.env.SHOT_RECO) {
+        const { BrowserWindow } = require('electron');
+        BrowserWindow.fromWebContents(wc).setSize(1600, 1000);
+        await wait(500); await js(`document.getElementById('recoView').scrollTop = 0`); await wait(200);
+        fs.writeFileSync(process.env.SHOT_RECO, (await wc.capturePage()).toPNG());
+      }
+      out = path.join(dir, 'reco-out.xlsx');
+      await js(`document.getElementById('recoSave').click()`);
+      await wait(800);
+      const rb = XLSX.read(fs.readFileSync(out), { type: 'buffer' });
+      if (rb.SheetNames.join('|') !== 'Reconciliation|Statement|Tally|Matched') return fail(`reco workbook ${rb.SheetNames.join('|')}`);
+      const recoSheet = XLSX.utils.sheet_to_json(rb.Sheets.Reconciliation, { header: 1 });
+      const diffRow = recoSheet.find((r) => r[0] === 'Difference left');
+      if (!diffRow || diffRow[1] !== 0) return fail(`reco workbook difference ${JSON.stringify(diffRow)}`);
+      if (requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length !== writesBefore) return fail('reconciliation wrote to Tally');
+      await js(`document.getElementById('navDaily').click()`);
+      if (await js(`document.getElementById('dailyView').hidden || !document.getElementById('recoView').hidden`)) return fail('back to Daily check');
+      if (process.env.SHOT_SET) { await js(`document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
+      console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back; reconciliation 4 matched, difference 0, read only`);
       app.exit(0);
     } catch (err) { fail(err.message); }
   }));

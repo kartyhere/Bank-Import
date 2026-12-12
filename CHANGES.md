@@ -1,3 +1,12 @@
+# 0.9.0 — Bank reconciliation, sections in the sidebar
+- The sidebar no longer lists every date worked on. It has the sections: Daily check (the date's page, with the date
+  under it), Bank reconciliation and Settings. Dates are moved with ‹ › and Change date as before.
+- New Bank reconciliation window, read only toward Tally: the bank statement (credits and debits) on the left, the
+  Tally bank ledger's entries on the right, for one date or a period of up to 31 days, Tally read one date at a time.
+  Automatic matching by cheque no., UTR, then amount within 3 days; matched pairs greyed and linked, unmatched marked.
+  Filters on both sides. Summary cards and a reconciliation from the Tally balance to the statement's closing balance
+  through the unmatched items, with the difference left. Save as Excel.
+
 # 0.8.1 — New logo
 - New logo: a receipt with a blue check mark on a rounded square. It is in the sidebar (black in Day, white in Night)
   and is the Windows app icon. Source `build/logo.svg`; `scripts/render-logo.cjs` and `scripts/make-ico.py` rebuild

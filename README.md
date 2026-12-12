@@ -7,7 +7,8 @@ creates new receipt vouchers; it never changes or deletes anything, and never cr
 ## Use
 
 On start the app asks **which date you are entering** (today's date from the computer is shown). Each date has its own
-page, listed on the left; ‹ › and *Change date* move between dates.
+page; ‹ › and *Change date* move between dates. The sidebar has the sections: **Daily check** (the date's page),
+**Bank reconciliation** and **Settings**.
 
 1. **Settings**: Tally computer (default `127.0.0.1`), port (default `9007`), company (optional), the Tally bank
    ledger for SBI and for the other bank, and for posting, per bank: voucher type, last serial number used, the ledger
@@ -37,6 +38,25 @@ page, listed on the left; ‹ › and *Change date* move between dates.
    the date back from Tally and shows which vouchers are in. Before anything is posted a pop-up sums it up: number of
    entries, total amount, the Tally company, Dr/Cr ledgers, and entries and amount per transaction type. A progress bar
    shows the count while checking with Tally and while posting ("Posting 7 of 20 · 6 posted").
+
+## Bank reconciliation
+
+Read only: nothing is written to Tally. Pick the bank, *Open statement* (`.xlsx`, `.xls` or `.csv`; money in and out
+are both read, with the balance column when there is one), check the From and To dates (they start at the statement's
+own dates, 31 days at most) and press *Reconcile with Tally*. Tally is read **one date at a time**, never a range, and
+the bank ledger's closing balance on the To date is read on its own.
+
+- Left: the statement lines (date, description, ref/UTR, debit, credit). Right: Tally's bank ledger entries (date,
+  voucher no. and type, ledger, narration shortened with the full text on hover, instrument no., Dr in, Cr out).
+- Lines are matched automatically, in this order: cheque/ref number equals Tally's instrument number; the UTR is in
+  the Tally narration; the same amount within 3 days, nearest first. Same direction and amount every time. Matched rows
+  are greyed; click one to light up its pair on the other side. Unmatched rows have an orange edge.
+- Filters on each side: description, ref/UTR, amount, in or out, matched or not; and on the Tally side voucher no.,
+  ledger or voucher type, amount, narration.
+- The reconciliation: balance as per Tally, add/less the four unmatched groups (credits and debits in the bank not in
+  Tally, receipts and payments in Tally not in the bank yet), the worked-out bank balance, the statement's closing
+  balance and the difference left. *Show* filters a side to that group.
+- *Save as Excel*: Reconciliation, Statement, Tally and Matched sheets.
 
 **Theme**: Day (light, the default) or Night (dark), switched at the bottom of the sidebar and remembered on this computer.
 

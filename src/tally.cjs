@@ -154,7 +154,8 @@ function ledgerVouchersRequest(day, company, ledger) {
   const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE>`;
   const fetch = ['Date', 'VoucherNumber', 'VoucherTypeName', 'Narration', 'IsCancelled', 'IsOptional',
     'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount',
-    'AllLedgerEntries.BankAllocations.InstrumentNumber'].join(',');
+    'AllLedgerEntries.BankAllocations.InstrumentNumber', 'AllLedgerEntries.BankAllocations.InstrumentDate',
+    'AllLedgerEntries.BankAllocations.BankersDate'].join(',');
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCLedgerVouchers</ID></HEADER>`
     + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
     + `<COLLECTION NAME="BRCLedgerVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${fetch}</FETCH><FILTER>BRCInDates,BRCHasLedger</FILTER></COLLECTION>`
@@ -162,6 +163,25 @@ function ledgerVouchersRequest(day, company, ledger) {
     + `<SYSTEM TYPE="Formulae" NAME="BRCHasLedger">$$FilterCount:AllLedgerEntries:BRCLedgerRow &gt; 0</SYSTEM>`
     + `<SYSTEM TYPE="Formulae" NAME="BRCLedgerRow">$LedgerName = ${tdlString(ledger)}</SYSTEM>`
     + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+
+// The bank ledger's closing balance on a date (read only: one ledger, one figure).
+// The ledger's closing balance on one date (from and to are the same date: never a range).
+function ledgerBalanceRequest(company, ledger, asOf) {
+  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(asOf)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(asOf)}</SVTODATE>`;
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCLedgerBalance</ID></HEADER>`
+    + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
+    + `<COLLECTION NAME="BRCLedgerBalance" ISMODIFY="No"><TYPE>Ledger</TYPE><FETCH>Name,ClosingBalance</FETCH><FILTER>BRCThisLedger</FILTER></COLLECTION>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCThisLedger">$Name = ${tdlString(ledger)}</SYSTEM>`
+    + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+// Tally shows a debit balance as a negative figure; money in the bank is a debit balance, so it is turned positive.
+function readLedgerBalance(root, ledger) {
+  const node = findAll(root, 'LEDGER').find((n) => ledgerKey(nameOf(n)) === ledgerKey(ledger)) || findAll(root, 'LEDGER')[0];
+  if (!node) return null;
+  const raw = val(node, 'CLOSINGBALANCE');
+  if (!raw) return 0;
+  return -paise(String(raw).replace(/[^0-9.\-]/g, ''));
 }
 
 function assertReadOnly(xml) {
@@ -269,8 +289,11 @@ function readVouchers(root) {
   return findAll(root, 'VOUCHER').map((v) => {
     const entries = [...kids(v, 'ALLLEDGERENTRIES.LIST'), ...kids(v, 'LEDGERENTRIES.LIST')].map((e) => {
       const amount = paise(val(e, 'AMOUNT'));
-      const instruments = kids(e, 'BANKALLOCATIONS.LIST').map((b) => val(b, 'INSTRUMENTNUMBER')).filter(Boolean);
-      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments };
+      const allocs = kids(e, 'BANKALLOCATIONS.LIST');
+      const instruments = allocs.map((b) => val(b, 'INSTRUMENTNUMBER')).filter(Boolean);
+      const instrumentDates = allocs.map((b) => tallyToIso(val(b, 'INSTRUMENTDATE'))).filter(Boolean);
+      const bankersDates = allocs.map((b) => tallyToIso(val(b, 'BANKERSDATE'))).filter(Boolean);
+      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates };
     }).filter((e) => e.ledger);
     return {
       date: tallyToIso(val(v, 'DATE')),
@@ -327,7 +350,38 @@ function receiptsFrom(vouchers, ledger, day) {
   return out;
 }
 
-async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
+// Every voucher of that day that uses the bank ledger, with the bank's side as a signed amount: money in (the bank
+// ledger debited) positive, money out (credited) negative. For the bank reconciliation.
+function bankEntriesFrom(vouchers, ledger, day) {
+  const target = ledgerKey(ledger);
+  const out = [];
+  for (const v of vouchers) {
+    if (v.date && v.date !== day) continue;
+    if (v.cancelled || v.optional) continue;
+    const own = v.entries.filter((e) => ledgerKey(e.ledger) === target);
+    if (!own.length) continue;
+    const net = own.reduce((t, e) => t + (e.side === 'Dr' ? e.amount : -e.amount), 0);
+    if (!net) continue;
+    const others = v.entries.filter((e) => ledgerKey(e.ledger) !== target).map((e) => e.ledger);
+    out.push({
+      date: v.date || day, voucher: v.number, type: v.type, narration: v.narration, amount: net,
+      instruments: own.flatMap((e) => e.instruments || []), instrumentDates: own.flatMap((e) => e.instrumentDates || []),
+      bankersDate: own.flatMap((e) => e.bankersDates || [])[0] || '', parties: [...new Set(others)]
+    });
+  }
+  return out;
+}
+
+async function fetchReceipts(settings, ledger, days, options = {}) {
+  return fetchLedgerDays(settings, ledger, days, receiptsFrom, options, 'receipts');
+}
+// The bank ledger's entries, money in and out, one date per request to Tally (never a range in one request).
+async function fetchBankEntries(settings, ledger, days, options = {}) {
+  const r = await fetchLedgerDays(settings, ledger, days, bankEntriesFrom, options, 'entries');
+  return { ledger: r.ledger, entries: r.entries, method: r.method, quickError: r.quickError };
+}
+
+async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDay } = {}, key = 'receipts') {
   const s = cleanSettings(settings);
   if (!ledger) throw new Error('Set the Tally bank ledger for this bank in Settings first.');
   if (!days.length) throw new Error('The statement has no credit dates to check.');
@@ -344,24 +398,27 @@ async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
 
   // 2. Ask Tally for this ledger's vouchers, one day at a time. Only if that fails or finds nothing, check the Day Book.
   const receipts = []; const methods = new Set(); let quickError = '';
+  let done = 0;
   for (const day of days) {
+    if (onDay) onDay(done, days.length, day);
+    done += 1;
     let vouchers = []; let err = '';
     try { vouchers = readVouchers(await tally(s, ledgerVouchersRequest(day, s.company, exact.name))); } catch (e) { err = e.message; quickError = err; }
-    let found = receiptsFrom(vouchers, exact.name, day);
+    let found = pick(vouchers, exact.name, day);
     let method = 'quick';
     if (err || !vouchers.length) {
       const byDay = readVouchers(await tally(s, dayBookRequest(day, s.company)));
-      const fromBook = receiptsFrom(byDay, exact.name, day);
+      const fromBook = pick(byDay, exact.name, day);
       if (err || fromBook.length) { found = fromBook; method = 'daybook'; }
     }
     methods.add(method);
     receipts.push(...found);
   }
-  return { ledger: exact.name, receipts, method: [...methods].join(', '), quickError };
+  return { ledger: exact.name, [key]: receipts, method: [...methods].join(', '), quickError };
 }
 
 module.exports = {
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
-  testConnection, listLedgers, fetchReceipts, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
+  testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

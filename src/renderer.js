@@ -24,6 +24,7 @@
   const vch = (r) => `${r.type || 'Voucher'} ${r.voucher || ''}`.trim();
 
   let settings = null; let today = ''; let working = ''; let day = null; let tab = 'report';
+  let reco = { statement: null, result: null };
   const bank = () => $('bank').value;
   const entry = () => (day && day.banks[bank()]) || null;
 
@@ -46,6 +47,8 @@
     $('check').disabled = !working || !!(e && e.statement && (!e.dateCheck || e.dateCheck.onDate === 0));
     $('save').disabled = !e || !e.result || !e.statement;
     $('postTally').disabled = !e || !e.result || !(e.result.totals.notEntered.count + e.result.totals.toCheck.count);
+    $('recoRun').disabled = !reco.statement;
+    $('recoSave').disabled = !reco.result;
   }
 
   // ---------- the date being entered ----------
@@ -87,27 +90,12 @@
     day = await api.openDay(date);
     settings = await api.getSettings();
     say('');
-    await showDays();
+    showNav();
     showPage();
   }
 
-  async function showDays() {
-    const list = await api.listDays();
-    if (working && !list.some((d) => d.date === working)) list.unshift({ date: working, banks: {}, unsaved: true });
-    list.sort((a, b) => b.date.localeCompare(a.date));
-    $('dayList').innerHTML = list.map((d) => {
-      const banks = Object.entries(d.banks).map(([b, x]) => {
-        const name = b === 'other' ? (settings && settings.otherName) || 'Other' : 'SBI';
-        const state = x.issue ? 'date issue' : x.noStatement ? `${x.totals.tallyOnly.count} in Tally, no statement yet` : x.totals ? `${x.totals.notEntered.count} not entered` : `${x.credits} credits`;
-        return `<span class="tag ${x.issue ? 'bad' : x.totals && !x.noStatement && !x.totals.notEntered.count && !x.totals.toCheck.count ? 'ok' : ''}">${esc(name)}: ${esc(state)}</span>`;
-      }).join('');
-      return `<li><button type="button" data-date="${esc(d.date)}" class="${d.date === working ? 'current' : ''}" ${d.date === working ? 'aria-current="page"' : ''}><strong>${esc(longDate(d.date))}</strong>${banks || '<span class="tag">nothing uploaded</span>'}</button></li>`;
-    }).join('');
-  }
-  $('dayList').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-date]');
-    if (b && b.dataset.date !== working) busy(() => openDate(b.dataset.date));
-  });
+  // The sidebar shows the sections, not a list of dates: dates are moved with Change date and the arrows.
+  function showNav() { $('navDailyDate').textContent = working ? longDate(working) : ''; }
 
   // ---------- the page for the date ----------
   // The last entry in Tally by serial number for the bank's voucher type, with its details.
@@ -267,6 +255,7 @@
     $('narrationAmount').checked = s.narrationAmount !== false;
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
+    $('recoOtherOption').textContent = s.otherName || 'Other bank';
   }
   const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked });
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
@@ -276,7 +265,7 @@
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); await showDays(); if (working) showPage(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
+    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) showPage(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
   $('testTally').addEventListener('click', () => busy(async () => {
     sayIn('settingsMessage', 'Asking Tally…');
@@ -306,7 +295,7 @@
       day = r;
       const dc = entry().dateCheck;
       say(dc.ok ? `Statement uploaded. All ${dc.onDate} credit line(s) are dated ${dmy(working)}.` : 'Statement uploaded, with a date issue. See above.', dc.ok ? 'ok' : 'bad');
-      await showDays();
+      showNav();
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }));
@@ -320,11 +309,11 @@
       const r = entry().result; const t = r.totals;
       if (r.noStatement) {
         say(`Tally has ${t.tallyOnly.count} receipt(s) in "${r.ledger}" on ${dmy(working)}. Upload the statement to check them against it.`, 'ok');
-        await showDays(); showPage(); hide(); return;
+        showNav(); showPage(); hide(); return;
       }
       say(`Checked against "${r.ledger}" for ${dmy(working)}: ${t.entered.count} already in Tally (cleared), ${t.notEntered.count} to import, ${t.toCheck.count} to check, ${t.tallyOnly.count} in Tally only.`, t.toCheck.count || t.tallyOnly.count ? 'bad' : 'ok');
       tab = 'report';
-      await showDays();
+      showNav();
       showPage();
       hide();
     } catch (err) { $('checkProgress').hidden = true; say(err.message, 'bad'); }
@@ -432,7 +421,7 @@
       $('postRun').textContent = 'Post'; $('postRun').disabled = true;
       plan = { ...plan, vouchers: [] };
       tab = 'entered';
-      await showDays();
+      showNav();
       showPage();
     } catch (err) { sayIn('postMessage', err.message, 'bad'); postCount(); }
   });
@@ -467,6 +456,205 @@
     $('table').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body.join('') || `<tr><td colspan="${cols}" class="empty">Nothing here.</td></tr>`}</tbody></table>`;
   }
 
+  // ---------- sections: Daily check and Bank reconciliation ----------
+  function showView(v) {
+    $('dailyView').hidden = v !== 'daily';
+    $('recoView').hidden = v !== 'reco';
+    [['navDaily', 'daily'], ['navReco', 'reco']].forEach(([id, name]) => {
+      const b = $(id); const on = name === v;
+      b.classList.toggle('current', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    if (v === 'reco') openReco();
+  }
+  $('navDaily').addEventListener('click', () => showView('daily'));
+  $('navReco').addEventListener('click', () => showView('reco'));
+
+  // ---------- bank reconciliation (read only toward Tally) ----------
+  const rbank = () => $('recoBank').value;
+  const recoBankLabel = () => (rbank() === 'other' ? (settings && settings.otherName) || 'other bank' : 'SBI');
+  let periodKey = ''; let picked = '';
+  // A new statement (or another bank) resets the period: the statement's own dates, at most 31 days, else the last result's.
+  function setPeriod() {
+    const st = reco.statement; const r = reco.result;
+    const key = `${rbank()}|${st ? st.openedAt : ''}`;
+    if (key === periodKey) return;
+    periodKey = key;
+    let from = working || today; let to = from;
+    if (r) { from = r.from; to = r.to; } else if (st && st.from && st.to) { from = st.from; to = st.to < shiftDay(st.from, 30) ? st.to : shiftDay(st.from, 30); }
+    $('recoFrom').value = from; $('recoTo').value = to;
+  }
+  async function openReco() {
+    try { reco = await api.recoGet(rbank()); } catch (err) { reco = { statement: null, result: null }; sayIn('recoMessage', err.message, 'bad'); }
+    picked = '';
+    setPeriod();
+    showReco();
+  }
+  $('recoBank').addEventListener('change', () => { sayIn('recoMessage', ''); openReco(); });
+
+  const amountText = (p) => (Math.abs(p) / 100).toFixed(2);
+  function amountMatches(p, q) {
+    const t = String(q || '').replace(/[₹,\s]/g, '');
+    if (!t) return true;
+    const a = amountText(p);
+    return a.startsWith(t) || a === Number(t).toFixed(2);
+  }
+  const has = (text, q) => !q.trim() || norm(text).includes(norm(q));
+  const dirOk = (amount, dir) => !dir || (dir === 'in' ? amount > 0 : amount < 0);
+  const statusOk = (paired, st) => !st || (st === 'matched' ? paired : !paired);
+
+  function pairMaps() {
+    const r = reco.result;
+    const s = new Map(); const t = new Map();
+    if (r) r.pairs.forEach((p) => { s.set(p.s, p); t.set(p.t, p); });
+    return { s, t };
+  }
+  const HOW = { UTR: 'UTR', 'Cheque no.': 'cheque no.', 'Amount and date': 'amount and date' };
+  function statementRows(maps) {
+    const r = reco.result;
+    const lines = r ? r.statement : (reco.statement ? reco.statement.lines.filter((l) => l.date >= $('recoFrom').value && l.date <= $('recoTo').value) : []);
+    const f = { text: $('fsText').value, ref: $('fsRef').value, amt: $('fsAmount').value, dir: $('fsDir').value, st: $('fsStatus').value };
+    const shown = lines.filter((l) => has(l.description, f.text) && has(`${l.ref || ''} ${l.utr || ''}`, f.ref) && amountMatches(l.amount, f.amt) && dirOk(l.amount, f.dir) && (!r || statusOk(maps.s.has(l.id), f.st)));
+    const rows = shown.map((l) => {
+      const p = r && maps.s.get(l.id);
+      const status = !r ? '<span class="pill">Not checked</span>'
+        : p ? `<span class="pill ok" title="Matched by ${esc(HOW[p.how] || p.how)}${p.gap ? `, ${p.gap} day(s) apart` : ''}">Matched</span>`
+          : '<span class="pill attn">Not in Tally</span>';
+      const cls = !r ? '' : p ? 'is-matched' : 'is-open';
+      const attrs = r ? ` data-id="${esc(l.id)}"${p ? ` data-pair="${esc(p.t)}" tabindex="0"` : ''}` : '';
+      return `<tr class="${cls} ${picked && (picked === l.id || (p && picked === p.t)) ? 'is-picked' : ''}"${attrs}><td>${dmy(l.date)}</td><td class="clip" title="${esc(l.description)}">${esc(l.description)}</td><td class="clip" title="${esc(l.ref)}${l.utr ? ` · UTR …${esc(l.utr)}` : ''}">${esc(l.ref || '')}${l.utr ? `<small>UTR …${esc(l.utr)}</small>` : ''}</td><td class="num">${l.amount < 0 ? money(-l.amount) : ''}</td><td class="num">${l.amount > 0 ? money(l.amount) : ''}</td><td>${status}</td></tr>`;
+    }).join('');
+    $('recoSCount').textContent = `${shown.length === lines.length ? '' : `${shown.length} of `}${lines.length} line(s)`;
+    $('recoSTable').innerHTML = `<table><colgroup><col class="w-date"><col><col class="w-ref"><col class="w-amt"><col class="w-amt"><col class="w-st"></colgroup><thead><tr><th>Date</th><th>Description</th><th>Ref / UTR</th><th class="num">Debit</th><th class="num">Credit</th><th>Status</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${lines.length ? 'No line matches the filters.' : 'No statement lines in this period.'}</td></tr>`}</tbody></table>`;
+  }
+  function tallyRows(maps) {
+    const r = reco.result;
+    if (!r) {
+      $('recoTCount').textContent = '';
+      $('recoTTable').innerHTML = `<p class="empty">Press "Reconcile with Tally" to read the ${esc(recoBankLabel())} bank ledger, one date at a time.</p>`;
+      return;
+    }
+    const f = { vch: $('ftVch').value, name: $('ftName').value, amt: $('ftAmount').value, text: $('ftText').value, dir: $('ftDir').value, st: $('ftStatus').value };
+    const shown = r.tally.filter((t) => has(t.voucher, f.vch) && has(`${(t.parties || []).join(' ')} ${t.type || ''}`, f.name) && amountMatches(t.amount, f.amt) && has(`${t.narration || ''} ${(t.instruments || []).join(' ')}`, f.text) && dirOk(t.amount, f.dir) && statusOk(maps.t.has(t.id), f.st));
+    const rows = shown.map((t) => {
+      const p = maps.t.get(t.id);
+      const status = p ? `<span class="pill ok" title="Matched by ${esc(HOW[p.how] || p.how)}${p.gap ? `, ${p.gap} day(s) apart` : ''}">Matched</span>` : '<span class="pill bad">Not in bank</span>';
+      const inst = [(t.instruments || []).length ? `Instrument no. ${t.instruments.join(', ')}` : '', (t.instrumentDates || []).filter(Boolean).length ? `instrument date ${t.instrumentDates.filter(Boolean).map(dmy).join(', ')}` : '', t.bankersDate ? `bank date ${dmy(t.bankersDate)}` : ''].filter(Boolean).join(' · ');
+      const party = (t.parties || []).join('; ');
+      return `<tr class="${p ? 'is-matched' : 'is-open'} ${picked && (picked === t.id || (p && picked === p.s)) ? 'is-picked' : ''}" data-id="${esc(t.id)}"${p ? ` data-pair="${esc(p.s)}" tabindex="0"` : ''}><td>${dmy(t.date)}</td><td class="clip" title="${esc(t.type)} ${esc(t.voucher)}"><b>${esc(t.voucher || '–')}</b><small>${esc(t.type || '')}</small></td><td class="clip" title="${esc([party, t.narration, inst].filter(Boolean).join('\n'))}">${esc(party || '–')}<small>${esc(t.narration || '')}${inst ? ` · ${esc(inst)}` : ''}</small></td><td class="num">${t.amount > 0 ? money(t.amount) : ''}</td><td class="num">${t.amount < 0 ? money(-t.amount) : ''}</td><td>${status}</td></tr>`;
+    }).join('');
+    $('recoTCount').textContent = `${shown.length === r.tally.length ? '' : `${shown.length} of `}${r.tally.length} entr${r.tally.length === 1 ? 'y' : 'ies'} · ${r.ledger}`;
+    $('recoTTable').innerHTML = `<table><colgroup><col class="w-date"><col class="w-vch"><col><col class="w-amt"><col class="w-amt"><col class="w-st"></colgroup><thead><tr><th>Date</th><th>Vch no.</th><th>Ledger and narration</th><th class="num">Dr (in)</th><th class="num">Cr (out)</th><th>Status</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${r.tally.length ? 'No entry matches the filters.' : 'Tally has no entries in this ledger in the period.'}</td></tr>`}</tbody></table>`;
+  }
+  function recoSummary() {
+    const r = reco.result; const el = $('recoSummary');
+    if (!r) { el.hidden = true; el.innerHTML = ''; return; }
+    const sm = r.summary; const b = r.balances;
+    const known = (v) => v != null;
+    const card = (tone, label, value, small, kind = '') => `<div class="card ${tone} ${kind}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(small)}</small></div>`;
+    const byHow = (h) => r.pairs.filter((p) => p.how === h).length;
+    const left = sm.bankInNotTally.count + sm.bankOutNotTally.count + sm.tallyInNotBank.count + sm.tallyOutNotBank.count;
+    const diff = b.difference;
+    let html = '<div class="reco-cards">'
+      + card('c-blue', `Statement closing on ${dmy(r.to)}`, known(b.bankClosing) ? money(b.bankClosing) : 'Not in the file', `${sm.statement.count} line(s) · in ${money(sm.statement.in)} · out ${money(-sm.statement.out)}`)
+      + card('c-purple', `Tally closing on ${dmy(r.to)}`, known(b.tallyClosing) ? money(b.tallyClosing) : 'Not read', `${sm.tally.count} entr${sm.tally.count === 1 ? 'y' : 'ies'} · Dr ${money(sm.tally.in)} · Cr ${money(-sm.tally.out)}`)
+      + card('c-green', 'Matched pairs', String(sm.matched.count), `cheque no. ${byHow('Cheque no.')} · UTR ${byHow('UTR')} · amount and date ${byHow('Amount and date')}`, 'ok')
+      + card(diff === 0 ? 'c-green' : 'c-red', 'Difference left', known(diff) ? money(diff) : '–', left ? `${left} item(s) not matched` : 'Everything matched', known(diff) ? (diff === 0 ? 'ok' : 'bad') : 'muted')
+      + '</div>';
+    const row = (label, n, amount, show, sign, cls = '') => `<tr class="${cls}"><td>${esc(label)}${n != null ? ` <span class="hint">(${n})</span>` : ''}${show && n ? ` <button type="button" class="link" data-show="${show}">Show</button>` : ''}</td><td class="num">${amount == null ? '–' : `${sign || ''}${money(amount)}`}</td></tr>`;
+    html += `<table class="reco-statement"><caption>Reconciliation for ${esc(dmy(r.from))} to ${esc(dmy(r.to))} · ${esc(r.ledger)}</caption><tbody>`
+      + row('Balance as per Tally', null, b.tallyClosing)
+      + row('Add: credits in the bank, not in Tally', sm.bankInNotTally.count, sm.bankInNotTally.amount, 'bankIn', '+ ')
+      + row('Less: debits in the bank, not in Tally', sm.bankOutNotTally.count, -sm.bankOutNotTally.amount, 'bankOut', '− ')
+      + row('Less: receipts in Tally, not yet credited by the bank', sm.tallyInNotBank.count, sm.tallyInNotBank.amount, 'tallyIn', '− ')
+      + row('Add: payments in Tally, not yet debited by the bank', sm.tallyOutNotBank.count, -sm.tallyOutNotBank.amount, 'tallyOut', '+ ')
+      + row('Balance as per bank, worked out', null, b.workedBank, '', '', 'sub')
+      + row('Balance as per the bank statement', null, b.bankClosing)
+      + row('Difference left', null, diff, '', '', `total ${known(diff) ? (diff === 0 ? 'ok' : 'bad') : ''}`)
+      + '</tbody></table>';
+    const notes = [];
+    if (r.balanceError) notes.push(`<span class="warn">Could not read the ledger balance from Tally: ${esc(r.balanceError)}</span>`);
+    if (!known(b.bankClosing)) notes.push('The statement has no balance column, so its closing balance is not known.');
+    if (r.outside) notes.push(`${r.outside} statement line(s) outside ${dmy(r.from)} to ${dmy(r.to)} were left out.`);
+    if (known(diff) && diff !== 0) notes.push('A difference left usually means an unmatched item from before this period, or an entry with a different amount in Tally than in the bank.');
+    notes.push(`Matched by cheque number, then UTR, then the same amount within 3 days. Read only: nothing was written to Tally.`);
+    html += `<p class="hint">${notes.join(' ')}</p>`;
+    el.innerHTML = html; el.hidden = false;
+  }
+  function showReco() {
+    const st = reco.statement;
+    $('recoInfo').textContent = st
+      ? `${st.fileName} · sheet "${st.sheet}", table starts on row ${st.headingRow} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}${st.hasBalance ? '' : ' · no balance column'}`
+      : `Open the ${recoBankLabel()} statement, pick the period, then reconcile it with Tally. Both credits and debits are matched.`;
+    $('recoSplit').hidden = !st;
+    recoSummary();
+    if (st) { const maps = pairMaps(); statementRows(maps); tallyRows(maps); }
+    refreshButtons();
+  }
+  const refilter = () => { if (reco.statement) { const maps = pairMaps(); statementRows(maps); tallyRows(maps); } };
+  ['fsText', 'fsRef', 'fsAmount', 'ftVch', 'ftName', 'ftAmount', 'ftText'].forEach((id) => $(id).addEventListener('input', refilter));
+  ['fsDir', 'fsStatus', 'ftDir', 'ftStatus'].forEach((id) => $(id).addEventListener('change', refilter));
+  $('recoFrom').addEventListener('change', () => { if (!reco.result) refilter(); });
+  $('recoTo').addEventListener('change', () => { if (!reco.result) refilter(); });
+
+  // "Show" in the reconciliation: filter that side to the unmatched group.
+  $('recoSummary').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-show]'); if (!b) return;
+    const g = b.dataset.show; const side = g.startsWith('bank') ? 'fs' : 'ft';
+    const clear = (ids) => ids.forEach((id) => { $(id).value = ''; });
+    clear(side === 'fs' ? ['fsText', 'fsRef', 'fsAmount'] : ['ftVch', 'ftName', 'ftAmount', 'ftText']);
+    $(`${side}Dir`).value = g.endsWith('In') ? 'in' : 'out';
+    $(`${side}Status`).value = 'open';
+    refilter();
+    $(side === 'fs' ? 'recoSTable' : 'recoTTable').scrollIntoView({ block: 'nearest' });
+  });
+  // A matched row: light up both rows and bring the other one into view.
+  function pick(tr) {
+    if (!tr || !tr.dataset.pair) return;
+    picked = picked === tr.dataset.id ? '' : tr.dataset.id;
+    const other = tr.dataset.pair;
+    refilter();
+    if (!picked) return;
+    const target = document.querySelector(`#recoSplit tr[data-id="${other}"]`);
+    if (target) target.scrollIntoView({ block: 'nearest' });
+    else sayIn('recoMessage', 'Its matched line is hidden by the filters on the other side.', '');
+  }
+  ['recoSTable', 'recoTTable'].forEach((id) => {
+    $(id).addEventListener('click', (e) => pick(e.target.closest('tr[data-pair]')));
+    $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { const tr = e.target.closest('tr[data-pair]'); if (tr) { e.preventDefault(); pick(tr); } } });
+  });
+
+  $('recoOpen').addEventListener('click', () => busy(async () => {
+    try {
+      const r = await api.recoOpenStatement(rbank());
+      if (!r) return;
+      reco = r; picked = '';
+      setPeriod();
+      const st = reco.statement;
+      const ins = st.lines.filter((l) => l.amount > 0).length;
+      sayIn('recoMessage', `Statement opened: ${st.lines.length} line(s), ${ins} credit(s) and ${st.lines.length - ins} debit(s), dated ${dmy(st.from)} to ${dmy(st.to)}.`, 'ok');
+      showReco();
+    } catch (err) { sayIn('recoMessage', err.message, 'bad'); }
+  }));
+  $('recoRun').addEventListener('click', () => busy(async () => {
+    const from = $('recoFrom').value; const to = $('recoTo').value;
+    if (!from || !to) { sayIn('recoMessage', 'Pick the From and To dates.', 'bad'); return; }
+    sayIn('recoMessage', 'Reading the bank ledger in Tally, one date at a time…');
+    setProgress('recoProgress', { done: 0, total: 1, label: 'Connecting to Tally…' });
+    const hide = () => setTimeout(() => { $('recoProgress').hidden = true; }, 1500);
+    try {
+      reco = await api.recoRun(rbank(), from, to); picked = '';
+      const sm = reco.result.summary;
+      const sLeft = sm.bankInNotTally.count + sm.bankOutNotTally.count; const tLeft = sm.tallyInNotBank.count + sm.tallyOutNotBank.count;
+      sayIn('recoMessage', `Reconciled ${dmy(from)} to ${dmy(to)}: ${sm.matched.count} matched, ${sLeft} statement line(s) not in Tally, ${tLeft} Tally entr${tLeft === 1 ? 'y' : 'ies'} not in the bank.`, sLeft || tLeft ? 'bad' : 'ok');
+      showReco();
+      hide();
+    } catch (err) { $('recoProgress').hidden = true; sayIn('recoMessage', err.message, 'bad'); }
+  }));
+  $('recoSave').addEventListener('click', () => busy(async () => {
+    try { const r = await api.recoSave(rbank()); if (r) sayIn('recoMessage', `Saved ${r.saved}.`, 'ok'); } catch (err) { sayIn('recoMessage', err.message, 'bad'); }
+  }));
+
   // ---------- progress from the main process ----------
   function setProgress(id, p) {
     const box = $(id); if (!box) return;
@@ -476,13 +664,14 @@
     box.querySelector('.bar').setAttribute('aria-valuenow', String(pct));
     box.querySelector('.plabel').textContent = p.label;
   }
-  api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : 'checkProgress', p));
+  api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : p.phase === 'reco' ? 'recoProgress' : 'checkProgress', p));
 
   // ---------- start: ask for the date first ----------
   Promise.all([api.getSettings(), api.today()]).then(async ([s, t]) => {
     fill(s); today = t;
     $('todayNote').textContent = `Today: ${dmy(today)}`;
-    await showDays();
+    showNav();
+    $('recoFrom').value = today; $('recoTo').value = today;
     refreshButtons();
     if (!s.sbiLedger && !s.otherLedger) say('Set the Tally bank ledger for each bank in Settings before you check with Tally.');
     askDate(true);

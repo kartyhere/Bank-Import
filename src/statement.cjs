@@ -14,7 +14,8 @@ const HEADS = {
   credit: ['credit', 'credit amount', 'credit amt', 'cr amount', 'deposit', 'deposits', 'deposit amt', 'deposit amount', 'credits'],
   debit: ['debit', 'debit amount', 'debit amt', 'dr amount', 'withdrawal', 'withdrawals', 'withdrawal amt', 'withdrawal amount', 'debits'],
   amount: ['amount', 'transaction amount', 'txn amount', 'amount (inr)', 'amount(inr)'],
-  drcr: ['dr/cr', 'cr/dr', 'dr / cr', 'cr / dr', 'type', 'transaction type', 'debit/credit']
+  drcr: ['dr/cr', 'cr/dr', 'dr / cr', 'cr / dr', 'type', 'transaction type', 'debit/credit'],
+  balance: ['balance', 'closing balance', 'running balance', 'balance (inr)', 'balance(inr)', 'balance amount', 'available balance', 'bal']
 };
 
 function findColumns(row) {
@@ -25,18 +26,20 @@ function findColumns(row) {
   };
   return {
     date: pick(HEADS.date), description: pick(HEADS.description), ref: pick(HEADS.ref),
-    credit: pick(HEADS.credit), debit: pick(HEADS.debit), amount: pick(HEADS.amount), drcr: pick(HEADS.drcr)
+    credit: pick(HEADS.credit), debit: pick(HEADS.debit), amount: pick(HEADS.amount), drcr: pick(HEADS.drcr), balance: pick(HEADS.balance)
   };
 }
 const usable = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || (c.amount >= 0 && c.drcr >= 0));
 
-function findHeading(rows) {
+function findHeading(rows, ok = usable) {
   for (let r = 0; r < Math.min(rows.length, HEAD_SCAN_ROWS); r += 1) {
     const cols = findColumns(rows[r] || []);
-    if (usable(cols)) return { row: r, cols };
+    if (ok(cols)) return { row: r, cols };
   }
   return null;
 }
+// For the reconciliation both sides are needed: a credit or a debit column, or one amount column with Dr/Cr.
+const usableBoth = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || c.debit >= 0 || (c.amount >= 0 && c.drcr >= 0));
 
 // ---------- values ----------
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
@@ -139,4 +142,49 @@ function readStatement(buffer, fileName = '') {
   throw new Error('Could not find the heading row. The statement needs columns for the date, the description and the credit amount (for example "Txn Date", "Description", "Credit").');
 }
 
-module.exports = { readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };
+// A balance cell: "12,345.67", "12,345.67 Cr", or "1,200.00 Dr" (overdrawn, so negative).
+function toBalance(value) {
+  if (value == null || value === '') return null;
+  const dr = typeof value === 'string' && /dr\s*$/i.test(value.trim());
+  const p = toPaise(value);
+  return p == null ? null : (dr ? -Math.abs(p) : p);
+}
+
+// Every line of the statement, money in and money out, for the bank reconciliation. Amounts in paise: credit is
+// money into the bank (positive), debit money out (negative). Lines are kept in the file's order.
+function readLines(buffer, fileName = '') {
+  const sheets = rowsFromBuffer(buffer, fileName);
+  for (const sheet of sheets) {
+    const head = findHeading(sheet.rows, usableBoth);
+    if (!head) continue;
+    const { cols } = head;
+    const lines = []; const skipped = { noAmount: 0, noDate: 0 };
+    let blankRun = 0;
+    for (let r = head.row + 1; r < sheet.rows.length; r += 1) {
+      const row = sheet.rows[r] || [];
+      if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && lines.length) break; continue; }
+      blankRun = 0;
+      let credit = cols.credit >= 0 ? toPaise(row[cols.credit]) : null;
+      let debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
+      if (cols.credit < 0 && cols.debit < 0) {
+        const amt = toPaise(row[cols.amount]); const kind = norm(row[cols.drcr]);
+        if (amt != null && /^(cr|c|credit|deposit)/.test(kind)) credit = Math.abs(amt);
+        else if (amt != null && /^(dr|d|debit|withdraw)/.test(kind)) debit = Math.abs(amt);
+      }
+      const amount = (credit && credit > 0 ? credit : 0) - (debit && debit > 0 ? debit : 0);
+      if (!amount) { skipped.noAmount += 1; continue; }
+      const date = toIsoDate(row[cols.date]);
+      if (!date) { skipped.noDate += 1; continue; }
+      const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
+      const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
+      const balance = cols.balance >= 0 ? toBalance(row[cols.balance]) : null;
+      lines.push({ row: r + 1, date, description, ref, amount, utr: extractUtr(`${description} ${ref}`).utr, balance });
+    }
+    if (!lines.length) continue;
+    const dates = lines.map((l) => l.date).sort();
+    return { sheet: sheet.name, headingRow: head.row + 1, lines, from: dates[0], to: dates[dates.length - 1], hasBalance: cols.balance >= 0, skipped };
+  }
+  throw new Error('Could not find the statement lines. The statement needs columns for the date, the description and the amounts (for example "Txn Date", "Description", "Debit", "Credit").');
+}
+
+module.exports = { readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };

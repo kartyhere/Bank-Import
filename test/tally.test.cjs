@@ -57,3 +57,25 @@ test('settings default to port 9007', () => {
   assert.equal(T.cleanSettings({}).port, 9007);
   assert.throws(() => T.cleanSettings({ port: 0 }), /port/);
 });
+
+test('bank ledger balance: asked for one date, read only, a debit balance turned positive', () => {
+  const xml = T.ledgerBalanceRequest('Test Co', 'Test Bank', '2026-12-11');
+  assert.doesNotThrow(() => T.assertReadOnly(xml));
+  assert.match(xml, /<SVFROMDATE TYPE="Date">20261211<\/SVFROMDATE><SVTODATE TYPE="Date">20261211<\/SVTODATE>/);
+  const env = (b) => `<ENVELOPE><BODY><DATA><COLLECTION>${b}</COLLECTION></DATA></BODY></ENVELOPE>`;
+  assert.equal(T.readLedgerBalance(T.parseXml(env('<LEDGER NAME="Test Bank"><CLOSINGBALANCE>-9099.00</CLOSINGBALANCE></LEDGER>')), 'Test Bank'), 909900);
+  assert.equal(T.readLedgerBalance(T.parseXml(env('<LEDGER NAME="Test Bank"><CLOSINGBALANCE>250.00</CLOSINGBALANCE></LEDGER>')), 'Test Bank'), -25000);
+});
+
+test('bank entries: money in and out of the bank ledger, with the instrument number', () => {
+  const xml = '<ENVELOPE><BODY><DATA><COLLECTION>'
+    + '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P1</VOUCHERNUMBER><NARRATION>rent</NARRATION>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>5000.00</AMOUNT><BANKALLOCATIONS.LIST><INSTRUMENTNUMBER>123456</INSTRUMENTNUMBER></BANKALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Rent</LEDGERNAME><AMOUNT>-5000.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>'
+    + '<VOUCHER VCHTYPE="Receipt"><DATE>20261211</DATE><VOUCHERNUMBER>R1</VOUCHERNUMBER><NARRATION>x</NARRATION>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-150.00</AMOUNT></ALLLEDGERENTRIES.LIST>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Party</LEDGERNAME><AMOUNT>150.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>'
+    + '</COLLECTION></DATA></BODY></ENVELOPE>';
+  const list = T.bankEntriesFrom(T.readVouchers(T.parseXml(xml)), 'test bank', '2026-12-11');
+  assert.deepEqual(list.map((e) => [e.voucher, e.amount, e.instruments.join(), e.parties.join()]), [['P1', -500000, '123456', 'Test Rent'], ['R1', 15000, '', 'Test Party']]);
+});

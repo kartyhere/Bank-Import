@@ -6,6 +6,8 @@ const Tally = require('./tally.cjs');
 const { readStatement } = require('./statement.cjs');
 const { matchCredits, workbook } = require('./match.cjs');
 const Post = require('./post.cjs');
+const Reco = require('./reco.cjs');
+const { readLines } = require('./statement.cjs');
 
 app.commandLine.appendSwitch('lang', 'en-IN');
 
@@ -188,6 +190,63 @@ handle('post:run', async (date, bank, keys, backupConfirmed) => {
     company: p.company, notTried: run.notTried, landed, landedCount: landed.filter((l) => l.landed).length, readError,
     day: days().load(date)
   };
+});
+
+// ---------- Bank reconciliation (read only) ----------
+// The statement opened for the reconciliation is kept per bank in <userData>/reco/<bank>.json, with the last result.
+const recoFile = (bank) => path.join(app.getPath('userData'), 'reco', `${Days.checkBank(bank)}.json`);
+function loadReco(bank) { try { return JSON.parse(fs.readFileSync(recoFile(bank), 'utf8')); } catch { return { statement: null, result: null }; } }
+function saveReco(bank, data) {
+  fs.mkdirSync(path.dirname(recoFile(bank)), { recursive: true });
+  fs.writeFileSync(recoFile(bank), JSON.stringify(data));
+  return data;
+}
+handle('reco:get', async (bank) => loadReco(bank));
+handle('reco:openStatement', async (bank) => {
+  const pick = await dialog.showOpenDialog(win, {
+    title: 'Open the bank statement for the reconciliation',
+    properties: ['openFile'],
+    filters: [{ name: 'Bank statement', extensions: ['xlsx', 'xls', 'csv'] }]
+  });
+  if (pick.canceled || !pick.filePaths.length) return null;
+  const file = pick.filePaths[0];
+  if (fs.statSync(file).size > MAX_FILE) throw new Error('That file is larger than 25 MB.');
+  const statement = { fileName: path.basename(file), openedAt: new Date().toISOString(), ...readLines(fs.readFileSync(file), file) };
+  return saveReco(bank, { statement, result: null });
+});
+handle('reco:run', async (bank, from, to) => {
+  const b = Days.checkBank(bank);
+  const data = loadReco(b);
+  if (!data.statement) throw new Error('Open the bank statement first.');
+  const dates = Reco.periodDays(from, to);
+  const s = loadSettings();
+  const ledger = ledgerFor(s, b);
+  if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, b)} in Settings first.`);
+  const total = dates.length + 2;
+  progress('reco', 0, total, 'Connecting to Tally…');
+  const fetched = await Tally.fetchBankEntries(s, ledger, dates, { onDay: (done, n, day) => progress('reco', done + 1, total, `Reading Tally: date ${done + 1} of ${n} (${day.split('-').reverse().join('/')})`) });
+  progress('reco', dates.length + 1, total, 'Reading the ledger balance…');
+  let tallyClosing = null; let balanceError = '';
+  try { tallyClosing = Tally.readLedgerBalance(await Tally.ask(s, Tally.ledgerBalanceRequest(s.company, fetched.ledger, to)), fetched.ledger); } catch (e) { balanceError = e.message; }
+  const lines = data.statement.lines.filter((l) => l.date >= from && l.date <= to);
+  const outside = data.statement.lines.length - lines.length;
+  const r = Reco.reconcile(lines, fetched.entries, { from, to });
+  const result = { ...r, balances: Reco.balances(r.summary, tallyClosing), balanceError, outside, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  progress('reco', total, total, `Done: ${r.pairs.length} matched`);
+  return saveReco(b, { statement: data.statement, result });
+});
+handle('reco:save', async (bank) => {
+  const data = loadReco(bank);
+  if (!data.result) throw new Error('Reconcile with Tally first.');
+  const r = data.result;
+  const pick = await dialog.showSaveDialog(win, {
+    title: 'Save the reconciliation as Excel',
+    defaultPath: `Bank reconciliation ${r.bank} ${r.from} to ${r.to}.xlsx`,
+    filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+  });
+  if (pick.canceled || !pick.filePath) return null;
+  fs.writeFileSync(pick.filePath, Reco.recoWorkbook(r, { bank: r.bank, ledger: r.ledger, fileName: data.statement && data.statement.fileName }));
+  return { saved: path.basename(pick.filePath) };
 });
 
 function createWindow() {

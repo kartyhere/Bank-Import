@@ -8,10 +8,13 @@
 </head>
 <body>
 <div class="app">
-  <aside class="side" aria-label="Dates">
+  <aside class="side" aria-label="Menu">
     <div class="brand"><svg class="logo" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect class="lg-bg" x="8" y="8" width="240" height="240" rx="58"/><path class="lg-paper" d="M70 50 a12 12 0 0 1 12 -12 h92 a12 12 0 0 1 12 12 v150 l-14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 z"/><rect class="lg-bg" x="92" y="70" width="72" height="12" rx="6"/><rect class="lg-line" x="92" y="98" width="52" height="10" rx="5"/><rect class="lg-line" x="92" y="122" width="62" height="10" rx="5"/><rect class="lg-line" x="92" y="146" width="40" height="10" rx="5"/><circle class="lg-tick" cx="178" cy="178" r="46"/><path class="lg-mark" d="M158 179 l14 14 l27 -29"/></svg><h1>Bank Receipt Check</h1></div>
-    <h2 class="side-head">Dates</h2>
-    <ul id="dayList"></ul>
+    <h2 class="side-head">Menu</h2>
+    <nav class="side-nav" aria-label="Sections">
+      <button id="navDaily" class="side-link current" type="button" aria-current="page"><span class="dot" aria-hidden="true"></span><span class="nav-text">Daily check<small id="navDailyDate"></small></span></button>
+      <button id="navReco" class="side-link" type="button"><span class="dot" aria-hidden="true"></span><span class="nav-text">Bank reconciliation<small>Statement next to Tally</small></span></button>
+    </nav>
     <h2 class="side-head">App</h2>
     <button id="openSettings" class="side-link" type="button"><span class="dot" aria-hidden="true"></span>Settings</button>
     <div class="side-foot">
@@ -23,7 +26,7 @@
     </div>
   </aside>
 
-  <div class="page">
+  <div class="page" id="dailyView">
     <header class="top">
       <div class="working" aria-live="polite">
         <span class="label">Entering</span>
@@ -74,6 +77,57 @@
     </nav>
 
     <main id="table" class="table-wrap"></main>
+  </div>
+
+  <div class="page" id="recoView" hidden>
+    <header class="top">
+      <div class="page-head">
+        <h2 class="page-title">Bank reconciliation</h2>
+        <span class="hint">The bank statement next to the bank ledger in Tally, matched line by line. Read only: nothing is written to Tally.</span>
+      </div>
+    </header>
+    <section class="steps">
+      <label class="field">Bank
+        <select id="recoBank">
+          <option value="sbi">SBI</option>
+          <option value="other" id="recoOtherOption">Other bank</option>
+        </select>
+      </label>
+      <label class="field">From<input id="recoFrom" type="date"></label>
+      <label class="field">To<input id="recoTo" type="date"></label>
+      <button id="recoOpen" type="button" class="ghost">Open statement</button>
+      <button id="recoRun" type="button" disabled>Reconcile with Tally</button>
+      <button id="recoSave" type="button" class="ghost" disabled>Save as Excel</button>
+    </section>
+    <div id="recoProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Reading Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
+    <p id="recoMessage" class="message" role="status" aria-live="polite"></p>
+    <p id="recoInfo" class="info"></p>
+    <section id="recoSummary" class="reco-summary" aria-label="Reconciliation" hidden></section>
+    <section id="recoSplit" class="reco-split" hidden>
+      <div class="reco-side" role="region" aria-label="Bank statement">
+        <div class="reco-head"><h3>Bank statement</h3><span id="recoSCount" class="hint"></span></div>
+        <div class="reco-filters">
+          <input id="fsText" type="search" placeholder="Description" aria-label="Filter the statement by description" autocomplete="off">
+          <input id="fsRef" type="search" placeholder="Ref / UTR / cheque no." aria-label="Filter the statement by reference, UTR or cheque number" autocomplete="off">
+          <input id="fsAmount" type="search" placeholder="Amount" aria-label="Filter the statement by amount" autocomplete="off">
+          <select id="fsDir" aria-label="Credits or debits"><option value="">In and out</option><option value="in">Credits (in)</option><option value="out">Debits (out)</option></select>
+          <select id="fsStatus" aria-label="Matched or not"><option value="">All lines</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+        </div>
+        <div id="recoSTable" class="reco-table"></div>
+      </div>
+      <div class="reco-side" role="region" aria-label="Tally bank ledger">
+        <div class="reco-head"><h3>Tally bank ledger</h3><span id="recoTCount" class="hint"></span></div>
+        <div class="reco-filters">
+          <input id="ftVch" type="search" placeholder="Voucher no." aria-label="Filter Tally by voucher number" autocomplete="off">
+          <input id="ftName" type="search" placeholder="Ledger or type" aria-label="Filter Tally by ledger name or voucher type" autocomplete="off">
+          <input id="ftAmount" type="search" placeholder="Amount" aria-label="Filter Tally by amount" autocomplete="off">
+          <input id="ftText" type="search" placeholder="Narration" aria-label="Filter Tally by narration" autocomplete="off">
+          <select id="ftDir" aria-label="Money in or out"><option value="">In and out</option><option value="in">Dr (in)</option><option value="out">Cr (out)</option></select>
+          <select id="ftStatus" aria-label="Matched or not"><option value="">All entries</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+        </div>
+        <div id="recoTTable" class="reco-table"></div>
+      </div>
+    </section>
   </div>
 </div>
 

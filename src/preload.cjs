@@ -19,5 +19,9 @@ contextBridge.exposeInMainWorld('brc', {
   save: (date, bank) => call('result:save', date, bank),
   previewPost: (date, bank) => call('post:preview', date, bank),
   post: (date, bank, keys, backupConfirmed) => call('post:run', date, bank, keys, backupConfirmed),
+  recoGet: (bank) => call('reco:get', bank),
+  recoOpenStatement: (bank) => call('reco:openStatement', bank),
+  recoRun: (bank, from, to) => call('reco:run', bank, from, to),
+  recoSave: (bank) => call('reco:save', bank),
   onProgress: (fn) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (_e, p) => fn({ phase: String(p.phase), done: Number(p.done) || 0, total: Number(p.total) || 0, label: String(p.label || '') })); }
 });

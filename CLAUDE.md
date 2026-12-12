@@ -37,5 +37,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Transaction type per line: search rules `<bank>TypeRules` in settings (`cleanRules`, `typeFor` in `src/tally.cjs`),
   first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
   posting always passes through the confirmation pop-up.
+- Bank reconciliation (read only): `src/reco.cjs` (`periodDays` max 31, `reconcile` matching cheque no. → UTR →
+  amount within 3 days, `balances`, `recoWorkbook`), `readLines` in `src/statement.cjs` (in and out, balance column),
+  `fetchBankEntries` and `ledgerBalanceRequest` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
+  `<userData>/reco/<bank>.json`. The sidebar has sections (`navDaily`, `navReco`), no list of dates.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back.
