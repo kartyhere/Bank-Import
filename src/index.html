@@ -191,6 +191,11 @@
       <p><strong>First posting from this app.</strong> Open the backup (restored) copy of the company in Tally, not the live one, until you are happy with what it posts.</p>
       <label class="check"><input id="backupConfirmed" type="checkbox"> Tally has the backup company open</label>
     </div>
+    <div id="postSelect" class="post-select">
+      <button id="postSelectAll" type="button" class="ghost small">Select all</button>
+      <button id="postSelectNone" type="button" class="ghost small">Unselect all</button>
+      <span id="postTotals" class="hint" aria-live="polite"></span>
+    </div>
     <div id="postTable" class="table-wrap post-table"></div>
     <p id="postNotes" class="hint"></p>
     <div id="postProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Posting to Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>

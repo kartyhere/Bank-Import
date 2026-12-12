@@ -1,3 +1,10 @@
+# 0.9.5 — Select all / Unselect all in the posting preview
+- The posting preview has Select all and Unselect all above the entries. Select all ticks every ready line; "To check"
+  lines stay unticked, to be ticked one by one after checking them against the statement.
+- Serial numbers in the preview now follow the ticked lines only, in order, and update as you tick (unticked lines
+  show a dash). A line under the buttons shows how many are ticked and their total. The confirm pop-up uses the same
+  numbers.
+
 # 0.9.4 — Numbers checked again at Post
 - Tally reserves no voucher numbers for a check or a preview. When you press Post, the app reads the voucher type's
   last number again; if it moved since the preview (someone entered a voucher of that type), nothing is posted and the

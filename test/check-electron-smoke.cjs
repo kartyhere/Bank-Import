@@ -152,6 +152,17 @@ tally.listen(0, '127.0.0.1', () => {
       if (moved !== 'true RCT/0040 RCT/0045 RCT/0046' || requests.some((b) => /Import Data/.test(b))) return fail(`serial guard ${moved}`);
       if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0046' || pv.last !== 'RCT/0045' || !/RCT\/0045, the last "Receipt" voucher number in Tally/.test(pv.notes)) return fail(`preview ${JSON.stringify(pv)}`);
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
+      // Select all / Unselect all; serial numbers follow the ticked lines only.
+      const sel = (act) => js(`(() => { ${act}; return [...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input').checked ? 'x' : 'o') + r.children[1].textContent).join(',') + ' | ' + document.getElementById('postTotals').textContent + ' | ' + document.getElementById('postRun').disabled; })()`);
+      const s0 = await sel("document.getElementById('postSelectNone').click()");
+      if (!/^o–,o– \| 0 of 2 ticked · ₹0\.00 · Select all leaves the 1 "To check" line\(s\) unticked.* \| true$/.test(s0)) return fail(`unselect all ${s0}`);
+      const s1 = await sel("document.getElementById('postSelectAll').click()");
+      if (!/^xRCT\/0046,o– \| 1 of 2 ticked · ₹2,000\.00/.test(s1)) return fail(`select all ${s1}`);
+      const s2 = await sel("const b = document.querySelectorAll('#postTable input[data-key]'); b[1].click(); b[0].click()");
+      if (!/^o–,xRCT\/0046 \| 1 of 2 ticked · ₹300\.00/.test(s2)) return fail(`numbers follow ticks ${s2}`);
+      const s3 = await sel("const b = document.querySelectorAll('#postTable input[data-key]'); b[0].click()");
+      if (!/^xRCT\/0046,xRCT\/0047 \| 2 of 2 ticked · ₹2,300\.00/.test(s3)) return fail(`both ticked ${s3}`);
+      await sel("document.querySelectorAll('#postTable input[data-key]')[1].click()");
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);
       await wait(400);

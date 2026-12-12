@@ -37,7 +37,9 @@ page; ‹ › and *Change date* move between dates. The sidebar has the sections
 5. **Post to Tally**: reads Tally again and shows a preview with the Tally company it will post into (the one in
    Settings, or the only one open; with several open and none set, it stops). "Not entered" lines dated on the date
    being entered come ticked; "To check" lines come unticked, to tick only after checking them against the statement.
-   Cleared lines and lines posted before are never offered. Untick any to leave out, then *Post*. The first time, the app asks you to confirm that Tally has the backup company open. After posting it reads
+   Cleared lines and lines posted before are never offered. Untick any to leave out (*Select all* ticks every ready
+   line, *Unselect all* clears them; serial numbers follow the ticked lines and the ticked count and total show above
+   the table), then *Post*. The first time, the app asks you to confirm that Tally has the backup company open. After posting it reads
    the date back from Tally and shows which vouchers are in. Before anything is posted a pop-up sums it up: number of
    entries, total amount, the Tally company, Dr/Cr ledgers, and entries and amount per transaction type. A progress bar
    shows the count while checking with Tally and while posting ("Posting 7 of 20 · 6 posted").

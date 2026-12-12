@@ -325,8 +325,37 @@
   // ---------- post to Tally: preview first, nothing goes until Post is pressed ----------
   let plan = null; let postOpener = null;
   const ticked = () => [...document.querySelectorAll('#postTable input[data-key]:checked')].map((i) => i.dataset.key);
+  // Serial numbers follow the ticked entries only, in table order (as the posting does), so they close up when a line
+  // is unticked. Unticked lines show a dash.
+  function nextSerialText(last) {
+    const m = /^(.*?)(\d+)(\D*)$/.exec(String(last || '').trim());
+    return m ? `${m[1]}${String(BigInt(m[2]) + 1n).padStart(m[2].length, '0')}${m[3]}` : '';
+  }
+  function liveNumbers() {
+    const out = new Map(); if (!plan) return out;
+    let cur = plan.lastSerial;
+    for (const box of document.querySelectorAll('#postTable input[data-key]')) {
+      if (!box.checked) continue;
+      cur = plan.autoNumber ? '' : nextSerialText(cur);
+      out.set(box.dataset.key, cur);
+    }
+    return out;
+  }
   function postCount() {
     const n = ticked().length;
+    if (plan && plan.vouchers.length) {
+      const nums = liveNumbers();
+      for (const box of document.querySelectorAll('#postTable input[data-key]')) {
+        const cell = box.closest('tr').children[1];
+        const no = nums.get(box.dataset.key);
+        cell.classList.toggle('off', !box.checked);
+        cell.innerHTML = !box.checked ? '<span class="hint">–</span>' : no ? esc(no) : '<span class="hint">by Tally</span>';
+      }
+      const chosen = plan.vouchers.filter((v) => nums.has(v.key));
+      const holds = plan.vouchers.filter((v) => v.hold).length;
+      $('postTotals').textContent = `${chosen.length} of ${plan.vouchers.length} ticked · ${money(chosen.reduce((t, v) => t + v.amount, 0))}${holds ? ` · Select all leaves the ${holds} "To check" line(s) unticked: tick each after checking it` : ''}`;
+    }
+    $('postSelect').hidden = !plan || !plan.vouchers.length;
     $('postRun').textContent = n ? `Post ${n} voucher${n === 1 ? '' : 's'} to Tally` : 'Post';
     $('postRun').disabled = !plan || !n || (!plan.backupConfirmed && !$('backupConfirmed').checked);
   }
@@ -355,6 +384,17 @@
     postCount();
   }
   $('postTable').addEventListener('change', postCount);
+  // Select all ticks every ready line; "To check" lines stay as they are, to be ticked one by one after checking.
+  $('postSelectAll').addEventListener('click', () => {
+    if (!plan) return;
+    const hold = new Set(plan.vouchers.filter((v) => v.hold).map((v) => v.key));
+    document.querySelectorAll('#postTable input[data-key]').forEach((b) => { if (!hold.has(b.dataset.key)) b.checked = true; });
+    postCount();
+  });
+  $('postSelectNone').addEventListener('click', () => {
+    document.querySelectorAll('#postTable input[data-key]').forEach((b) => { b.checked = false; });
+    postCount();
+  });
   $('backupConfirmed').addEventListener('change', postCount);
   $('postClose').addEventListener('click', () => $('postDialog').close());
   $('postDialog').addEventListener('close', () => { plan = null; if (postOpener && postOpener.focus) postOpener.focus(); });
@@ -381,7 +421,8 @@
     for (const v of chosen) { const t = byType.get(v.transactionType) || { n: 0, amount: 0 }; t.n += 1; t.amount += v.amount; byType.set(v.transactionType, t); }
     const holds = chosen.filter((v) => v.hold).length;
     const card = (tone, label, value, small) => `<div class="card ${tone}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(small)}</small></div>`;
-    const first = chosen[0].number; const last = chosen[chosen.length - 1].number;
+    const nums = liveNumbers();
+    const first = nums.get(chosen[0].key); const last = nums.get(chosen[chosen.length - 1].key);
     $('confirmTitle').textContent = `Post ${plural(chosen.length, 'entry', 'entries')} into Tally?`;
     $('confirmBody').innerHTML = `<div class="confirm-grid">${card('c-blue', 'Entries', String(chosen.length), `${dmy(plan.date)} · ${plan.voucherType}`)}${card('c-green', 'Total amount', money(total), plan.autoNumber ? 'Serial numbers by Tally' : `Serial ${first}${chosen.length > 1 ? ` to ${last}` : ''}`)}${card('c-purple', 'Tally company', plan.company, `${plural(byType.size, 'transaction type', 'transaction types')}`)}</div>`
       + `<table class="confirm-list"><thead><tr><th>Goes to</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
@@ -424,7 +465,7 @@
       $('postNotes').textContent = plan.autoNumber ? 'Tally numbered these vouchers itself.' : `The last serial number in Settings is now ${settings[`${bank()}LastSerial`]}.`;
       $('backupBox').hidden = true;
       $('postRun').textContent = 'Post'; $('postRun').disabled = true;
-      plan = { ...plan, vouchers: [] };
+      plan = { ...plan, vouchers: [] }; $('postSelect').hidden = true;
       tab = 'entered';
       showNav();
       showPage();
