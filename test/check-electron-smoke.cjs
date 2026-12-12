@@ -63,6 +63,13 @@ tally.listen(0, '127.0.0.1', () => {
       if (!(await js(`document.getElementById('dateDialog').open`))) return fail('date not asked at start');
       await js(`document.getElementById('dateInput').value = '2026-12-10'; document.getElementById('dateForm').requestSubmit()`);
       await wait(600);
+      // Theme: Day by default; Night and back switch it and are remembered.
+      const th0 = await js(`document.documentElement.dataset.theme + ' ' + document.querySelector('[data-theme-pick="day"]').getAttribute('aria-pressed')`);
+      if (th0 !== 'day true') return fail(`default theme ${th0}`);
+      await js(`document.querySelector('[data-theme-pick="night"]').click()`);
+      const th1 = await js(`document.documentElement.dataset.theme + ' ' + localStorage.getItem('brc-theme') + ' ' + getComputedStyle(document.body).backgroundColor`);
+      if (!/^night night rgb\(11, 11, 13\)/.test(th1)) return fail(`night theme ${th1}`);
+      await js(`document.querySelector('[data-theme-pick="${process.env.THEME === 'night' ? 'night' : 'day'}"]').click()`);
       const head = await js(`document.getElementById('workingDate').textContent`);
       if (!/10\/12\/2026/.test(head)) return fail(`working date shows ${head}`);
       // Check before any upload: lists the date's receipts already in Tally.

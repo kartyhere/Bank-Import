@@ -2,6 +2,19 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const api = window.brc;
+
+  // ---------- theme: Day (default) or Night, remembered on this computer ----------
+  const THEMES = ['day', 'night'];
+  function setTheme(t, save) {
+    const theme = THEMES.includes(t) ? t : 'day';
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === theme)));
+    if (save) { try { localStorage.setItem('brc-theme', theme); } catch { /* not saved; the theme still applies */ } }
+  }
+  let savedTheme = 'day';
+  try { savedTheme = localStorage.getItem('brc-theme') || 'day'; } catch { /* default */ }
+  setTheme(savedTheme, false);
+  document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themePick, true)));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (p) => `₹${((Number(p) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const dmy = (iso) => { const [y, m, d] = String(iso || '').split('-'); return d ? `${d}/${m}/${y}` : ''; };

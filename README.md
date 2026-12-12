@@ -38,6 +38,8 @@ page, listed on the left; ‹ › and *Change date* move between dates.
    entries, total amount, the Tally company, Dr/Cr ledgers, and entries and amount per transaction type. A progress bar
    shows the count while checking with Tally and while posting ("Posting 7 of 20 · 6 posted").
 
+**Theme**: Day (light, the default) or Night (dark), switched at the bottom of the sidebar and remembered on this computer.
+
 ## The receipt voucher
 
 Same as entering it by hand: voucher type and date (the date being entered), Dr the bank ledger, Cr the ledger from

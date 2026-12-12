@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-IN">
+<html lang="en-IN" data-theme="day">
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <meta charset="utf-8">
@@ -14,6 +14,13 @@
     <ul id="dayList"></ul>
     <h2 class="side-head">App</h2>
     <button id="openSettings" class="side-link" type="button"><span class="dot" aria-hidden="true"></span>Settings</button>
+    <div class="side-foot">
+      <h2 class="side-head">Theme</h2>
+      <div class="theme-switch" role="group" aria-label="Theme">
+        <button type="button" data-theme-pick="day" aria-pressed="true"><span class="ico" aria-hidden="true">☀</span>Day</button>
+        <button type="button" data-theme-pick="night" aria-pressed="false"><span class="ico" aria-hidden="true">☾</span>Night</button>
+      </div>
+    </div>
   </aside>
 
   <div class="page">
@@ -35,8 +42,8 @@
           <option value="other" id="otherOption">Other bank</option>
         </select>
       </label>
-      <button id="openStatement" type="button">1. Upload statement</button>
-      <button id="check" type="button" disabled>2. Check with Tally</button>
+      <button id="openStatement" type="button" class="ghost">1. Upload statement</button>
+      <button id="check" type="button" class="ghost" disabled>2. Check with Tally</button>
       <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
       <button id="postTally" type="button" disabled>4. Post to Tally…</button>
       <span id="busy" class="busy" hidden>Working…</span>

@@ -1,3 +1,11 @@
+# 0.8.0 — New look: Day and Night
+- Simple, light design with small highlights: white panels with thin borders, black text over muted grey labels, one
+  blue button for the main action (Post to Tally) and plain outlined buttons for the rest, a filled current date in
+  the sidebar, segmented tabs, and status shown as small coloured dots. The last entry by serial number is the one
+  filled card. Poppins font as before.
+- Theme switch at the bottom of the sidebar: Day (default) or Night. The choice is remembered on this computer.
+  Same behaviour as 0.7.0.
+
 # 0.7.0 — Last entry by serial number
 - After "Check with Tally" (with or without a statement), and in the posting preview, a panel shows the last entry in
   Tally by serial number for the bank's voucher type in the bank ledger: serial no., date, amount, Cr ledger, UTR and

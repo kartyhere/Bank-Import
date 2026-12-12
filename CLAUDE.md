@@ -23,7 +23,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 ## Map
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
-- `src/style.css` dark navy theme; Poppins woff2 files bundled in `src/fonts/` (SIL OFL, `src/fonts/OFL.txt`); CSP
+- `src/style.css` Day and Night themes as CSS variables on `html[data-theme]` (Day default; the choice is kept in
+  localStorage `brc-theme` by `renderer.js`); check both themes after any style change; Poppins woff2 files bundled in `src/fonts/` (SIL OFL, `src/fonts/OFL.txt`); CSP
   `font-src 'self'`, never load fonts from the web.
 - `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.
 - `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
