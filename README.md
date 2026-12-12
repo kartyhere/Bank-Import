@@ -15,7 +15,9 @@ page; ‹ › and *Change date* move between dates. The sidebar has the sections
    the entries go to and the default transaction type for the bank allocation. *Test connection* and *Load ledger names* help pick them.
    In Tally Prime: F1 Help › Settings › Connectivity, client/server set to "Both" or "Server" on that port.
 2. **Upload statement** on the date's page: pick the bank, then the day's statement (`.xlsx`, `.xls` or `.csv`). The heading row is found
-   wherever it is (SBI statements often have it on row 20). Only credits are read; debits are left out. Every credit's Txn Date is compared with the date being entered;
+   wherever it is (SBI statements often have it on row 20). Statements whose table starts at an **S.NO** cell
+   (Transaction Date, Particulars, Amount with Debit/Credit, as in BOH's suspense tracker) are read from that row,
+   numbered rows only. Only credits are read; debits are left out. Every credit's Txn Date is compared with the date being entered;
    lines on other dates are flagged as a date issue and left out of the check.
    After upload, **search the statement** (e.g. `CHEQUE DEPOSIT`, `NEFT`), pick a transaction type and press
    *Set for these lines*: every line that matches gets that type. The rule is saved for that bank and used on every

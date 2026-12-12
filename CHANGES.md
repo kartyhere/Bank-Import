@@ -1,3 +1,10 @@
+# 0.9.1 — Statements that start at S.NO
+- The other bank's statement is read: its table starts at the S.NO cell (row 21 or wherever it is), with
+  Transaction Date, Particulars, Cheque, Amount, Debit/Credit and Balance, the layout BOH's suspense tracker reads.
+  Only numbered rows are entries, so opening and closing balance and total rows are left out. Column names with words
+  after them ("Amount (Rs.)", "Cheque Number") are found too. When the S.NO heading lacks a column, the message says which.
+  Used by the daily check and the bank reconciliation. SBI statements read as before.
+
 # 0.9.0 — Bank reconciliation, sections in the sidebar
 - The sidebar no longer lists every date worked on. It has the sections: Daily check (the date's page, with the date
   under it), Bank reconciliation and Settings. Dates are moved with ‹ › and Change date as before.

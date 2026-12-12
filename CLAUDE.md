@@ -29,7 +29,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Logo: `build/logo.svg` (the same mark is inline in `src/index.html`, coloured by theme); `build/icon.ico` is the
   Windows icon (package.json build.win.icon), rebuilt with `scripts/render-logo.cjs` then `scripts/make-ico.py`.
 - `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.
-- `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
+- `src/statement.cjs` heading detection (an S.NO row first, as BOH's suspense tracker; then exact names, then name prefixes), credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
 - `src/tally.cjs` Tally XML connection taken from BOH `src/payment/tally-journal.cjs`, plus the create-only write guard.
 - `src/post.cjs` the receipt voucher (Dr bank with bank allocation, Cr the pasted ledger, no bill-wise), serial numbers
   (Tally's own when Automatic, else the higher of the pasted last serial and Tally's latest, read a day at a time up to

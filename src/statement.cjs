@@ -18,28 +18,80 @@ const HEADS = {
   balance: ['balance', 'closing balance', 'running balance', 'balance (inr)', 'balance(inr)', 'balance amount', 'available balance', 'bal']
 };
 
+// Some banks put words after the name ("Amount (Rs.)", "Cheque Number", "Balance Amount"): when no cell has the exact
+// name, a cell that starts with one of these is taken (the same way BOH's suspense tracker reads the S.NO statement).
+const PREFIX = {
+  date: ['transaction date', 'txn date', 'tran date'],
+  description: ['particulars', 'description', 'narration', 'transaction remarks', 'remarks'],
+  ref: ['cheque', 'chq', 'ref no', 'reference', 'utr'],
+  credit: ['credit amount', 'deposit'],
+  debit: ['debit amount', 'withdrawal'],
+  amount: ['amount', 'transaction amount', 'txn amount'],
+  balance: ['balance', 'closing balance', 'running balance']
+};
+const DRCR_RE = /^(debit|dr) ?\/ ?(credit|cr)\b|^(credit|cr) ?\/ ?(debit|dr)\b/;
+// The serial-number column that starts the table in some banks' statements: "S.NO", "S No", "Sl No", "Sr No".
+const SNO_RE = /^(s|sl|sr) ?no$/;
+const cellName = (v) => norm(v).replace(/\s*\([^)]*\)\s*$/, '').trim();
+
 function findColumns(row) {
-  const cells = row.map(norm);
-  const pick = (names) => {
-    for (const n of names) { const i = cells.indexOf(n); if (i >= 0) return i; }
+  const cells = row.map(cellName);
+  const taken = new Set();
+  const pick = (key) => {
+    for (const n of HEADS[key]) { const i = cells.indexOf(n); if (i >= 0 && !taken.has(i)) return i; }
+    for (const n of PREFIX[key] || []) { const i = cells.findIndex((c, j) => !taken.has(j) && c.startsWith(n)); if (i >= 0) return i; }
     return -1;
   };
-  return {
-    date: pick(HEADS.date), description: pick(HEADS.description), ref: pick(HEADS.ref),
-    credit: pick(HEADS.credit), debit: pick(HEADS.debit), amount: pick(HEADS.amount), drcr: pick(HEADS.drcr), balance: pick(HEADS.balance)
-  };
+  const cols = { sno: cells.findIndex((c) => SNO_RE.test(c)) };
+  let i = cells.findIndex((c) => DRCR_RE.test(c));
+  if (i < 0) i = pick('drcr');
+  cols.drcr = i; if (i >= 0) taken.add(i);
+  for (const key of ['date', 'description', 'ref', 'credit', 'debit', 'amount', 'balance']) {
+    cols[key] = pick(key);
+    if (cols[key] >= 0) taken.add(cols[key]);
+  }
+  return cols;
 }
 const usable = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || (c.amount >= 0 && c.drcr >= 0));
+const HEAD_SNO_ROWS = 400;
 
+// The heading row: the first row with an S.NO cell when the statement has one (that is where its table starts), else
+// the first row in the first 80 that names the columns needed.
 function findHeading(rows, ok = usable) {
+  let sno = null;
+  for (let r = 0; r < Math.min(rows.length, HEAD_SNO_ROWS); r += 1) {
+    const row = rows[r] || [];
+    if (!row.some((c) => SNO_RE.test(cellName(c)))) continue;
+    const cols = findColumns(row);
+    if (ok(cols)) return { row: r, cols };
+    sno = { row: r, cols, missing: missingNames(cols, ok) };
+    break;
+  }
   for (let r = 0; r < Math.min(rows.length, HEAD_SCAN_ROWS); r += 1) {
     const cols = findColumns(rows[r] || []);
     if (ok(cols)) return { row: r, cols };
   }
-  return null;
+  return sno; // an S.NO row that lacks a needed column: reported as such
+}
+function missingNames(c, ok) {
+  const out = [];
+  if (c.date < 0) out.push('date (e.g. "Transaction Date")');
+  if (c.description < 0) out.push('description (e.g. "Particulars")');
+  if (!ok({ ...c, date: 0, description: 0 })) out.push(c.amount >= 0 ? '"Debit/Credit" beside "Amount"' : 'amount (e.g. "Credit", or "Amount" with "Debit/Credit")');
+  return out;
 }
 // For the reconciliation both sides are needed: a credit or a debit column, or one amount column with Dr/Cr.
 const usableBoth = (c) => c.date >= 0 && c.description >= 0 && (c.credit >= 0 || c.debit >= 0 || (c.amount >= 0 && c.drcr >= 0));
+// Under an S.NO heading only numbered rows are entries (opening/closing balance, totals and notes have no number).
+const BALANCE_ROW = /^\W*(opening|closing)\s+balance\b|^\W*balance\s+(b\/?f|c\/?f|brought forward|carried forward)\b|^\W*(b\/f|c\/f)\b/i;
+function notAnEntry(row, cols) {
+  if (cols.sno >= 0 && !/^\d+$/.test(String(row[cols.sno] ?? '').trim())) return true;
+  return BALANCE_ROW.test(String(row[cols.description] ?? '').trim());
+}
+function headingError(head, what) {
+  if (head && head.missing) return new Error(`The statement's table starts at the S.NO cell on row ${head.row + 1}, but its heading has no ${head.missing.join(', no ')} column.`);
+  return new Error(what);
+}
 
 // ---------- values ----------
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
@@ -107,9 +159,10 @@ function rowsFromBuffer(buffer, fileName = '') {
 
 function readStatement(buffer, fileName = '') {
   const sheets = rowsFromBuffer(buffer, fileName);
+  let partial = null;
   for (const sheet of sheets) {
     const head = findHeading(sheet.rows);
-    if (!head) continue;
+    if (!head || head.missing) { partial = partial || head; continue; }
     const { cols } = head;
     const credits = []; const skipped = { debit: 0, noAmount: 0, noDate: [] };
     let blankRun = 0;
@@ -117,6 +170,7 @@ function readStatement(buffer, fileName = '') {
       const row = sheet.rows[r] || [];
       if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && credits.length) break; continue; }
       blankRun = 0;
+      if (notAnEntry(row, cols)) continue;
       let credit = null;
       if (cols.credit >= 0) credit = toPaise(row[cols.credit]);
       else {
@@ -126,7 +180,8 @@ function readStatement(buffer, fileName = '') {
       }
       if (!credit || credit <= 0) {
         const debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
-        if (debit && debit > 0) skipped.debit += 1; else skipped.noAmount += 1;
+        const drcrDebit = cols.credit < 0 && cols.drcr >= 0 && /^(dr|d|debit|withdraw)/.test(norm(row[cols.drcr]));
+        if ((debit && debit > 0) || drcrDebit) skipped.debit += 1; else skipped.noAmount += 1;
         continue;
       }
       const date = toIsoDate(row[cols.date]);
@@ -139,7 +194,7 @@ function readStatement(buffer, fileName = '') {
     const days = [...new Set(credits.map((c) => c.date))].sort();
     return { sheet: sheet.name, headingRow: head.row + 1, credits, days, skipped };
   }
-  throw new Error('Could not find the heading row. The statement needs columns for the date, the description and the credit amount (for example "Txn Date", "Description", "Credit").');
+  throw headingError(partial, 'Could not find the heading row. The statement needs columns for the date, the description and the credit amount (for example "Txn Date", "Description", "Credit"), or a table that starts at an S.NO cell with "Transaction Date", "Particulars", "Amount" and "Debit/Credit".');
 }
 
 // A balance cell: "12,345.67", "12,345.67 Cr", or "1,200.00 Dr" (overdrawn, so negative).
@@ -154,9 +209,10 @@ function toBalance(value) {
 // money into the bank (positive), debit money out (negative). Lines are kept in the file's order.
 function readLines(buffer, fileName = '') {
   const sheets = rowsFromBuffer(buffer, fileName);
+  let partial = null;
   for (const sheet of sheets) {
     const head = findHeading(sheet.rows, usableBoth);
-    if (!head) continue;
+    if (!head || head.missing) { partial = partial || head; continue; }
     const { cols } = head;
     const lines = []; const skipped = { noAmount: 0, noDate: 0 };
     let blankRun = 0;
@@ -164,6 +220,7 @@ function readLines(buffer, fileName = '') {
       const row = sheet.rows[r] || [];
       if (!row.some((c) => String(c).trim() !== '')) { blankRun += 1; if (blankRun >= 5 && lines.length) break; continue; }
       blankRun = 0;
+      if (notAnEntry(row, cols)) continue;
       let credit = cols.credit >= 0 ? toPaise(row[cols.credit]) : null;
       let debit = cols.debit >= 0 ? toPaise(row[cols.debit]) : null;
       if (cols.credit < 0 && cols.debit < 0) {
@@ -184,7 +241,7 @@ function readLines(buffer, fileName = '') {
     const dates = lines.map((l) => l.date).sort();
     return { sheet: sheet.name, headingRow: head.row + 1, lines, from: dates[0], to: dates[dates.length - 1], hasBalance: cols.balance >= 0, skipped };
   }
-  throw new Error('Could not find the statement lines. The statement needs columns for the date, the description and the amounts (for example "Txn Date", "Description", "Debit", "Credit").');
+  throw headingError(partial, 'Could not find the statement lines. The statement needs columns for the date, the description and the amounts (for example "Txn Date", "Description", "Debit", "Credit"), or a table that starts at an S.NO cell with "Transaction Date", "Particulars", "Amount" and "Debit/Credit".');
 }
 
 module.exports = { readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };

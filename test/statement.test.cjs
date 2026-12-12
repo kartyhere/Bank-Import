@@ -83,3 +83,43 @@ test('dates and amounts', () => {
   assert.equal(toPaise(' '), null);
   assert.equal(toPaise(1500), 150000);
 });
+
+// The other bank's statement (same layout BOH's suspense tracker reads): notes above, the table from the S.NO cell on
+// row 21, one Amount column with Debit/Credit, opening balance and totals rows with no serial number. Made-up lines.
+function snoBook({ heading, drcr = ['C', 'D', 'C'] } = {}) {
+  const XLSX = require('xlsx');
+  const rows = Array.from({ length: 20 }, (_, i) => [i === 2 ? 'Statement of Account for the period (From : 10/12/2026 To : 10/12/2026 )' : `note ${i + 1}`]);
+  rows.push(heading || ['S.NO', 'Transaction Date', 'Value Date', 'Particulars', 'Cheque Number', 'Branch', 'Amount (Rs.)', 'Debit / Credit', 'Balance']);
+  rows.push(['', '', '', 'Opening Balance', '', '', '', '', '10,000.00']);
+  rows.push([1, '10/12/2026', '10/12/2026', 'NEFT CR 600000111111 TEST ONE', '', 'X', '1,500.00', drcr[0], '11,500.00']);
+  rows.push([2, '10/12/2026', '10/12/2026', 'CHQ PAID TEST', '123456', 'X', '200.00', drcr[1], '11,300.00']);
+  rows.push([3, '10/12/2026', '10/12/2026', 'BRN CASH DEPOSIT', '', 'X', '300.00', drcr[2], '11,600.00']);
+  rows.push(['', '', '', 'Total', '', '', '2,000.00', '', '']);
+  rows.push(['', '', '', 'Closing Balance', '', '', '', '', '11,600.00']);
+  const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Sheet1');
+  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
+}
+
+test('S.NO statement: the table starts at the S.NO row; Amount with Debit/Credit; only numbered rows', () => {
+  const { readStatement, readLines } = require('../src/statement.cjs');
+  const st = readStatement(snoBook(), 'other.xlsx');
+  assert.equal(st.headingRow, 21);
+  assert.deepEqual(st.credits.map((c) => [c.date, c.amount, c.utr]), [['2026-12-10', 150000, '111111'], ['2026-12-10', 30000, '']]);
+  assert.equal(st.skipped.debit, 1);
+  assert.equal(st.skipped.noAmount, 0);
+  const all = readLines(snoBook(), 'other.xlsx');
+  assert.deepEqual(all.lines.map((l) => [l.amount, l.ref, l.balance]), [[150000, '', 1150000], [-20000, '123456', 1130000], [30000, '', 1160000]]);
+});
+
+test('S.NO statement: CR/DR words and "Dr/Cr" heading work too', () => {
+  const { readStatement } = require('../src/statement.cjs');
+  const heading = ['Sl No.', 'Transaction Date', 'Value Date', 'Particulars', 'Cheque No.', 'Branch', 'Amount', 'Dr/Cr', 'Balance'];
+  const st = readStatement(snoBook({ heading, drcr: ['CR', 'DR', 'Credit'] }), 'other.xlsx');
+  assert.equal(st.credits.length, 2);
+});
+
+test('S.NO statement with a column missing says which', () => {
+  const { readStatement } = require('../src/statement.cjs');
+  const heading = ['S.NO', 'Transaction Date', 'Value Date', 'Particulars', 'Cheque Number', 'Branch', 'Amount', 'Mode', 'Balance'];
+  assert.throws(() => readStatement(snoBook({ heading }), 'other.xlsx'), /S\.NO cell on row 21.*"Debit\/Credit" beside "Amount"/);
+});
