@@ -44,6 +44,15 @@ test('fetchReceipts checks the ledger name first and asks one day at a time', as
   await assert.rejects(T.fetchReceipts({}, 'Tset Bnak', ['2026-12-10'], { tally }), /no ledger called/);
 });
 
+test('import details are kept per bank, as pasted', () => {
+  const s = T.cleanSettings({ sbiVoucherType: ' Receipt  SBI ', sbiLastSerial: 'RCT/0042', sbiTargetLedger: 'Test Receipts', otherVoucherType: 'Receipt' });
+  assert.equal(s.sbiVoucherType, 'Receipt SBI');
+  assert.equal(s.sbiLastSerial, 'RCT/0042');
+  assert.equal(s.sbiTargetLedger, 'Test Receipts');
+  assert.equal(s.otherVoucherType, 'Receipt');
+  assert.equal(s.otherLastSerial, '');
+});
+
 test('settings default to port 9007', () => {
   assert.equal(T.cleanSettings({}).port, 9007);
   assert.throws(() => T.cleanSettings({ port: 0 }), /port/);

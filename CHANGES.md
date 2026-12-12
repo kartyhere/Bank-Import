@@ -1,3 +1,7 @@
+# 0.3.1 — Import details in Settings
+- Settings has, per bank (SBI and the other bank), the Tally voucher type, the last serial number used and the ledger
+  the entries go to, pasted exactly as in Tally. Saved only; nothing is written to Tally yet.
+
 # 0.3.0 — Date being entered, a page per date, summary and UTR report
 - On start the app asks which date is being entered, showing today's date from the computer; ‹ › and "Change date" switch it later.
 - Each date has its own page (list on the left), kept on disk: its statement per bank and its last check with Tally.

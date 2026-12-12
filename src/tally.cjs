@@ -5,6 +5,9 @@
 const http = require('node:http');
 
 const DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 9007, company: '', sbiLedger: '', otherLedger: '', otherName: 'Other bank' });
+// Import details, per bank, pasted by the user exactly as they appear in Tally. Stored only; nothing uses them to
+// write to Tally yet.
+const IMPORT_FIELDS = ['VoucherType', 'LastSerial', 'TargetLedger'];
 const MAX_BYTES = 80 * 1024 * 1024;
 const TIMEOUT_MS = 90000;
 
@@ -34,7 +37,8 @@ function cleanSettings(input = {}) {
     company: line(input.company),
     sbiLedger: line(input.sbiLedger),
     otherLedger: line(input.otherLedger),
-    otherName: line(input.otherName, 40) || DEFAULTS.otherName
+    otherName: line(input.otherName, 40) || DEFAULTS.otherName,
+    ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)])))
   };
 }
 
@@ -299,7 +303,7 @@ async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
 }
 
 module.exports = {
-  DEFAULTS, cleanSettings, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   testConnection, listLedgers, fetchReceipts, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

@@ -45,7 +45,9 @@ tally.listen(0, '127.0.0.1', () => {
     try {
       const js = (s) => wc.executeJavaScript(s);
       const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-      await js(`window.brc.saveSettings({ host: '127.0.0.1', port: ${port}, sbiLedger: 'test bank' })`);
+      await js(`window.brc.saveSettings({ host: '127.0.0.1', port: ${port}, sbiLedger: 'test bank', sbiVoucherType: 'Receipt', sbiLastSerial: 'RCT/0042', sbiTargetLedger: 'Test Receipts' })`);
+      const kept = await js(`window.brc.getSettings()`);
+      if (kept.sbiLastSerial !== 'RCT/0042' || kept.sbiTargetLedger !== 'Test Receipts') return fail('import details not kept');
       // The page asks for the date first: pick 10/12/2026.
       await wait(500);
       if (!(await js(`document.getElementById('dateDialog').open`))) return fail('date not asked at start');

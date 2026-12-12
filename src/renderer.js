@@ -155,11 +155,12 @@
   $('bank').addEventListener('change', () => { say(''); showPage(); });
 
   // ---------- settings ----------
-  const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger'];
+  const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger', ...['sbi', 'other'].flatMap((b) => ['VoucherType', 'LastSerial', 'TargetLedger'].map((f) => `${b}${f}`))];
   function fill(s) {
     settings = s;
     fields.forEach((f) => { $(f).value = s[f] ?? ''; });
     $('otherOption').textContent = s.otherName || 'Other bank';
+    $('otherImportHead').textContent = s.otherName || 'Other bank';
   }
   const formValues = () => Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value]));
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
@@ -186,6 +187,7 @@
       const banks = r.ledgers.filter((l) => /bank/i.test(l.group));
       const list = (banks.length ? banks : r.ledgers).map((l) => l.name);
       options('ledgerList', list);
+      options('allLedgerList', r.ledgers.map((l) => l.name));
       sayIn('settingsMessage', `${list.length} ${banks.length ? 'bank ledgers' : 'ledgers'} loaded. Pick them in the ledger boxes.`, 'ok');
     } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   }));

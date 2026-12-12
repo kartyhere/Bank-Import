@@ -72,3 +72,9 @@ dialog h2 { margin: 0 0 6px; font-size: 17px; }
 .card.bad { border-left-color: var(--bad); }
 .card.bad strong { color: var(--bad); }
 .cleared { color: var(--ok); font-size: 12px; font-weight: 600; }
+.hint.inline { font-weight: normal; font-size: 12px; }
+dialog h3 { font-size: 14px; margin: 16px 0 6px; }
+.import-grid { width: 100%; }
+.import-grid th, .import-grid td { border: 0; padding: 3px 4px; background: none; position: static; }
+.import-grid th[scope="row"] { color: var(--muted); font-weight: normal; font-size: 12px; white-space: nowrap; }
+.import-grid input { width: 100%; min-width: 0; }
