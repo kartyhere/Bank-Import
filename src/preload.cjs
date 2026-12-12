@@ -16,5 +16,7 @@ contextBridge.exposeInMainWorld('brc', {
   openDay: (date) => call('day:open', date),
   openStatement: (date, bank) => call('statement:open', date, bank),
   check: (date, bank) => call('statement:check', date, bank),
-  save: (date, bank) => call('result:save', date, bank)
+  save: (date, bank) => call('result:save', date, bank),
+  previewPost: (date, bank) => call('post:preview', date, bank),
+  post: (date, bank, keys, backupConfirmed) => call('post:run', date, bank, keys, backupConfirmed)
 });

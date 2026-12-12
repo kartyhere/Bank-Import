@@ -1,15 +1,17 @@
 # Bank Receipt Check
 
 A small Windows app that checks one day's bank credits against the receipts already entered in Tally Prime.
-It only reads from Tally (Export requests over Tally's XML server); it never creates, changes or deletes anything there.
+It reads Tally over its XML server, and can post the receipts that are not in Tally yet, after a preview. It only ever
+creates new receipt vouchers; it never changes or deletes anything, and never creates ledgers or voucher types.
 
 ## Use
 
 On start the app asks **which date you are entering** (today's date from the computer is shown). Each date has its own
 page, listed on the left; ‹ › and *Change date* move between dates.
 
-1. **Settings**: Tally computer (default `127.0.0.1`), port (default `9007`), company (optional), and the Tally bank
-   ledger for SBI and for the other bank. *Test connection* and *Load ledger names* help pick them.
+1. **Settings**: Tally computer (default `127.0.0.1`), port (default `9007`), company (optional), the Tally bank
+   ledger for SBI and for the other bank, and for posting, per bank: voucher type, last serial number used, the ledger
+   the entries go to and the bank allocation's transaction type. *Test connection* and *Load ledger names* help pick them.
    In Tally Prime: F1 Help › Settings › Connectivity, client/server set to "Both" or "Server" on that port.
 2. **Upload statement** on the date's page: pick the bank, then the day's statement (`.xlsx`, `.xls` or `.csv`). The heading row is found
    wherever it is (SBI statements often have it on row 20). Only credits are read; debits are left out. Every credit's Txn Date is compared with the date being entered;
@@ -20,6 +22,23 @@ page, listed on the left; ‹ › and *Change date* move between dates.
    and a **UTR report** of every Tally receipt: UTR, Tally amount, statement amount, difference, result.
    Entries already in Tally are marked cleared and are never to be imported.
 4. **Save as Excel**: Summary, UTR report and the four tabs below (plus Other dates when there is a date issue).
+5. **Post to Tally**: reads Tally again and shows a preview with the Tally company it will post into (the one in
+   Settings, or the only one open; with several open and none set, it stops). "Not entered" lines dated on the date
+   being entered come ticked; "To check" lines come unticked, to tick only after checking them against the statement.
+   Cleared lines and lines posted before are never offered. Untick any to leave out, then *Post*. The first time, the app asks you to confirm that Tally has the backup company open. After posting it reads
+   the date back from Tally and shows which vouchers are in.
+
+## The receipt voucher
+
+Same as entering it by hand: voucher type and date (the date being entered), Dr the bank ledger, Cr the ledger from
+Settings (usually Suspense; no bill-wise, Agst Ref or On Account details), the amount, bank allocation with the
+transaction type from Settings and instrument date = the statement's Txn Date (instrument number and bank name left
+blank), narration = the statement description plus "Rs. 1,500.00" (switch the amount off in Settings). No name on receipt.
+
+**Serial number**: if the voucher type is set to Automatic numbering in Tally, Tally numbers it. Otherwise the app
+follows the higher of the last serial in Settings and the latest number of that voucher type in the bank ledger, read
+from Tally for the date being entered or, if none, the days before it, one day at a time (up to 7 days). After
+posting, Settings keeps the last number used.
 
 ## The four tabs
 

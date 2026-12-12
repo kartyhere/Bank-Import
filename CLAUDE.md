@@ -1,8 +1,11 @@
 # Bank Receipt Check: instructions for Claude
 
-Owner: Karthik (works in IST). Small Electron Windows app, separate from BOH (`kartyhere/BOH`). Read-only towards Tally:
-every request must pass `assertReadOnly` in `src/tally.cjs` (Export only). Posting into Tally is a later, separate step
-and must not be added without Karthik asking.
+Owner: Karthik (works in IST). Small Electron Windows app, separate from BOH (`kartyhere/BOH`). Reads from Tally pass
+`assertReadOnly` in `src/tally.cjs` (Export only). The one write is posting new receipt vouchers (`src/post.cjs` →
+`postXml`), which must pass `assertCreateVouchersOnly` (Import Data, Vouchers, ACTION="Create" only, no masters): never
+alter, delete or create masters. Posting only after a preview and Karthik's press of Post; only lines not in Tally
+(never cleared or "To check" lines, never a line posted before). Always ask Tally for one date per request, never a
+range: a range can be hundreds of vouchers and crash the app.
 
 ## Privacy
 Bank statements carry payer names, UPI handles and account numbers. Never put real statement values in code, tests,
@@ -22,4 +25,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   CSP, no inline script or handlers, escape every shown value).
 - `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.
 - `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
-- `src/tally.cjs` read-only Tally XML connection taken from BOH `src/payment/tally-journal.cjs`.
+- `src/tally.cjs` Tally XML connection taken from BOH `src/payment/tally-journal.cjs`, plus the create-only write guard.
+- `src/post.cjs` the receipt voucher (Dr bank with bank allocation, Cr the pasted ledger, no bill-wise), serial numbers
+  (Tally's own when Automatic, else the higher of the pasted last serial and Tally's latest, read a day at a time up to
+  7 days back), the plan (fresh read of Tally) and posting one voucher per request.

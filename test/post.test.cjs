@@ -1,0 +1,213 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const T = require('../src/tally.cjs');
+const P = require('../src/post.cjs');
+
+// Made-up data only.
+const credit = (over = {}) => ({ row: 25, date: '2026-12-10', description: 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK', ref: 'TRANSFER', amount: 150000, utr: '111111', utrFrom: 'number', ...over });
+const cfg = { bankLedger: 'Test Bank', voucherType: 'Bank Receipt', lastSerial: 'RCT/0042', targetLedger: 'Suspense A/c', transactionType: 'e-Fund Transfer', narrationAmount: true };
+
+test('next serial keeps the prefix and the width', () => {
+  assert.equal(P.nextSerial('RCT/0042'), 'RCT/0043');
+  assert.equal(P.nextSerial('99'), '100');
+  assert.equal(P.nextSerial('BR-009/26-27'.replace('/26-27', '')), 'BR-010');
+  assert.equal(P.nextSerial('A12B'), 'A13B');
+  assert.equal(P.nextSerial('ABC'), '');
+  assert.deepEqual(P.serials('7', 3), ['8', '9', '10']);
+});
+
+test('narration is the description, with the amount unless switched off', () => {
+  assert.equal(P.narrationFor(credit(), true), 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK Rs. 1,500.00');
+  assert.equal(P.narrationFor(credit(), false), 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK');
+  assert.equal(P.narrationFor(credit({ amount: 12345678 }), true).endsWith('Rs. 1,23,456.78'), true);
+});
+
+test('a receipt voucher is built the way it is entered by hand', () => {
+  const [v] = P.buildVouchers([credit({ date: '2026-12-09' })], '2026-12-10', cfg);
+  assert.equal(v.number, 'RCT/0043');
+  const xml = P.importEnvelope([v], 'Test Co (Backup)');
+  assert.equal(T.assertCreateVouchersOnly(xml), xml);
+  assert.match(xml, /<TALLYREQUEST>Import Data<\/TALLYREQUEST>/);
+  assert.match(xml, /<SVCURRENTCOMPANY>Test Co \(Backup\)<\/SVCURRENTCOMPANY>/);
+  assert.match(xml, /<VOUCHER VCHTYPE="Bank Receipt" ACTION="Create"/);
+  assert.match(xml, /<DATE>20261210<\/DATE>/);
+  assert.match(xml, /<VOUCHERNUMBER>RCT\/0043<\/VOUCHERNUMBER>/);
+  assert.match(xml, /<LEDGERNAME>Suspense A\/c<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>1500.00<\/AMOUNT>/);
+  assert.match(xml, /<LEDGERNAME>Test Bank<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><AMOUNT>-1500.00<\/AMOUNT><BANKALLOCATIONS.LIST>/);
+  assert.match(xml, /<INSTRUMENTDATE>20261209<\/INSTRUMENTDATE><TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE><INSTRUMENTNUMBER><\/INSTRUMENTNUMBER><BANKNAME><\/BANKNAME>/);
+  assert.doesNotMatch(xml, /BASICBUYERNAME|NAMEONRECEIPT/);
+  const parsed = T.parseXml(xml);
+  assert.equal(T.readVouchers(parsed).length, 1);
+});
+
+test('text from the statement is escaped', () => {
+  const [v] = P.buildVouchers([credit({ description: 'A&B <x> "q"\u0001' })], '2026-12-10', cfg);
+  const xml = P.importEnvelope([v], '');
+  assert.match(xml, /A&amp;B &lt;x&gt; &quot;q&quot; Rs/);
+  assert.equal(T.assertCreateVouchersOnly(xml), xml);
+});
+
+test('the write guard lets through only new vouchers', () => {
+  const [v] = P.buildVouchers([credit()], '2026-12-10', cfg);
+  const good = P.importEnvelope([v], '');
+  assert.throws(() => T.assertCreateVouchersOnly(good.replace('ACTION="Create"', 'ACTION="Alter"')), /only new vouchers/);
+  assert.throws(() => T.assertCreateVouchersOnly(good.replace('ACTION="Create"', 'ACTION="Delete"')), /only new vouchers/);
+  assert.throws(() => T.assertCreateVouchersOnly(good.replace('<TALLYMESSAGE xmlns:UDF="TallyUDF">', '<TALLYMESSAGE><LEDGER NAME="X" ACTION="Create"></LEDGER>')), /./);
+  assert.throws(() => T.assertCreateVouchersOnly(T.ledgersRequest('')), /./);
+  assert.throws(() => T.assertReadOnly(good), /read-only/);
+});
+
+test('reads Tally\'s answer to an import', () => {
+  const ok = T.readImportResponse('<RESPONSE><CREATED>1</CREATED><ALTERED>0</ALTERED><DELETED>0</DELETED><LASTVCHID>77</LASTVCHID><ERRORS>0</ERRORS><EXCEPTIONS>0</EXCEPTIONS></RESPONSE>');
+  assert.equal(ok.created, 1); assert.equal(ok.errors, 0); assert.equal(ok.lastId, '77');
+  const bad = T.readImportResponse('<RESPONSE><LINEERROR>Voucher totals do not match!</LINEERROR><CREATED>0</CREATED><ERRORS>1</ERRORS></RESPONSE>');
+  assert.equal(bad.created, 0); assert.equal(bad.errors, 1); assert.deepEqual(bad.messages, ['Voucher totals do not match!']);
+});
+
+// A fake Tally: ledgers, voucher types and the day's vouchers.
+const envelope = (body) => `<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>${body}</COLLECTION></DATA></BODY></ENVELOPE>`;
+function fakeTally(vouchers = '') {
+  const sent = [];
+  const tally = async (_s, xml) => {
+    sent.push(xml);
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT></VOUCHERTYPE><VOUCHERTYPE NAME="Journal"><PARENT>Journal</PARENT></VOUCHERTYPE>'));
+    return T.parseXml(envelope(vouchers));
+  };
+  return { tally, sent };
+}
+const settings = { port: 9007, sbiLedger: 'test bank', sbiVoucherType: 'bank receipt', sbiLastSerial: 'RCT/0042', sbiTargetLedger: 'Suspense A/c', sbiTransactionType: 'e-Fund Transfer' };
+const enteredVoucher = '<VOUCHER VCHTYPE="Bank Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>RCT/0040</VOUCHERNUMBER><NARRATION>UPI 600000222222</NARRATION><ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-200.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Suspense A/c</LEDGERNAME><AMOUNT>200.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
+
+test('the plan offers only lines not in Tally, not on hold and not posted before', async () => {
+  const credits = [
+    credit(),
+    credit({ row: 26, description: 'UPI 600000222222', amount: 20000, utr: '222222' }), // already in Tally
+    credit({ row: 27, description: 'CASH DEPOSIT', amount: 5000, utr: '' }), // no UTR: to check
+    credit({ row: 28, description: 'NEFT 600000333333', amount: 7000, utr: '333333' }), // posted before
+    credit({ row: 29, date: '2026-12-11', description: 'NEFT 600000444444', amount: 9000, utr: '444444' }) // other date
+  ];
+  const posted = { [P.creditKey(credits[3])]: { number: 'RCT/0041' } };
+  const { tally } = fakeTally(enteredVoucher);
+  const p = await P.plan(settings, 'sbi', '2026-12-10', credits, posted, { tally });
+  assert.equal(p.company, 'Test Co (Backup)');
+  assert.equal(p.vouchers.length, 2);
+  assert.equal(p.vouchers[0].number, 'RCT/0043');
+  assert.equal(p.vouchers[0].amount, 150000);
+  assert.equal(p.vouchers[0].hold, undefined);
+  // The "To check" line is offered too, marked hold (shown unticked).
+  assert.equal(p.vouchers[1].hold, true);
+  assert.equal(p.vouchers[1].amount, 5000);
+  assert.match(p.vouchers[1].reason, /No UTR/);
+  assert.equal(p.voucherType, 'Bank Receipt');
+  assert.equal(p.bankLedger, 'Test Bank');
+  assert.equal(p.cleared, 1); assert.equal(p.held, 1); assert.equal(p.postedBefore, 1);
+});
+
+test('the plan stops when Settings or Tally do not match', async () => {
+  const { tally } = fakeTally();
+  await assert.rejects(P.plan({ ...settings, sbiTransactionType: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /transaction type/);
+  await assert.rejects(P.plan({ ...settings, sbiLastSerial: 'ABC' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /ends? in digits/);
+  await assert.rejects(P.plan({ ...settings, sbiTargetLedger: 'Nope' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /no ledger called "Nope"/);
+  await assert.rejects(P.plan({ ...settings, sbiVoucherType: 'Contra' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /no voucher type/);
+  await assert.rejects(P.plan({ ...settings, sbiVoucherType: 'Journal' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /not a Receipt type/);
+});
+
+test('posting goes one voucher at a time and stops at the first refusal', async () => {
+  const credits = [credit(), credit({ row: 26, description: 'NEFT 600000555555', amount: 3000, utr: '555555' }), credit({ row: 27, description: 'NEFT 600000666666', amount: 4000, utr: '666666' })];
+  const { tally } = fakeTally();
+  const p = await P.plan(settings, 'sbi', '2026-12-10', credits, {}, { tally });
+  const bodies = [];
+  const send = async (_s, xml) => { bodies.push(xml); return bodies.length === 2 ? { created: 0, errors: 1, messages: ['Test refusal'] } : { created: 1, errors: 0, messages: [] }; };
+  const r = await P.post(settings, p, p.vouchers.map((v) => v.key), { send });
+  assert.equal(bodies.length, 2);
+  assert.equal(r.done.length, 1);
+  assert.equal(r.done[0].number, 'RCT/0043');
+  assert.equal(r.failed.voucher.number, 'RCT/0044');
+  assert.equal(r.failed.message, 'Test refusal');
+  assert.equal(r.notTried, 1);
+  bodies.forEach((b) => T.assertCreateVouchersOnly(b));
+});
+
+test('leaving a line out keeps serial numbers continuous', async () => {
+  const credits = [credit(), credit({ row: 26, description: 'NEFT 600000555555', amount: 3000, utr: '555555' })];
+  const { tally } = fakeTally();
+  const p = await P.plan(settings, 'sbi', '2026-12-10', credits, {}, { tally });
+  const r = await P.post(settings, p, [p.vouchers[1].key], { send: async () => ({ created: 1, errors: 0, messages: [] }) });
+  assert.equal(r.done.length, 1);
+  assert.equal(r.done[0].number, 'RCT/0043');
+  assert.equal(r.done[0].amount, 3000);
+});
+
+test('the latest serial is the higher of the pasted one and Tally\'s numbers in the same pattern', () => {
+  assert.equal(P.latestSerial('RCT/0042', ['RCT/0045', 'RCT/0039', 'X-900']), 'RCT/0045');
+  assert.equal(P.latestSerial('RCT/0042', ['RCT/0040']), 'RCT/0042');
+  assert.equal(P.latestSerial('', ['17', '19', '18']), '19');
+  assert.equal(P.latestSerial('', []), '');
+  assert.equal(P.tallyNumbers('Automatic'), true);
+  assert.equal(P.tallyNumbers('Automatic (Manual Override)'), false);
+  assert.equal(P.tallyNumbers('Manual'), false);
+});
+
+test('serial numbers are read from Tally one date at a time', async () => {
+  const sent = [];
+  const day9 = '<VOUCHER VCHTYPE="Bank Receipt"><DATE>20261209</DATE><VOUCHERNUMBER>RCT/0050</VOUCHERNUMBER><NARRATION>x</NARRATION><ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Suspense A/c</LEDGERNAME><AMOUNT>1.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>';
+  const tally = async (_s, xml) => {
+    sent.push(xml);
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(/20261209/.test(xml) ? day9 : ''));
+  };
+  const p = await P.plan({ ...settings, sbiLastSerial: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(p.serialFrom, 'Tally');
+  assert.equal(p.serialDate, '2026-12-09');
+  assert.equal(p.vouchers[0].number, 'RCT/0051');
+  // Every voucher request names one date only.
+  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x))) {
+    const from = /<SVFROMDATE[^>]*>(\d+)</.exec(xml)[1]; const to = /<SVTODATE[^>]*>(\d+)</.exec(xml)[1];
+    assert.equal(from, to);
+  }
+});
+
+test('with automatic numbering no serial is sent', async () => {
+  const tally = async (_s, xml) => {
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  const p = await P.plan({ ...settings, sbiLastSerial: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(p.autoNumber, true);
+  assert.equal(p.vouchers[0].number, '');
+  assert.doesNotMatch(P.importEnvelope(p.vouchers, ''), /VOUCHERNUMBER/);
+});
+
+test('with no serial anywhere, posting asks for one', async () => {
+  const { tally } = fakeTally();
+  await assert.rejects(P.plan({ ...settings, sbiLastSerial: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /paste the last serial/);
+});
+
+test('posting names the company, and stops when it is not clear which one', async () => {
+  const withCompanies = (names) => async (_s, xml) => {
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope(names.map((n) => `<COMPANY NAME="${n}"></COMPANY>`).join('')));
+    return fakeTally().tally(_s, xml);
+  };
+  await assert.rejects(P.plan(settings, 'sbi', '2026-12-10', [credit()], {}, { tally: withCompanies(['Test Co', 'Test Co (Backup)']) }), /2 companies open/);
+  await assert.rejects(P.plan({ ...settings, company: 'Live Co' }, 'sbi', '2026-12-10', [credit()], {}, { tally: withCompanies(['Test Co (Backup)']) }), /not open in Tally/);
+  await assert.rejects(P.plan(settings, 'sbi', '2026-12-10', [credit()], {}, { tally: withCompanies([]) }), /no company open/);
+  const p = await P.plan({ ...settings, company: 'test co (backup)' }, 'sbi', '2026-12-10', [credit()], {}, { tally: withCompanies(['Test Co', 'Test Co (Backup)']) });
+  assert.equal(p.company, 'Test Co (Backup)');
+  const bodies = [];
+  await P.post(settings, p, [p.vouchers[0].key], { send: async (_s, xml) => { bodies.push(xml); return { created: 1, errors: 0, messages: [] }; } });
+  assert.match(bodies[0], /<SVCURRENTCOMPANY>Test Co \(Backup\)<\/SVCURRENTCOMPANY>/);
+});
+
+test('read-back finds posted vouchers by number, or by narration when Tally numbered them', () => {
+  const done = [{ key: 'a', number: 'RCT/0043', amount: 150000, utr: '111111', narration: 'N1' }, { key: 'b', number: '', amount: 3000, utr: '', narration: 'N2' }, { key: 'c', number: 'RCT/0045', amount: 4000, utr: '', narration: 'N3' }];
+  const receipts = [{ voucher: 'RCT/0043', type: 'Bank Receipt', amount: 150000, narration: 'N1' }, { voucher: '88', type: 'Bank Receipt', amount: 3000, narration: 'N2' }];
+  const l = P.landed(done, receipts);
+  assert.deepEqual(l.map((x) => [x.landed, x.tallyVoucher]), [[true, 'RCT/0043'], [true, '88'], [false, '']]);
+});

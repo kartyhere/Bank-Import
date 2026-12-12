@@ -78,3 +78,12 @@ dialog h3 { font-size: 14px; margin: 16px 0 6px; }
 .import-grid th, .import-grid td { border: 0; padding: 3px 4px; background: none; position: static; }
 .import-grid th[scope="row"] { color: var(--muted); font-weight: normal; font-size: 12px; white-space: nowrap; }
 .import-grid input { width: 100%; min-width: 0; }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+input[type="checkbox"] { width: auto; min-width: 0; padding: 0; border: 0; box-shadow: none; margin: 0; accent-color: var(--accent, #1d6b48); }
+.post-table td:first-child, .post-table th:first-child { width: 28px; }
+dialog.wide-dialog { width: min(1100px, 95vw); }
+.post-table { max-height: 50vh; overflow: auto; }
+.post-table td.desc { max-width: 420px; }
+.landed { color: #1d6b48; font-weight: 600; }
+.notlanded { color: #a3271f; font-weight: 600; }

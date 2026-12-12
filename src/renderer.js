@@ -32,6 +32,7 @@
     $('openStatement').disabled = !working;
     $('check').disabled = !e || !e.statement || !e.dateCheck || e.dateCheck.onDate === 0;
     $('save').disabled = !e || !e.result;
+    $('postTally').disabled = !e || !e.result || !(e.result.totals.notEntered.count + e.result.totals.toCheck.count);
   }
 
   // ---------- the date being entered ----------
@@ -155,14 +156,15 @@
   $('bank').addEventListener('change', () => { say(''); showPage(); });
 
   // ---------- settings ----------
-  const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger', ...['sbi', 'other'].flatMap((b) => ['VoucherType', 'LastSerial', 'TargetLedger'].map((f) => `${b}${f}`))];
+  const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger', ...['sbi', 'other'].flatMap((b) => ['VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'].map((f) => `${b}${f}`))];
   function fill(s) {
     settings = s;
     fields.forEach((f) => { $(f).value = s[f] ?? ''; });
+    $('narrationAmount').checked = s.narrationAmount !== false;
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
   }
-  const formValues = () => Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value]));
+  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked });
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
   let opener = null;
   $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); $('settings').showModal(); $('host').focus(); });
@@ -219,6 +221,77 @@
   $('save').addEventListener('click', () => busy(async () => {
     try { const r = await api.save(working, bank()); if (r) say(`Saved ${r.saved}.`, 'ok'); } catch (err) { say(err.message, 'bad'); }
   }));
+
+  // ---------- post to Tally: preview first, nothing goes until Post is pressed ----------
+  let plan = null; let postOpener = null;
+  const ticked = () => [...document.querySelectorAll('#postTable input[data-key]:checked')].map((i) => i.dataset.key);
+  function postCount() {
+    const n = ticked().length;
+    $('postRun').textContent = n ? `Post ${n} voucher${n === 1 ? '' : 's'} to Tally` : 'Post';
+    $('postRun').disabled = !plan || !n || (!plan.backupConfirmed && !$('backupConfirmed').checked);
+  }
+  function showPlan(p) {
+    plan = p;
+    const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
+    $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
+    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: ${esc(p.transactionType)} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    $('backupBox').hidden = !!p.backupConfirmed;
+    $('backupConfirmed').checked = false;
+    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold ? '' : 'checked'} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td><td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
+    $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th><th>UTR</th><th>Instrument date</th><th>Narration</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>'}</tbody></table>`;
+    const notes = [];
+    if (p.cleared) notes.push(`${p.cleared} already in Tally (cleared) and left out`);
+    if (p.held) notes.push(`${p.held} "To check" line(s) listed unticked; tick one only after you have checked it`);
+    if (p.postedBefore) notes.push(`${p.postedBefore} posted from this app before and left out`);
+    const serialNote = p.autoNumber
+      ? `Tally numbers "${p.voucherType}" vouchers itself (${p.numbering || 'automatic'}), so no serial number is sent; the numbers Tally gives show after posting.`
+      : p.serialFrom === 'Tally'
+        ? `Serial numbers follow ${p.lastSerial}, the latest "${p.voucherType}" number Tally shows in ${p.bankLedger} on ${dmy(p.serialDate)}.`
+        : `Serial numbers follow ${p.lastSerial}, the last serial in Settings (Tally showed no later one in ${p.bankLedger} on ${dmy(p.date)} or the days just before).`;
+    $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.`;
+    sayIn('postMessage', '');
+    postCount();
+  }
+  $('postTable').addEventListener('change', postCount);
+  $('backupConfirmed').addEventListener('change', postCount);
+  $('postClose').addEventListener('click', () => $('postDialog').close());
+  $('postDialog').addEventListener('close', () => { plan = null; if (postOpener && postOpener.focus) postOpener.focus(); });
+  $('postTally').addEventListener('click', async () => {
+    const p = await busy(async () => {
+      say('Reading Tally again before posting…');
+      try { const r = await api.previewPost(working, bank()); say(''); return r; } catch (err) { say(err.message, 'bad'); return null; }
+    });
+    if (!p) return;
+    postOpener = $('postTally');
+    showPlan(p);
+    $('postDialog').showModal();
+  });
+  $('postForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const keys = ticked();
+    if (!plan || !keys.length) return;
+    $('postRun').disabled = true;
+    sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
+    try {
+      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked);
+      day = r.day;
+      settings = await api.getSettings();
+      const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td><td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');
+      $('postTitle').textContent = `Posted to Tally for ${dmy(working)}`;
+      $('postTable').innerHTML = `<table><thead><tr><th>Serial no.</th><th class="num">Amount</th><th>UTR</th><th>Narration</th><th>Read back from Tally</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Nothing was posted.</td></tr>'}</tbody></table>`;
+      const parts = [`Posted ${r.posted} into "${r.company}"; ${r.landedCount} found in Tally on read-back.`];
+      if (r.failed) parts.push(`Tally refused serial ${r.failed.number} (${money(r.failed.amount)}): ${r.failed.message}${r.notTried ? ` ${r.notTried} after it were not tried.` : ''}`);
+      if (r.readError) parts.push(`Could not read back from Tally: ${r.readError}`);
+      sayIn('postMessage', parts.join(' '), r.failed || r.readError || r.landedCount < r.posted ? 'bad' : 'ok');
+      $('postNotes').textContent = plan.autoNumber ? 'Tally numbered these vouchers itself.' : `The last serial number in Settings is now ${settings[`${bank()}LastSerial`]}.`;
+      $('backupBox').hidden = true;
+      $('postRun').textContent = 'Post'; $('postRun').disabled = true;
+      plan = { ...plan, vouchers: [] };
+      tab = 'entered';
+      await showDays();
+      showPage();
+    } catch (err) { sayIn('postMessage', err.message, 'bad'); postCount(); }
+  });
 
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   tabs.forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; showTab(); }));

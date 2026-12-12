@@ -37,6 +37,7 @@
       <button id="openStatement" type="button">1. Upload statement</button>
       <button id="check" type="button" disabled>2. Check with Tally</button>
       <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
+      <button id="postTally" type="button" disabled>4. Post to Tally…</button>
       <span id="busy" class="busy" hidden>Working…</span>
     </section>
 
@@ -85,15 +86,18 @@
       <label class="field">Name of the other bank<input id="otherName" autocomplete="off"></label>
       <label class="field">Tally bank ledger for the other bank<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
     </div>
-    <h3>For importing into Tally <span class="hint inline">(saved now, used when the import step is built; paste exactly as in Tally)</span></h3>
+    <h3>For posting into Tally <span class="hint inline">(paste exactly as in Tally)</span></h3>
     <table class="import-grid">
       <thead><tr><th></th><th>SBI</th><th id="otherImportHead">Other bank</th></tr></thead>
       <tbody>
         <tr><th scope="row">Voucher type</th><td><input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></td><td><input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></td></tr>
-        <tr><th scope="row">Last serial number used</th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
+        <tr><th scope="row">Last serial number used <span class="hint inline">(the app also reads the latest from Tally and uses the higher)</span></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
         <tr><th scope="row">Ledger the entries go to</th><td><input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></td><td><input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank ledger the entries go to" autocomplete="off"></td></tr>
+        <tr><th scope="row">Transaction type (bank allocation)</th><td><input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></td><td><input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></td></tr>
       </tbody>
     </table>
+    <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
+    <datalist id="transactionTypes"><option value="e-Fund Transfer"></option><option value="Others"></option><option value="Cheque"></option><option value="Inter Bank Transfer"></option><option value="Same Bank Transfer"></option><option value="Electronic Cheque"></option><option value="Electronic DD/PO"></option><option value="ATM"></option><option value="Card"></option><option value="Cash"></option></datalist>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>
@@ -104,6 +108,24 @@
       <span class="spacer"></span>
       <button id="closeSettings" type="button" class="ghost">Close</button>
       <button id="saveSettings" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="postDialog" class="wide-dialog">
+  <form id="postForm">
+    <h2 id="postTitle">Post to Tally</h2>
+    <p id="postSetup" class="hint"></p>
+    <div id="backupBox" class="issue" hidden>
+      <p><strong>First posting from this app.</strong> Open the backup (restored) copy of the company in Tally, not the live one, until you are happy with what it posts.</p>
+      <label class="check"><input id="backupConfirmed" type="checkbox"> Tally has the backup company open</label>
+    </div>
+    <div id="postTable" class="table-wrap post-table"></div>
+    <p id="postNotes" class="hint"></p>
+    <p id="postMessage" class="message" role="status" aria-live="polite"></p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button id="postClose" type="button" class="ghost">Close</button>
+      <button id="postRun" type="submit">Post</button>
     </div>
   </form>
 </dialog>

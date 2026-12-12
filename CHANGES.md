@@ -1,3 +1,16 @@
+# 0.4.0 — Post receipts into Tally
+- "4. Post to Tally": reads Tally again for the date, previews each receipt (serial, date, amount, UTR, instrument date,
+  narration) and the Tally company it posts into, and posts only after Post is pressed. "Not entered" lines come
+  ticked; "To check" lines come unticked and post only if ticked; cleared and already-posted lines are never offered.
+  With several companies open and none set in Settings, it stops. First posting asks to confirm the backup company.
+- Voucher as entered by hand: Dr bank with bank allocation (transaction type, instrument date), Cr the pasted ledger,
+  no bill-wise details, narration = description plus the amount (can be switched off in Settings).
+- Serial numbers: Tally's own when the voucher type numbers automatically; otherwise follow the latest from Tally
+  (one date per request, up to 7 days back) or the pasted last serial, whichever is higher.
+- Posts one voucher per request, stops at the first refusal, then reads the date back from Tally and shows what landed.
+- Writes are guarded: only Import Data of new vouchers (ACTION="Create"); no alter, delete or masters.
+- Settings: transaction type per bank; "Add the credited amount to the narration".
+
 # 0.3.1 — Import details in Settings
 - Settings has, per bank (SBI and the other bank), the Tally voucher type, the last serial number used and the ledger
   the entries go to, pasted exactly as in Tally. Saved only; nothing is written to Tally yet.

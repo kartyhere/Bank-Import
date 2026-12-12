@@ -62,14 +62,17 @@ function store(dir) {
         fileName: b.statement?.fileName || '', credits: b.statement?.credits?.length || 0,
         issue: b.dateCheck ? !b.dateCheck.ok : false,
         checkedAt: b.result?.checkedAt || '',
-        totals: b.result?.totals || null
+        totals: b.result?.totals || null,
+        posted: Object.keys(b.posted || {}).length
       };
     }
     return { date: day.date, banks };
   }
   function setStatement(date, bank, statement) {
     const day = load(date);
-    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null };
+    const old = day.banks[checkBank(bank)];
+    // Lines already posted to Tally stay recorded, even if the statement is opened again.
+    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null, posted: old?.posted || {} };
     return save(day);
   }
   function setResult(date, bank, result) {
@@ -79,7 +82,16 @@ function store(dir) {
     b.result = result;
     return save(day);
   }
-  return { load, save, list, summary, setStatement, setResult };
+  // Records vouchers posted to Tally, by statement line, so a line is never posted twice.
+  function addPosted(date, bank, vouchers) {
+    const day = load(date);
+    const b = day.banks[checkBank(bank)];
+    if (!b) throw new Error('Open the statement for this date first.');
+    b.posted = b.posted || {};
+    for (const v of vouchers) b.posted[v.key] = { number: v.number, amount: v.amount, utr: v.utr, postedAt: v.postedAt };
+    return save(day);
+  }
+  return { load, save, list, summary, setStatement, setResult, addPosted };
 }
 
 module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANKS };

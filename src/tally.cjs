@@ -1,13 +1,12 @@
 'use strict';
-// Read-only connection to Tally Prime's XML server, taken from BOH's Tally Journals (src/payment/tally-journal.cjs).
-// Only "Export" requests are ever sent: assertReadOnly() refuses anything else, so this app cannot create, alter or
-// delete anything in Tally.
+// Connection to Tally Prime's XML server, taken from BOH's Tally Journals (src/payment/tally-journal.cjs).
+// Reads send only "Export" requests (assertReadOnly). The one way to write is postVouchers(), which goes through
+// assertCreateVouchersOnly(): an "Import Data" of new vouchers only. Nothing here can alter or delete anything in Tally.
 const http = require('node:http');
 
 const DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 9007, company: '', sbiLedger: '', otherLedger: '', otherName: 'Other bank' });
-// Import details, per bank, pasted by the user exactly as they appear in Tally. Stored only; nothing uses them to
-// write to Tally yet.
-const IMPORT_FIELDS = ['VoucherType', 'LastSerial', 'TargetLedger'];
+// Import details, per bank, pasted by the user exactly as they appear in Tally (see post.cjs).
+const IMPORT_FIELDS = ['VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'];
 const MAX_BYTES = 80 * 1024 * 1024;
 const TIMEOUT_MS = 90000;
 
@@ -38,6 +37,8 @@ function cleanSettings(input = {}) {
     sbiLedger: line(input.sbiLedger),
     otherLedger: line(input.otherLedger),
     otherName: line(input.otherName, 40) || DEFAULTS.otherName,
+    narrationAmount: input.narrationAmount !== false,
+    backupConfirmed: input.backupConfirmed === true,
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)])))
   };
 }
@@ -112,6 +113,7 @@ function collectionRequest(id, type, fetch, company) {
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>${id}</ID></HEADER>`
     + `<BODY><DESC>${staticVars('', company)}<TDL><TDLMESSAGE><COLLECTION NAME="${id}" ISMODIFY="No"><TYPE>${type}</TYPE><FETCH>${fetch}</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
 }
+function voucherTypesRequest(company) { return collectionRequest('BRCVoucherTypes', 'VoucherType', 'Name,Parent,NumberingMethod', company); }
 function companiesRequest() { return collectionRequest('BRCCompanyList', 'Company', 'Name', ''); }
 function ledgersRequest(company) { return collectionRequest('BRCLedgerList', 'Ledger', 'Name,Parent', company); }
 function dayBookRequest(day, company) {
@@ -147,6 +149,20 @@ function assertReadOnly(xml) {
   return xml;
 }
 
+// The only write allowed: create new vouchers. No Alter, Delete or Cancel, no masters (ledgers, groups, voucher types).
+function assertCreateVouchersOnly(xml) {
+  const req = /<TALLYREQUEST>\s*([^<]*?)\s*<\/TALLYREQUEST>/i.exec(xml);
+  const blocked = 'Blocked: only new vouchers can be sent to Tally.';
+  if (!req || !/^import data$/i.test(req[1])) throw new Error(blocked);
+  if (!/<REPORTNAME>\s*Vouchers\s*<\/REPORTNAME>/i.test(xml)) throw new Error(blocked);
+  const actions = [...xml.matchAll(/\bACTION\s*=\s*"([^"]*)"/gi)].map((m) => m[1].toLowerCase());
+  if (!actions.length || actions.some((a) => a !== 'create')) throw new Error(blocked);
+  const tags = new Set([...xml.matchAll(/<\s*([A-Z][A-Z0-9.]*)[\s>\/]/gi)].map((m) => m[1].toUpperCase()));
+  for (const t of ['LEDGER', 'GROUP', 'VOUCHERTYPE', 'COMPANY', 'STOCKITEM', 'COSTCENTRE', 'CURRENCY', 'UNIT']) if (tags.has(t)) throw new Error(blocked);
+  if ((xml.match(/<VOUCHER\b/gi) || []).length !== actions.length) throw new Error(blocked);
+  return xml;
+}
+
 function decodeBody(buffer) {
   if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString('utf16le');
   if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
@@ -157,9 +173,9 @@ function decodeBody(buffer) {
   return buffer.toString('utf8').replace(/^﻿/, '');
 }
 
-function send(settings, xml, { timeout = TIMEOUT_MS } = {}) {
+function send(settings, xml, { timeout = TIMEOUT_MS, guard = assertReadOnly } = {}) {
   const { host, port } = cleanSettings(settings);
-  const body = Buffer.from(assertReadOnly(xml), 'utf8');
+  const body = Buffer.from(guard(xml), 'utf8');
   return new Promise((resolve, reject) => {
     const where = `${host}:${port}`;
     const req = http.request({ host, port, method: 'POST', path: '/', headers: { 'Content-Type': 'text/xml; charset=utf-8', 'Content-Length': body.length } }, (res) => {
@@ -182,6 +198,18 @@ function send(settings, xml, { timeout = TIMEOUT_MS } = {}) {
   });
 }
 
+// Tally's answer to an import: <RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS><LASTVCHID>..</LASTVCHID>...
+function readImportResponse(text) {
+  const root = parseXml(text);
+  const resp = findAll(root, 'RESPONSE')[0] || findAll(root, 'IMPORTRESULT')[0] || root;
+  const num = (name) => { const n = findAll(resp, name)[0]; return n ? Number(n.text.trim()) || 0 : 0; };
+  const errors = findAll(root, 'LINEERROR').map((n) => n.text.trim()).filter(Boolean);
+  return { created: num('CREATED'), altered: num('ALTERED'), deleted: num('DELETED'), errors: num('ERRORS') || errors.length, exceptions: num('EXCEPTIONS'), lastId: (findAll(resp, 'LASTVCHID')[0]?.text || '').trim(), messages: errors };
+}
+async function postXml(settings, xml) {
+  return readImportResponse(await send(settings, xml, { guard: assertCreateVouchersOnly }));
+}
+
 async function ask(settings, xml, options) {
   const root = parseXml(await send(settings, xml, options));
   const error = tallyError(root);
@@ -194,6 +222,14 @@ const nameOf = (node) => (node.attrs.NAME || val(node, 'NAME') || kid(node, 'NAM
 
 function readCompanies(root) {
   return [...new Set(findAll(root, 'COMPANY').map(nameOf).filter(Boolean))];
+}
+function readVoucherTypes(root) {
+  const seen = new Map();
+  for (const node of findAll(root, 'VOUCHERTYPE')) {
+    const name = nameOf(node);
+    if (name && !seen.has(ledgerKey(name))) seen.set(ledgerKey(name), { name, parent: val(node, 'PARENT'), numbering: val(node, 'NUMBERINGMETHOD') });
+  }
+  return [...seen.values()];
 }
 function readLedgers(root) {
   const seen = new Map();
@@ -304,6 +340,6 @@ async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
 
 module.exports = {
   DEFAULTS, IMPORT_FIELDS, cleanSettings, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
-  companiesRequest, ledgersRequest, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
+  companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   testConnection, listLedgers, fetchReceipts, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };
