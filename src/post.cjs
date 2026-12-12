@@ -5,7 +5,7 @@
 // narration = statement description, plus the credited amount unless that is switched off. No name on receipt.
 const crypto = require('node:crypto');
 const Tally = require('./tally.cjs');
-const { matchCredits } = require('./match.cjs');
+const { matchCredits, tallyUtr } = require('./match.cjs');
 
 const TRANSACTION_TYPES = ['e-Fund Transfer', 'Others', 'Cheque', 'Cheque/DD', 'Inter Bank Transfer', 'Same Bank Transfer', 'Electronic Cheque', 'Electronic DD/PO', 'ATM', 'Card', 'Cash'];
 
@@ -47,6 +47,40 @@ function latestSerial(pasted, tallyNumbers) {
 }
 // "Automatic" numbering: Tally gives the number itself, so none is sent.
 const tallyNumbers = (numbering) => /^\s*automatic\s*$/i.test(String(numbering || '')) || /^\s*none\s*$/i.test(String(numbering || ''));
+// The last entry by serial number: the voucher of this type in the bank ledger with the highest serial number, on the
+// date being entered or, if that day has none, on the latest of the days before it (one date per request to Tally, at
+// most LOOK_BACK_DAYS back). Serials in the pasted last serial's pattern are preferred; otherwise any pattern counts.
+async function lastEntry(settings, bankLedger, voucherType, date, firstDay, { tally = Tally.ask, pasted = '' } = {}) {
+  const ofType = (rs) => rs.filter((r) => r.voucher && Tally.ledgerKey(r.type) === Tally.ledgerKey(voucherType));
+  let found = ofType(firstDay || []); let day = date;
+  for (let back = 1; !found.length && back <= LOOK_BACK_DAYS; back += 1) {
+    day = shiftDay(date, -back);
+    found = ofType((await Tally.fetchReceipts(settings, bankLedger, [day], { tally })).receipts);
+  }
+  const numbers = found.map((r) => r.voucher);
+  if (!found.length) return { found: false, numbers, day: '', voucherType, bankLedger, from: shiftDay(date, -LOOK_BACK_DAYS), to: date, pasted: String(pasted || '').trim() };
+  const base = serialParts(pasted);
+  const pool = base && found.some((r) => (serialParts(r.voucher) || {}).pattern === base.pattern) ? found.filter((r) => (serialParts(r.voucher) || {}).pattern === base.pattern) : found;
+  const rank = (r) => { const q = serialParts(r.voucher); return q ? q.n : -1n; };
+  const best = pool.reduce((a, r) => (rank(r) > rank(a) ? r : a), pool[0]);
+  const top = rank(best);
+  return { found: true, numbers, day, voucherType, bankLedger, receipt: best, count: found.length,
+    same: pool.filter((r) => rank(r) === top).length, pasted: String(pasted || '').trim() };
+}
+// What the page shows of it.
+function publicLast(last) {
+  if (!last) return null;
+  const out = { found: last.found, day: last.day, voucherType: last.voucherType, bankLedger: last.bankLedger, from: last.from, to: last.to, pasted: last.pasted || '' };
+  if (last.found) {
+    const r = last.receipt;
+    Object.assign(out, { voucher: r.voucher, date: r.date, amount: r.amount, parties: r.parties || [], narration: r.narration || '',
+      utr: tallyUtr(r) || '', instruments: (r.instruments || []).filter(Boolean).slice(0, 3), count: last.count, same: last.same });
+    const p = serialParts(last.pasted); const q = serialParts(r.voucher);
+    out.settingsAhead = !!(p && q && p.pattern === q.pattern && p.n > q.n);
+    out.otherForm = !!(p && (!q || p.pattern !== q.pattern));
+  }
+  return out;
+}
 function serials(last, count) {
   const out = []; let cur = last;
   for (let i = 0; i < count; i += 1) { cur = nextSerial(cur); out.push(cur); }
@@ -158,18 +192,13 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // Serial numbers: Tally numbers the voucher itself when the voucher type is set to Automatic. Otherwise the next
   // number follows the highest of the pasted last serial and this voucher type's numbers in the bank ledger, read
   // from Tally for the date being entered, or, if there are none that day, for the days before it, one day at a time
-  // (at most 7 days back).
+  // (at most 7 days back). The last entry by serial number is shown in the preview either way.
   const autoNumber = tallyNumbers(vt.numbering);
+  const last = await lastEntry(s, bankL.name, vt.name, date, fetched.receipts, { tally, pasted: cfg.lastSerial });
   let lastSerial = cfg.lastSerial; let serialFrom = 'Settings'; let serialDate = '';
   if (!autoNumber && toPost.length) {
-    const ofType = (rs) => rs.filter((r) => Tally.ledgerKey(r.type) === Tally.ledgerKey(vt.name)).map((r) => r.voucher).filter(Boolean);
-    let numbers = ofType(fetched.receipts); let day = date;
-    for (let back = 1; !numbers.length && back <= LOOK_BACK_DAYS; back += 1) {
-      day = shiftDay(date, -back);
-      numbers = ofType((await Tally.fetchReceipts(s, bankL.name, [day], { tally })).receipts);
-    }
-    const found = latestSerial(cfg.lastSerial, numbers);
-    if (found && found !== String(cfg.lastSerial || '').trim()) { lastSerial = found; serialFrom = 'Tally'; serialDate = day; }
+    const found = latestSerial(cfg.lastSerial, last.numbers);
+    if (found && found !== String(cfg.lastSerial || '').trim()) { lastSerial = found; serialFrom = 'Tally'; serialDate = last.day; }
     if (!nextSerial(lastSerial)) throw new Error(`Tally has no "${vt.name}" voucher in ${bankL.name} on ${date} or the ${LOOK_BACK_DAYS} days before it to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
   const untyped = toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
@@ -178,7 +207,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v));
   return {
     date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name,
-    transactionType: cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, narrationAmount: cfg.narrationAmount,
+    transactionType: cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, postedBefore: already.length, result: fresh
   };
 }
@@ -217,4 +246,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

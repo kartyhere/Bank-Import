@@ -71,6 +71,17 @@ handle('statement:open', async (date, bank) => {
   return days().setStatement(date, Days.checkBank(bank), statement);
 });
 
+// The last entry by serial number for the bank's voucher type: from the date's receipts already read, else one earlier
+// date at a time (up to 7 days back). Needs the voucher type in Settings; a failure here never stops the check.
+async function lastFor(s, b, fetched, date) {
+  const cfg = Post.importSettings(s, b);
+  if (!cfg.voucherType) return { found: false, noType: true };
+  try {
+    progress('check', 2, 3, 'Looking for the last entry by serial number…');
+    return Post.publicLast(await Post.lastEntry(s, fetched.ledger, cfg.voucherType, date, fetched.receipts, { tally: Tally.ask, pasted: cfg.lastSerial }));
+  } catch (err) { return { found: false, error: err.message }; }
+}
+
 handle('statement:check', async (date, bank) => {
   Days.checkDate(date);
   const b = Days.checkBank(bank);
@@ -82,8 +93,9 @@ handle('statement:check', async (date, bank) => {
     const ledger = ledgerFor(s0, b);
     if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s0, b)} in Settings first.`);
     const fetched = await Tally.fetchReceipts(s0, ledger, [date], { tally: countingTally('check', 3) });
+    const last = await lastFor(s0, b, fetched, date);
     progress('check', 3, 3, 'Done');
-    return days().setResult(date, b, { ...matchCredits([], fetched.receipts), noStatement: true, ledger: fetched.ledger, bank: bankName(s0, b), method: fetched.method, checkedAt: new Date().toISOString() });
+    return days().setResult(date, b, { ...matchCredits([], fetched.receipts), noStatement: true, lastEntry: last, ledger: fetched.ledger, bank: bankName(s0, b), method: fetched.method, checkedAt: new Date().toISOString() });
   }
   const credits = entry.statement.credits.filter((c) => c.date === date);
   if (!credits.length) throw new Error('This statement has no credit lines dated on the date you are entering, so there is nothing to check. Open the right statement, or change the date.');
@@ -91,8 +103,9 @@ handle('statement:check', async (date, bank) => {
   const ledger = ledgerFor(s, b);
   if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, b)} in Settings first.`);
   const fetched = await Tally.fetchReceipts(s, ledger, [date], { tally: countingTally('check', 3) });
+  const last = await lastFor(s, b, fetched, date);
   progress('check', 2, 3, 'Matching the statement with Tally…');
-  const result = { ...matchCredits(credits, fetched.receipts), ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  const result = { ...matchCredits(credits, fetched.receipts), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
   const saved = days().setResult(date, b, result);
   progress('check', 3, 3, 'Done');
   return saved;
@@ -126,7 +139,7 @@ const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
   targetLedger: p.targetLedger, transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
-  autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate,
+  autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
   vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
 });
 
@@ -164,7 +177,9 @@ handle('post:run', async (date, bank, keys, backupConfirmed) => {
     const fetched = await Tally.fetchReceipts(rs, p.bankLedger, [date]);
     receipts = fetched.receipts;
     const credits = entry.statement.credits.filter((c) => c.date === date);
-    days().setResult(date, b, { ...matchCredits(credits, receipts), ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
+    let lastAfter = null;
+    try { lastAfter = Post.publicLast(await Post.lastEntry(rs, fetched.ledger, p.voucherType, date, receipts, { pasted: Post.importSettings(loadSettings(), b).lastSerial })); } catch (e) { lastAfter = { found: false, error: e.message }; }
+    days().setResult(date, b, { ...matchCredits(credits, receipts), lastEntry: lastAfter, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
   } catch (error) { readError = String(error && error.message || error); }
   const landed = Post.landed(run.done, receipts);
   progress('post', wanted.length + 1, wanted.length + 1, `${run.done.length} posted, ${landed.filter((l) => l.landed).length} found in Tally`);

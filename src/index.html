@@ -47,6 +47,7 @@
     <p id="message" class="message" role="status" aria-live="polite"></p>
     <p id="fileInfo" class="info"></p>
     <section id="summary" class="summary" aria-label="Summary for this date"></section>
+    <section id="lastEntry" class="last-entry" aria-label="Last entry by serial number" hidden></section>
 
     <section id="filterBar" class="filter-bar" aria-label="Search the statement" hidden>
       <label class="field grow">Search the statement<input id="search" type="search" placeholder="Text in the description, e.g. CHEQUE DEPOSIT, NEFT, UPI" autocomplete="off"></label>
@@ -124,6 +125,7 @@
   <form id="postForm">
     <h2 id="postTitle">Post to Tally</h2>
     <p id="postSetup" class="hint"></p>
+    <section id="postLast" class="last-entry compact" aria-label="Last entry by serial number" hidden></section>
     <div id="backupBox" class="issue" hidden>
       <p><strong>First posting from this app.</strong> Open the backup (restored) copy of the company in Tally, not the live one, until you are happy with what it posts.</p>
       <label class="check"><input id="backupConfirmed" type="checkbox"> Tally has the backup company open</label>

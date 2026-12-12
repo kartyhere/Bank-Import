@@ -71,6 +71,8 @@ tally.listen(0, '127.0.0.1', () => {
       await wait(1000);
       const before = await js(`document.querySelectorAll('#table tbody tr').length + ' ' + document.querySelector('#summary .card strong').textContent + ' ' + document.getElementById('filterBar').hidden`);
       if (before !== '2 2 true') return fail(`check before upload shows ${before}`);
+      const lastBefore = await js(`(document.getElementById('lastEntry').hidden ? 'hidden' : document.querySelector('#lastEntry .le-f.big b').textContent + ' ' + /not in the same form/.test(document.getElementById('lastEntry').textContent))`);
+      if (lastBefore !== 'R2 true') return fail(`last entry before upload shows ${lastBefore}`);
       if (process.env.SHOT_BEFORE) { await wait(1600); fs.writeFileSync(process.env.SHOT_BEFORE, (await wc.capturePage()).toPNG()); }
       await js(`document.getElementById('openStatement').click()`);
       await wait(800);
@@ -116,8 +118,8 @@ tally.listen(0, '127.0.0.1', () => {
       // Post to Tally: preview, backup confirmation, post, read back.
       await js(`document.getElementById('postTally').click()`);
       await wait(1000);
-      const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent })`);
-      if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0043') return fail(`preview ${JSON.stringify(pv)}`);
+      const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent, last: document.getElementById('postLast').hidden ? '' : document.querySelector('#postLast .le-f.big b').textContent })`);
+      if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0043' || pv.last !== 'R2') return fail(`preview ${JSON.stringify(pv)}`);
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);

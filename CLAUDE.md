@@ -34,3 +34,5 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Transaction type per line: search rules `<bank>TypeRules` in settings (`cleanRules`, `typeFor` in `src/tally.cjs`),
   first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
   posting always passes through the confirmation pop-up.
+- Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
+  after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back.

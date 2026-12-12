@@ -167,3 +167,18 @@ mark { background: rgba(247, 185, 62, .28); color: inherit; border-radius: 3px; 
 .confirm-list { width: 100%; margin-bottom: 8px; }
 .confirm-list th { position: static; }
 .confirm-warn { color: var(--warn); margin: 6px 0 0; font-size: 12.5px; }
+
+/* Last entry by serial number */
+.last-entry { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin: 0 0 14px; }
+.last-entry h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.last-entry h3 .pip { align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); display: inline-block; }
+.last-entry h3 .hint { font-weight: 400; }
+.le-grid { display: grid; grid-template-columns: repeat(5, minmax(0, auto)) 1fr; gap: 6px 26px; align-items: start; }
+.le-f > span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 2px; }
+.le-f b { font-weight: 500; font-size: 14px; word-break: break-word; }
+.le-f.big b { font-size: 20px; font-weight: 700; }
+.le-f.wide b { font-weight: 400; font-size: 13px; }
+.last-entry p.hint { margin: 8px 0 0; }
+.last-entry.compact { padding: 10px 14px; margin: 8px 0; }
+.last-entry.compact .le-f.big b { font-size: 16px; }
+@media (max-width: 1100px) { .le-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .le-f.wide { grid-column: 1 / -1; } }

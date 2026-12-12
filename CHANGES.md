@@ -1,3 +1,10 @@
+# 0.7.0 — Last entry by serial number
+- After "Check with Tally" (with or without a statement), and in the posting preview, a panel shows the last entry in
+  Tally by serial number for the bank's voucher type in the bank ledger: serial no., date, amount, Cr ledger, UTR and
+  narration. It is the highest number on the date being entered or, if that day has none, on the latest of the 7 days
+  before it, read one date at a time. Notes say when Settings has a higher last serial, when the number is in another
+  form than Settings, or when two vouchers share the number. The confirmation pop-up repeats it in one line.
+
 # 0.6.0 — Check first, transaction types by search, progress, confirmation
 - "Check with Tally" works before a statement is uploaded: it lists that date's receipts already in the bank ledger.
   After upload, the full check runs as before.

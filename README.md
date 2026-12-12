@@ -26,6 +26,9 @@ page, listed on the left; ‹ › and *Change date* move between dates.
    The page then shows a summary (statement entries, Tally receipts, already in Tally and cleared, to import, to check)
    and a **UTR report** of every Tally receipt: UTR, Tally amount, statement amount, difference, result.
    Entries already in Tally are marked cleared and are never to be imported.
+   A **Last entry by serial number** panel shows the voucher of the bank's voucher type with the highest serial number
+   (serial no., date, amount, Cr ledger, UTR, narration), on that date or the latest of the 7 days before, read one
+   date at a time. It shows in the posting preview too, so you can see where numbering continues from.
 4. **Save as Excel**: Summary, UTR report and the four tabs below (plus Other dates when there is a date issue).
 5. **Post to Tally**: reads Tally again and shows a preview with the Tally company it will post into (the one in
    Settings, or the only one open; with several open and none set, it stops). "Not entered" lines dated on the date

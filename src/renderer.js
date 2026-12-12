@@ -97,9 +97,38 @@
   });
 
   // ---------- the page for the date ----------
+  // The last entry in Tally by serial number for the bank's voucher type, with its details.
+  function lastEntryHtml(le) {
+    if (!le) return '';
+    const head = (t) => `<h3><i class="pip" aria-hidden="true"></i>Last entry by serial number${t ? ` <span class="hint">${esc(t)}</span>` : ''}</h3>`;
+    if (le.noType) return `${head('')}<p class="hint">Set the voucher type for ${esc(bankLabel())} in Settings to see the last entry by serial number.</p>`;
+    if (le.error) return `${head('')}<p class="warn">Could not read it from Tally: ${esc(le.error)}</p>`;
+    if (!le.found) return `${head(`${le.voucherType} · ${le.bankLedger}`)}<p class="warn">Tally has no "${esc(le.voucherType)}" voucher in ${esc(le.bankLedger)} from ${esc(dmy(le.from))} to ${esc(dmy(le.to))}.${le.pasted ? ` Numbering follows the last serial in Settings, ${esc(le.pasted)}.` : ' Paste the last serial number used in Settings.'}</p>`;
+    const f = (label, value, cls = '') => `<div class="le-f ${cls}"><span>${esc(label)}</span><b>${value}</b></div>`;
+    const notes = [];
+    if (le.day && le.day !== working) notes.push(`No "${esc(le.voucherType)}" voucher on ${esc(dmy(working))}; this is the latest from ${esc(dmy(le.day))}.`);
+    else notes.push(`The highest of ${le.count} "${esc(le.voucherType)}" voucher(s) on ${esc(dmy(le.day))}.`);
+    if (le.same > 1) notes.push(`<span class="warn">${le.same} vouchers have this same number in Tally.</span>`);
+    if (le.otherForm) notes.push(`<span class="warn">Its number is not in the same form as the last serial in Settings, ${esc(le.pasted)}, so numbering follows Settings.</span>`);
+    if (le.settingsAhead) notes.push(`<span class="warn">Settings has a higher last serial, ${esc(le.pasted)}, so numbering follows that.</span>`);
+    return `${head(`${le.voucherType} · ${le.bankLedger}`)}<div class="le-grid">`
+      + f('Serial no.', esc(le.voucher), 'big')
+      + f('Date', esc(dmy(le.date)))
+      + f('Amount', esc(money(le.amount)))
+      + f('Cr ledger', esc((le.parties || []).join('; ') || '–'))
+      + f('UTR (last 6)', le.utr ? esc(le.utr) : '<span class="warn">none</span>')
+      + f('Narration', esc(le.narration || '–'), 'wide')
+      + `</div><p class="hint">${notes.join(' ')}</p>`;
+  }
+  function showLastEntry(id, le) {
+    const el = $(id);
+    el.hidden = !le;
+    el.innerHTML = lastEntryHtml(le);
+  }
   function showPage() {
     const e = entry();
     $('issue').hidden = true; $('tabs').hidden = true; $('fileInfo').textContent = ''; $('summary').innerHTML = '';
+    showLastEntry('lastEntry', e && e.result ? e.result.lastEntry : null);
     $('filterBar').hidden = !(e && e.statement);
     if (!e || !e.statement) {
       if (e && e.result) showTallyOnly(e.result);
@@ -304,6 +333,7 @@
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
     $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    showLastEntry('postLast', p.lastEntry);
     $('backupBox').hidden = !!p.backupConfirmed;
     $('postProgress').hidden = true;
     $('backupConfirmed').checked = false;
@@ -358,6 +388,7 @@
       + `</tbody></table><table class="confirm-list"><thead><tr><th>Bank allocation: transaction type</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
       + [...byType.entries()].map(([t, x]) => `<tr><td>${esc(t)}</td><td class="num">${x.n}</td><td class="num">${money(x.amount)}</td></tr>`).join('')
       + '</tbody></table>'
+      + (plan.lastEntry && plan.lastEntry.found ? `<p class="hint">Last entry in Tally by serial number: ${esc(plan.lastEntry.voucher)}, ${esc(dmy(plan.lastEntry.date))}, ${esc(money(plan.lastEntry.amount))}.</p>` : '')
       + (holds ? `<p class="confirm-warn">${plural(holds, '"To check" line is', '"To check" lines are')} ticked and will be posted too.</p>` : '');
     $('confirmYes').textContent = `Yes, post ${plural(chosen.length, 'entry', 'entries')}`;
     $('confirmDialog').showModal();
