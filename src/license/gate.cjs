@@ -11,12 +11,10 @@
 
 const path = require('node:path');
 const os = require('node:os');
-const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, ipcMain, safeStorage, nativeTheme } = require('electron');
 const { createLicenseClient } = require('./client.cjs');
 
 const PAGE = path.join(__dirname, 'license.html');
-const PAGE_URL = pathToFileURL(PAGE).href;
 
 function loadConfig() {
   try {
@@ -46,7 +44,8 @@ function getClient(opts) {
   // A test can stand in a fake PC id, but never in the packaged app.
   const testId = !app.isPackaged && process.env.LICENSE_TEST_DEVICE_ID;
   const testServer = !app.isPackaged && process.env.LICENSE_TEST_SERVER;
-  const config = loadConfig();
+  // An app's own window tests can switch the check off, but never in the packaged app.
+  const config = !app.isPackaged && process.env.LICENSE_TEST_OFF ? { server: '', publicKey: '' } : loadConfig();
   if (testServer) {
     config.server = testServer;
     config.publicKey = process.env.LICENSE_TEST_PUBLIC_KEY || config.publicKey;
@@ -63,9 +62,15 @@ function getClient(opts) {
   return client;
 }
 
-function fromOurPage(event) {
+// A request counts only when it comes from the key window's own page: the same window object, its
+// main frame, a file: page. The window can't navigate anywhere else (will-navigate is blocked).
+// Address text is not compared: on Windows a portable .exe runs from the temp folder, whose address
+// can be written differently (letter case, escaping, short names) from one built here.
+function fromOurPage(event, win) {
   try {
-    return event.senderFrame && event.senderFrame.url === PAGE_URL;
+    if (win.isDestroyed() || event.sender !== win.webContents) return false;
+    const frame = event.senderFrame;
+    return Boolean(frame) && frame === win.webContents.mainFrame && frame.url.startsWith('file:');
   } catch {
     return false;
   }
@@ -132,7 +137,7 @@ function askForKey(lic, opts, first) {
     };
     for (const [ch, fn] of Object.entries(handlers)) {
       ipcMain.handle(ch, (event, ...args) => {
-        if (!fromOurPage(event)) throw new Error('refused');
+        if (!fromOurPage(event, win)) throw new Error('refused');
         return fn(event, ...args);
       });
     }

@@ -1,3 +1,9 @@
+# 0.10.1 — License key window works from the .exe's temp folder
+- The key window checked that requests came from its own page by comparing page addresses. The portable .exe
+  runs from Windows' temp folder, whose address can be written differently (letter case, short folder names),
+  which could make the window refuse its own key. It now checks by window instead, so the key can always be
+  entered. Nothing else changes.
+
 # 0.10.0 — License keys
 - On first start the app asks for a license key (it starts with BRC-). Ask Karthik for one. The key is checked
   online once and then locks to this computer; a different computer needs a new key.
