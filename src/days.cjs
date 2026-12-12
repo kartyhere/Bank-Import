@@ -1,0 +1,85 @@
+'use strict';
+// One page per working date: each date keeps its own statements (one per bank) and its last check with Tally,
+// saved as <date>.json in the app's data folder, so a date can be opened again later.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const BANKS = ['sbi', 'other'];
+const isIso = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+function checkDate(date) {
+  if (!isIso(date)) throw new Error('Pick a valid date.');
+  return date;
+}
+const checkBank = (bank) => (BANKS.includes(bank) ? bank : 'sbi');
+
+// Today's date on this computer, as YYYY-MM-DD in local time.
+function today(now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+// Does the statement belong to the working date? Lines on other dates are an issue: they are listed, and only the
+// working date's lines are checked with Tally.
+function dateCheck(credits, workingDate) {
+  const other = new Map();
+  let onDate = 0; let onDateAmount = 0;
+  for (const c of credits) {
+    if (c.date === workingDate) { onDate += 1; onDateAmount += c.amount; continue; }
+    const o = other.get(c.date) || { date: c.date, count: 0, amount: 0 };
+    o.count += 1; o.amount += c.amount; other.set(c.date, o);
+  }
+  const others = [...other.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return { workingDate, ok: others.length === 0 && onDate > 0, onDate, onDateAmount, other: others, noneOnDate: onDate === 0 };
+}
+
+function store(dir) {
+  const file = (date) => path.join(dir, `${checkDate(date)}.json`);
+  const blank = (date) => ({ date, banks: {} });
+  function load(date) {
+    const name = file(date);
+    try {
+      const day = JSON.parse(fs.readFileSync(name, 'utf8'));
+      return day && day.date === date && day.banks ? day : blank(date);
+    } catch { return blank(date); }
+  }
+  function save(day) {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file(day.date)}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(day));
+    fs.renameSync(tmp, file(day.date));
+    return day;
+  }
+  function list() {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { return []; }
+    return names.filter((n) => /^\d{4}-\d{2}-\d{2}\.json$/.test(n)).map((n) => n.slice(0, 10)).filter(isIso).sort().reverse()
+      .map((date) => summary(load(date)));
+  }
+  function summary(day) {
+    const banks = {};
+    for (const [bank, b] of Object.entries(day.banks)) {
+      banks[bank] = {
+        fileName: b.statement?.fileName || '', credits: b.statement?.credits?.length || 0,
+        issue: b.dateCheck ? !b.dateCheck.ok : false,
+        checkedAt: b.result?.checkedAt || '',
+        totals: b.result?.totals || null
+      };
+    }
+    return { date: day.date, banks };
+  }
+  function setStatement(date, bank, statement) {
+    const day = load(date);
+    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null };
+    return save(day);
+  }
+  function setResult(date, bank, result) {
+    const day = load(date);
+    const b = day.banks[checkBank(bank)];
+    if (!b) throw new Error('Open the statement for this date first.');
+    b.result = result;
+    return save(day);
+  }
+  return { load, save, list, summary, setStatement, setResult };
+}
+
+module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANKS };

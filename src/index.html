@@ -9,34 +9,69 @@
 <body>
 <header class="top">
   <h1>Bank Receipt Check</h1>
-  <p class="sub">Checks one day's bank credits against the receipts in Tally. Reads Tally only, never changes it.</p>
+  <div class="working" aria-live="polite">
+    <span class="label">Entering</span>
+    <button id="prevDay" class="icon ghost" type="button" title="Previous day" aria-label="Previous day">‹</button>
+    <strong id="workingDate">–</strong>
+    <button id="nextDay" class="icon ghost" type="button" title="Next day" aria-label="Next day">›</button>
+    <button id="changeDate" class="ghost" type="button">Change date</button>
+  </div>
+  <span id="todayNote" class="today"></span>
   <button id="openSettings" class="ghost" type="button">Settings</button>
 </header>
 
-<section class="steps">
-  <label class="field">Bank
-    <select id="bank">
-      <option value="sbi">SBI</option>
-      <option value="other" id="otherOption">Other bank</option>
-    </select>
-  </label>
-  <button id="openStatement" type="button">1. Open statement</button>
-  <button id="check" type="button" disabled>2. Check with Tally</button>
-  <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
-  <span id="busy" class="busy" hidden>Working…</span>
-</section>
+<div class="layout">
+  <aside class="days" aria-label="Dates">
+    <h2>Dates</h2>
+    <ul id="dayList"></ul>
+  </aside>
 
-<p id="message" class="message" role="status" aria-live="polite"></p>
-<p id="fileInfo" class="info"></p>
+  <div class="page">
+    <section class="steps">
+      <label class="field">Bank
+        <select id="bank">
+          <option value="sbi">SBI</option>
+          <option value="other" id="otherOption">Other bank</option>
+        </select>
+      </label>
+      <button id="openStatement" type="button">1. Upload statement</button>
+      <button id="check" type="button" disabled>2. Check with Tally</button>
+      <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
+      <span id="busy" class="busy" hidden>Working…</span>
+    </section>
 
-<nav class="tabs" role="tablist" id="tabs" hidden>
-  <button role="tab" data-tab="notEntered" type="button">Not entered <span class="count" data-count="notEntered"></span></button>
-  <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
-  <button role="tab" data-tab="entered" type="button">Entered <span class="count" data-count="entered"></span></button>
-  <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
-</nav>
+    <div id="issue" class="issue" role="alert" hidden></div>
+    <p id="message" class="message" role="status" aria-live="polite"></p>
+    <p id="fileInfo" class="info"></p>
+    <section id="summary" class="summary" aria-label="Summary for this date"></section>
 
-<main id="table" class="table-wrap"></main>
+    <nav class="tabs" role="tablist" id="tabs" hidden>
+      <button role="tab" data-tab="report" type="button">UTR report <span class="count" data-count="report"></span></button>
+      <button role="tab" data-tab="notEntered" type="button">Not entered (to import) <span class="count" data-count="notEntered"></span></button>
+      <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
+      <button role="tab" data-tab="entered" type="button">Entered (cleared) <span class="count" data-count="entered"></span></button>
+      <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
+      <button role="tab" data-tab="otherDates" type="button" id="otherDatesTab" class="bad-tab" hidden>Other dates <span class="count" data-count="otherDates"></span></button>
+    </nav>
+
+    <main id="table" class="table-wrap"></main>
+  </div>
+</div>
+
+<dialog id="dateDialog">
+  <form id="dateForm">
+    <h2>Which date are you entering?</h2>
+    <p class="hint" id="dateToday"></p>
+    <label class="field">Date being entered<input id="dateInput" type="date" required></label>
+    <p id="dateMessage" class="message" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button id="useToday" type="button" class="ghost">Use today</button>
+      <span class="spacer"></span>
+      <button id="dateCancel" type="button" class="ghost">Cancel</button>
+      <button type="submit">Open this date</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="settings">
   <form id="settingsForm">

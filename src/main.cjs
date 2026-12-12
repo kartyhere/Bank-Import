@@ -10,8 +10,8 @@ app.commandLine.appendSwitch('lang', 'en-IN');
 
 const MAX_FILE = 25 * 1024 * 1024;
 let win = null;
-let statement = null; // { fileName, bank, ...readStatement() }
-let lastResult = null;
+const Days = require('./days.cjs');
+const days = () => Days.store(path.join(app.getPath('userData'), 'days'));
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function loadSettings() {
@@ -34,17 +34,17 @@ function handle(channel, fn) {
   });
 }
 
-function summary() {
-  if (!statement) return null;
-  return { fileName: statement.fileName, bank: statement.bank, sheet: statement.sheet, headingRow: statement.headingRow, days: statement.days, credits: statement.credits, skipped: statement.skipped };
-}
-
 handle('settings:get', () => loadSettings());
 handle('settings:save', (input) => saveSettings(input));
 handle('tally:test', async (input) => Tally.testConnection(saveSettings(input)));
 handle('tally:ledgers', async (input) => Tally.listLedgers(saveSettings(input)));
 
-handle('statement:open', async (bank) => {
+handle('app:today', () => Days.today());
+handle('day:list', () => days().list());
+handle('day:open', (date) => days().load(Days.checkDate(date)));
+
+handle('statement:open', async (date, bank) => {
+  Days.checkDate(date);
   const pick = await dialog.showOpenDialog(win, {
     title: 'Open the bank statement',
     properties: ['openFile'],
@@ -52,34 +52,39 @@ handle('statement:open', async (bank) => {
   });
   if (pick.canceled || !pick.filePaths.length) return null;
   const file = pick.filePaths[0];
-  const size = fs.statSync(file).size;
-  if (size > MAX_FILE) throw new Error('That file is larger than 25 MB. Open one day\'s statement.');
-  statement = { fileName: path.basename(file), bank: bank === 'other' ? 'other' : 'sbi', ...readStatement(fs.readFileSync(file), file) };
-  lastResult = null;
-  return summary();
+  if (fs.statSync(file).size > MAX_FILE) throw new Error('That file is larger than 25 MB. Open one day\'s statement.');
+  const statement = { fileName: path.basename(file), openedAt: new Date().toISOString(), ...readStatement(fs.readFileSync(file), file) };
+  return days().setStatement(date, Days.checkBank(bank), statement);
 });
 
-handle('statement:check', async () => {
-  if (!statement) throw new Error('Open a statement first.');
+handle('statement:check', async (date, bank) => {
+  Days.checkDate(date);
+  const b = Days.checkBank(bank);
+  const day = days().load(date);
+  const entry = day.banks[b];
+  if (!entry || !entry.statement) throw new Error('Open the statement for this date first.');
+  const credits = entry.statement.credits.filter((c) => c.date === date);
+  if (!credits.length) throw new Error('This statement has no credit lines dated on the date you are entering, so there is nothing to check. Open the right statement, or change the date.');
   const s = loadSettings();
-  const ledger = ledgerFor(s, statement.bank);
-  if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, statement.bank)} in Settings first.`);
-  const fetched = await Tally.fetchReceipts(s, ledger, statement.days);
-  const result = matchCredits(statement.credits, fetched.receipts);
-  lastResult = { ...result, ledger: fetched.ledger, bank: bankName(s, statement.bank), method: fetched.method, days: statement.days, fileName: statement.fileName };
-  return lastResult;
+  const ledger = ledgerFor(s, b);
+  if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, b)} in Settings first.`);
+  const fetched = await Tally.fetchReceipts(s, ledger, [date]);
+  const result = { ...matchCredits(credits, fetched.receipts), ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  return days().setResult(date, b, result);
 });
 
-handle('result:save', async () => {
-  if (!lastResult) throw new Error('Check with Tally first.');
-  const day = lastResult.days.length === 1 ? lastResult.days[0] : `${lastResult.days[0]}-to-${lastResult.days[lastResult.days.length - 1]}`;
+handle('result:save', async (date, bank) => {
+  Days.checkDate(date);
+  const entry = days().load(date).banks[Days.checkBank(bank)];
+  if (!entry || !entry.result) throw new Error('Check with Tally first.');
+  const r = entry.result;
   const pick = await dialog.showSaveDialog(win, {
     title: 'Save the check as Excel',
-    defaultPath: `Bank receipt check ${lastResult.bank} ${day}.xlsx`,
+    defaultPath: `Bank receipt check ${r.bank} ${date}.xlsx`,
     filters: [{ name: 'Excel', extensions: ['xlsx'] }]
   });
   if (pick.canceled || !pick.filePath) return null;
-  fs.writeFileSync(pick.filePath, workbook(lastResult, { bank: lastResult.bank, ledger: lastResult.ledger }));
+  fs.writeFileSync(pick.filePath, workbook(r, { bank: r.bank, ledger: r.ledger, date, otherDates: entry.statement.credits.filter((c) => c.date !== date) }));
   return { saved: path.basename(pick.filePath) };
 });
 

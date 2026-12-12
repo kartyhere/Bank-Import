@@ -30,6 +30,21 @@ test('sorts credits into the four tabs', () => {
   assert.deepEqual(r.notEntered.map((c) => c.utr), ['333333']);
   assert.deepEqual(r.tallyOnly.map((x) => x.voucher), ['3', '5']);
   assert.equal(r.totals.entered.amount, 650000);
+  assert.deepEqual(r.entered.map((c) => c.status), ['cleared', 'cleared']);
+  assert.equal(r.notEntered[0].status, 'import');
+  assert.deepEqual(r.toCheck.map((c) => c.status), ['hold', 'hold']);
+  assert.deepEqual(r.summary.statement, { count: 5, amount: 1550000 });
+  assert.deepEqual(r.summary.tally, { count: 5, amount: 1359900 });
+  assert.equal(r.summary.cleared.count, 2);
+  assert.equal(r.summary.toImport.count, 1);
+  assert.equal(r.summary.tallyNoUtr, 1);
+  assert.deepEqual(r.report.map((x) => [x.voucher, x.tallyUtr, x.difference, x.result]), [
+    ['1', '111111', 0, 'Matches the statement'],
+    ['2', '222222', -10000, 'Amount differs from the statement'],
+    ['3', '', null, 'No UTR number in the Tally narration'],
+    ['4', '555555', 0, 'Matches the statement'],
+    ['5', '999999', null, 'UTR not found in the statement']
+  ]);
 });
 
 test('six digits must end a number in the narration, not sit inside it', () => {
@@ -43,10 +58,10 @@ test('one Tally voucher is used once', () => {
   assert.equal(r.notEntered.length, 1);
 });
 
-test('Excel has all four tabs', () => {
+test('Excel has the summary, the UTR report and the four tabs', () => {
   const r = matchCredits([credit('111111', 150000), credit('', 100)], [receipt('1', '600000111111', 150000), receipt('2', 'x', 5)]);
   const book = XLSX.read(workbook(r, { bank: 'SBI', ledger: 'Test Bank' }), { type: 'buffer' });
-  assert.deepEqual(book.SheetNames, ['Not entered', 'To check', 'Entered', 'In Tally only']);
-  const entered = XLSX.utils.sheet_to_json(book.Sheets.Entered, { header: 1 });
+  assert.deepEqual(book.SheetNames, ['Summary', 'UTR report', 'Not entered', 'To check', 'Entered (cleared)', 'In Tally only']);
+  const entered = XLSX.utils.sheet_to_json(book.Sheets['Entered (cleared)'], { header: 1 });
   assert.equal(entered[1][4], 1500);
 });

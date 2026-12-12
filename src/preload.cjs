@@ -11,7 +11,10 @@ contextBridge.exposeInMainWorld('brc', {
   saveSettings: (s) => call('settings:save', s),
   testTally: (s) => call('tally:test', s),
   loadLedgers: (s) => call('tally:ledgers', s),
-  openStatement: (bank) => call('statement:open', bank),
-  check: () => call('statement:check'),
-  save: () => call('result:save')
+  today: () => call('app:today'),
+  listDays: () => call('day:list'),
+  openDay: (date) => call('day:open', date),
+  openStatement: (date, bank) => call('statement:open', date, bank),
+  check: (date, bank) => call('statement:check', date, bank),
+  save: (date, bank) => call('result:save', date, bank)
 });

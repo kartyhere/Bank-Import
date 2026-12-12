@@ -14,7 +14,8 @@ const rows = [...Array.from({ length: 19 }, (_, i) => [`line ${i + 1}`]),
   ['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Branch Code', 'Debit', 'Credit', 'Balance'],
   [46366, 46366, 'BY TRANSFER-UPI/CR/600000111111/TEST ONE/X/y--', '', 1, ' ', 1500, 1],
   [46366, 46366, 'BY TRANSFER-UPI/CR/600000222222/TEST TWO/X/y--', '', 1, ' ', 2000, 1],
-  [46366, 46366, 'CASH DEPOSIT', '', 1, ' ', 300, 1]];
+  [46366, 46366, 'CASH DEPOSIT', '', 1, ' ', 300, 1],
+  [46367, 46367, 'BY TRANSFER-UPI/CR/600000333333/TEST THREE/X/y--', '', 1, ' ', 400, 1]];
 const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Sheet1');
 const stmt = path.join(dir, 'statement.xlsx'); fs.writeFileSync(stmt, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
 const out = path.join(dir, 'out.xlsx');
@@ -43,23 +44,44 @@ tally.listen(0, '127.0.0.1', () => {
   app.on('web-contents-created', (_e, wc) => wc.on('did-finish-load', async () => {
     try {
       const js = (s) => wc.executeJavaScript(s);
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
       await js(`window.brc.saveSettings({ host: '127.0.0.1', port: ${port}, sbiLedger: 'test bank' })`);
-      const opened = await js(`window.brc.openStatement('sbi')`);
-      if (opened.credits.length !== 3 || opened.headingRow !== 20) return fail(`statement ${JSON.stringify(opened.credits.length)}`);
-      const r = await js(`window.brc.check()`);
-      const counts = Object.fromEntries(Object.entries(r.totals).map(([k, v]) => [k, v.count]));
-      if (JSON.stringify(counts) !== JSON.stringify({ notEntered: 1, toCheck: 1, entered: 1, tallyOnly: 1 })) return fail(JSON.stringify(counts));
-      await js(`window.brc.save()`);
-      const saved = XLSX.read(fs.readFileSync(out), { type: 'buffer' });
-      if (saved.SheetNames.join('|') !== 'Not entered|To check|Entered|In Tally only') return fail(saved.SheetNames.join('|'));
-      if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('non-export request');
-      // The page itself: click through the same flow and read the tab counts.
+      // The page asks for the date first: pick 10/12/2026.
+      await wait(500);
+      if (!(await js(`document.getElementById('dateDialog').open`))) return fail('date not asked at start');
+      await js(`document.getElementById('dateInput').value = '2026-12-10'; document.getElementById('dateForm').requestSubmit()`);
+      await wait(600);
+      const head = await js(`document.getElementById('workingDate').textContent`);
+      if (!/10\/12\/2026/.test(head)) return fail(`working date shows ${head}`);
       await js(`document.getElementById('openStatement').click()`);
-      await new Promise((res) => setTimeout(res, 800));
+      await wait(800);
+      const issue = await js(`document.getElementById('issue').hidden ? '' : document.getElementById('issue').textContent`);
+      if (!/Date issue/.test(issue) || !/11\/12\/2026/.test(issue)) return fail(`issue shows "${issue}"`);
+      const offdate = await js(`document.querySelectorAll('#table tr.offdate').length`);
+      if (offdate !== 1) return fail(`offdate rows ${offdate}`);
       await js(`document.getElementById('check').click()`);
-      await new Promise((res) => setTimeout(res, 1200));
+      await wait(1200);
       const shown = await js(`[...document.querySelectorAll('[data-count]')].map((e) => e.textContent).join(',') + ' ' + document.querySelectorAll('#table tbody tr').length`);
-      if (shown !== '1,1,1,1 1') return fail(`page shows ${shown}`);
+      if (shown !== '1,1,1,1,1,1 2') return fail(`page shows ${shown}`);
+      const summary = await js(`[...document.querySelectorAll('#summary .card strong')].map((e) => e.textContent).join(',')`);
+      if (summary !== '3,2,1,1,1,1') return fail(`summary shows ${summary}`);
+      const cleared = await js(`(() => { document.querySelector('[data-tab="entered"]').click(); return document.querySelectorAll('#table .cleared').length; })()`);
+      if (cleared !== 1) return fail(`cleared marks ${cleared}`);
+      const day = await js(`window.brc.openDay('2026-12-10')`);
+      const counts = Object.fromEntries(Object.entries(day.banks.sbi.result.totals).map(([k, v]) => [k, v.count]));
+      await js(`window.brc.save('2026-12-10', 'sbi')`);
+      const saved = XLSX.read(fs.readFileSync(out), { type: 'buffer' });
+      if (saved.SheetNames.join('|') !== 'Summary|UTR report|Not entered|To check|Entered (cleared)|In Tally only|Other dates') return fail(saved.SheetNames.join('|'));
+      if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('non-export request');
+      if (!requests.some((b) => /20261210/.test(b)) || requests.some((b) => /20261211/.test(b))) return fail('asked Tally for the wrong date');
+      // The date's page is kept: change to the 11th (empty), then back to the 10th from the list.
+      await js(`document.getElementById('nextDay').click()`);
+      await wait(600);
+      const empty = await js(`document.querySelector('#table .empty') ? 1 : 0`);
+      await js(`document.querySelector('#dayList button[data-date="2026-12-10"]').click()`);
+      await wait(800);
+      const back = await js(`document.querySelectorAll('[data-count]')[0].textContent + ' ' + document.getElementById('workingDate').textContent`);
+      if (!empty || !/^1 .*10\/12\/2026/.test(back)) return fail(`page per date: empty=${empty} back=${back}`);
       console.log('PASS', JSON.stringify(counts), `${requests.length} read-only requests`);
       app.exit(0);
     } catch (err) { fail(err.message); }

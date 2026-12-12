@@ -20,5 +20,6 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 ## Map
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
-- `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs and the Excel.
+- `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.
+- `src/statement.cjs` heading detection, credits, UTR extraction. `src/match.cjs` the four tabs, summary, UTR report and the Excel. Cleared (entered) lines must never be imported.
 - `src/tally.cjs` read-only Tally XML connection taken from BOH `src/payment/tally-journal.cjs`.
