@@ -1,3 +1,12 @@
+# 0.6.0 — Check first, transaction types by search, progress, confirmation
+- "Check with Tally" works before a statement is uploaded: it lists that date's receipts already in the bank ledger.
+  After upload, the full check runs as before.
+- Search box over the statement after upload. Pick a transaction type and "Set for these lines" applies it to every
+  matching line. Rules are saved per bank and reused on later dates; other lines use the default from Settings. Each
+  line's type shows in the table and in the posting preview. No per-line editing.
+- Progress bar with counts while checking with Tally and while posting.
+- Confirmation pop-up before posting: entries, total, Tally company, Dr/Cr ledgers, entries and amount per transaction type.
+
 # 0.5.0 — New look
 - Dark navy design: sidebar with the dates and a highlighted current date, rounded panels, large figures over muted
   labels, a coloured bar per summary tile (blue statement, purple Tally, green cleared, amber to import, red to check,

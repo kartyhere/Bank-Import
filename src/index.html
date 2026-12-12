@@ -42,10 +42,19 @@
       <span id="busy" class="busy" hidden>Working…</span>
     </section>
 
+    <div id="checkProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Checking with Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
     <div id="issue" class="issue" role="alert" hidden></div>
     <p id="message" class="message" role="status" aria-live="polite"></p>
     <p id="fileInfo" class="info"></p>
     <section id="summary" class="summary" aria-label="Summary for this date"></section>
+
+    <section id="filterBar" class="filter-bar" aria-label="Search the statement" hidden>
+      <label class="field grow">Search the statement<input id="search" type="search" placeholder="Text in the description, e.g. CHEQUE DEPOSIT, NEFT, UPI" autocomplete="off"></label>
+      <span id="searchCount" class="search-count"></span>
+      <label class="field">Transaction type for these lines<input id="searchType" list="transactionTypes" autocomplete="off"></label>
+      <button id="applyType" type="button" disabled>Set for these lines</button>
+      <div id="rules" class="rules" aria-label="Transaction types set by search"></div>
+    </section>
 
     <nav class="tabs" role="tablist" id="tabs" hidden>
       <button role="tab" data-tab="report" type="button">UTR report <span class="count" data-count="report"></span></button>
@@ -98,7 +107,6 @@
       </tbody>
     </table>
     <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
-    <datalist id="transactionTypes"><option value="e-Fund Transfer"></option><option value="Others"></option><option value="Cheque"></option><option value="Inter Bank Transfer"></option><option value="Same Bank Transfer"></option><option value="Electronic Cheque"></option><option value="Electronic DD/PO"></option><option value="ATM"></option><option value="Card"></option><option value="Cash"></option></datalist>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>
@@ -122,6 +130,7 @@
     </div>
     <div id="postTable" class="table-wrap post-table"></div>
     <p id="postNotes" class="hint"></p>
+    <div id="postProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Posting to Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
     <p id="postMessage" class="message" role="status" aria-live="polite"></p>
     <div class="row">
       <span class="spacer"></span>
@@ -130,6 +139,19 @@
     </div>
   </form>
 </dialog>
+<dialog id="confirmDialog">
+  <form id="confirmForm">
+    <h2 id="confirmTitle">Post to Tally?</h2>
+    <p class="hint">Check this summary before anything goes into Tally.</p>
+    <div id="confirmBody"></div>
+    <div class="row">
+      <span class="spacer"></span>
+      <button id="confirmBack" type="button" class="ghost">Go back</button>
+      <button id="confirmYes" type="submit">Post</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="transactionTypes"><option value="e-Fund Transfer"></option><option value="Others"></option><option value="Cheque"></option><option value="Inter Bank Transfer"></option><option value="Same Bank Transfer"></option><option value="Electronic Cheque"></option><option value="Electronic DD/PO"></option><option value="ATM"></option><option value="Card"></option><option value="Cash"></option></datalist>
 <script src="renderer.js"></script>
 </body>
 </html>

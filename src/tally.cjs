@@ -39,8 +39,30 @@ function cleanSettings(input = {}) {
     otherName: line(input.otherName, 40) || DEFAULTS.otherName,
     narrationAmount: input.narrationAmount !== false,
     backupConfirmed: input.backupConfirmed === true,
-    ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)])))
+    ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
+    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])]))
   };
+}
+// Transaction type by search: [{ match: text found in the statement line, type: Tally transaction type }], newest first.
+// Kept per bank so they apply again on later dates.
+function cleanRules(rules) {
+  if (!Array.isArray(rules)) return [];
+  const seen = new Set(); const out = [];
+  for (const r of rules) {
+    const match = String(r?.match ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const type = String(r?.type ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!match || !type || seen.has(match.toUpperCase())) continue;
+    seen.add(match.toUpperCase()); out.push({ match, type });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+const lineText = (c) => `${c.description || ''} ${c.ref || ''}`.replace(/\s+/g, ' ').toUpperCase();
+// A statement line's transaction type: the first (newest) search rule whose text is in the line, else the default.
+function typeFor(credit, rules, fallback) {
+  const text = lineText(credit);
+  const hit = (rules || []).find((r) => text.includes(r.match.replace(/\s+/g, ' ').toUpperCase()));
+  return hit ? { type: hit.type, rule: hit.match } : { type: fallback || '', rule: '' };
 }
 
 // ---------- XML ----------
@@ -339,7 +361,7 @@ async function fetchReceipts(settings, ledger, days, { tally = ask } = {}) {
 }
 
 module.exports = {
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   testConnection, listLedgers, fetchReceipts, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

@@ -20,6 +20,7 @@
   font-family: "Poppins", "Segoe UI", system-ui, sans-serif; font-size: 13.5px; color: var(--ink); background: var(--bg);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; height: 100vh; background: radial-gradient(1200px 700px at 85% -10%, #1C1F45 0%, transparent 60%), var(--bg); }
 .app { display: flex; height: 100vh; }
 
@@ -44,7 +45,7 @@ body { margin: 0; height: 100vh; background: radial-gradient(1200px 700px at 85%
 .tag.ok { color: var(--ok); }
 
 /* ---------- page ---------- */
-.page { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 26px 22px; }
+.page { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 26px 22px; overflow: auto; }
 .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
 .working { display: flex; align-items: center; gap: 8px; flex: 1; }
 .working .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
@@ -78,11 +79,11 @@ p.empty { color: var(--muted); text-align: center; padding: 40px; margin: 0; }
 .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 4px 0 14px; }
 @media (min-width: 1600px) { .summary { grid-template-columns: repeat(6, 1fr); } }
 .summary:empty { display: none; }
-.card { position: relative; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.card { position: relative; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 11px 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
 .card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--bar, var(--line)); }
 .card span { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
 .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--bar, var(--line)); flex: none; }
-.card strong { font-size: 26px; font-weight: 600; letter-spacing: .01em; }
+.card strong { font-size: 23px; font-weight: 600; letter-spacing: .01em; }
 .card small { font-size: 12px; color: var(--muted); }
 .c-blue { --bar: var(--blue); } .c-purple { --bar: var(--purple); } .c-green { --bar: var(--ok); }
 .c-amber { --bar: var(--warn); } .c-red { --bar: var(--bad); } .c-cyan { --bar: var(--cyan); } .c-grey { --bar: var(--faint); }
@@ -97,7 +98,7 @@ p.empty { color: var(--muted); text-align: center; padding: 40px; margin: 0; }
 .tabs button.bad-tab { color: var(--bad); }
 .count { display: inline-block; min-width: 1.7em; padding: 0 6px; border-radius: 10px; background: var(--panel-2); color: var(--ink); font-size: 11.5px; text-align: center; }
 .tabs button[aria-selected="true"] .count { background: var(--accent-2); }
-.table-wrap { flex: 1; overflow: auto; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 0 0 var(--radius) var(--radius); }
+.table-wrap { flex: 1 0 340px; overflow: auto; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 0 0 var(--radius) var(--radius); }
 .tabs[hidden] + .table-wrap { border-radius: var(--radius); }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
@@ -132,10 +133,37 @@ dialog.wide-dialog { width: min(1100px, 95vw); }
 .import-grid input { width: 100%; min-width: 0; }
 .check { display: flex; align-items: center; gap: 9px; margin: 10px 0; font-size: 13px; }
 input[type="checkbox"] { width: 16px; height: 16px; min-width: 0; padding: 0; border: 0; margin: 0; accent-color: var(--accent); }
-.post-table { max-height: 50vh; overflow: auto; border-radius: var(--radius); }
+.post-table { flex: none; max-height: 50vh; overflow: auto; border-radius: var(--radius); }
 .post-table td:first-child, .post-table th:first-child { width: 30px; }
 .post-table td.desc { max-width: 420px; }
 dialog .issue p { margin: 0 0 6px; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #2C2F52; border-radius: 10px; border: 2px solid var(--panel); }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- search the statement, transaction type by search ---------- */
+.filter-bar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 14px; }
+.filter-bar .grow { flex: 1 1 280px; }
+.filter-bar .grow input { width: 100%; }
+.search-count { color: var(--muted); font-size: 12px; align-self: center; min-width: 120px; }
+.rules { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.rules:empty { display: none; }
+.rule { display: inline-flex; align-items: center; gap: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 20px; padding: 3px 4px 3px 10px; color: var(--ink); }
+.rule b { color: var(--cyan); font-weight: 500; }
+.rule button { padding: 0 7px; font-size: 14px; line-height: 1.4; background: transparent; color: var(--muted); box-shadow: none; border-radius: 12px; }
+.rule button:hover { color: var(--bad); background: rgba(255, 92, 122, .12); }
+.ttype { white-space: nowrap; }
+.ttype.by-rule { color: var(--cyan); }
+.ttype.none { color: var(--warn); }
+mark { background: rgba(247, 185, 62, .28); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+/* ---------- progress and the confirmation pop-up ---------- */
+.progress { display: flex; align-items: center; gap: 12px; margin: 6px 0 8px; }
+.progress .bar { flex: 1; height: 8px; background: var(--panel-2); border-radius: 8px; overflow: hidden; }
+.progress .bar i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 8px; transition: width .25s ease; }
+.progress .plabel { color: var(--muted); font-size: 12px; min-width: 220px; font-variant-numeric: tabular-nums; }
+.confirm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 4px 0 14px; }
+.confirm-grid .card strong { font-size: 22px; }
+.confirm-list { width: 100%; margin-bottom: 8px; }
+.confirm-list th { position: static; }
+.confirm-warn { color: var(--warn); margin: 6px 0 0; font-size: 12.5px; }

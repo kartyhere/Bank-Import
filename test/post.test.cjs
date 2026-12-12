@@ -211,3 +211,21 @@ test('read-back finds posted vouchers by number, or by narration when Tally numb
   const l = P.landed(done, receipts);
   assert.deepEqual(l.map((x) => [x.landed, x.tallyVoucher]), [[true, 'RCT/0043'], [true, '88'], [false, '']]);
 });
+
+test('transaction type by search: newest matching rule, else the default', () => {
+  const rules = T.cleanRules([{ match: ' cheque  deposit ', type: 'Cheque' }, { match: 'UPI', type: 'e-Fund Transfer' }, { match: 'upi', type: 'dup' }, { match: '', type: 'x' }, 'junk']);
+  assert.deepEqual(rules, [{ match: 'cheque deposit', type: 'Cheque' }, { match: 'UPI', type: 'e-Fund Transfer' }]);
+  assert.deepEqual(T.typeFor(credit({ description: 'CHEQUE   DEPOSIT 000123' }), rules, 'Others'), { type: 'Cheque', rule: 'cheque deposit' });
+  assert.deepEqual(T.typeFor(credit({ description: 'NEFT 600000777777' }), rules, 'Others'), { type: 'Others', rule: '' });
+  assert.deepEqual(T.typeFor(credit({ description: 'NEFT', ref: 'UPI/1' }), rules, ''), { type: 'e-Fund Transfer', rule: 'UPI' });
+});
+
+test('the plan uses each line\'s transaction type and stops when a line has none', async () => {
+  const { tally } = fakeTally();
+  const credits = [credit(), credit({ row: 26, description: 'CHEQUE DEPOSIT 600000888888', amount: 3000, utr: '888888' })];
+  const rules = [{ match: 'CHEQUE DEPOSIT', type: 'Cheque' }];
+  const p = await P.plan({ ...settings, sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally });
+  assert.deepEqual(p.vouchers.map((v) => v.transactionType), ['e-Fund Transfer', 'Cheque']);
+  assert.match(P.importEnvelope([p.vouchers[1]], ''), /<TRANSACTIONTYPE>Cheque<\/TRANSACTIONTYPE>/);
+  await assert.rejects(P.plan({ ...settings, sbiTransactionType: '', sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally }), /1 line\(s\) have no transaction type/);
+});

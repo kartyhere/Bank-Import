@@ -65,8 +65,25 @@ tally.listen(0, '127.0.0.1', () => {
       await wait(600);
       const head = await js(`document.getElementById('workingDate').textContent`);
       if (!/10\/12\/2026/.test(head)) return fail(`working date shows ${head}`);
+      // Check before any upload: lists the date's receipts already in Tally.
+      if (await js(`document.getElementById('check').disabled`)) return fail('check locked before upload');
+      await js(`document.getElementById('check').click()`);
+      await wait(1000);
+      const before = await js(`document.querySelectorAll('#table tbody tr').length + ' ' + document.querySelector('#summary .card strong').textContent + ' ' + document.getElementById('filterBar').hidden`);
+      if (before !== '2 2 true') return fail(`check before upload shows ${before}`);
+      if (process.env.SHOT_BEFORE) { await wait(1600); fs.writeFileSync(process.env.SHOT_BEFORE, (await wc.capturePage()).toPNG()); }
       await js(`document.getElementById('openStatement').click()`);
       await wait(800);
+      // Search the statement and set a transaction type for the found lines.
+      await js(`(() => { const q = document.getElementById('search'); q.value = 'cash'; q.dispatchEvent(new Event('input')); const t = document.getElementById('searchType'); t.value = 'Cash'; t.dispatchEvent(new Event('input')); })()`);
+      if (process.env.SHOT_SEARCH) fs.writeFileSync(process.env.SHOT_SEARCH, (await wc.capturePage()).toPNG());
+      const found = await js(`document.querySelectorAll('#table tbody tr').length + ' ' + document.getElementById('searchCount').textContent + ' ' + document.getElementById('applyType').disabled`);
+      if (found !== '1 1 of 3 line(s) on 10/12/2026 match false') return fail(`search shows ${found}`);
+      await js(`document.getElementById('applyType').click()`);
+      await wait(600);
+      const typed = await js(`(async () => document.querySelector('#table tbody td.ttype').textContent + ' ' + (await window.brc.getSettings()).sbiTypeRules.map((r) => r.match + '=' + r.type).join(','))()`);
+      if (typed !== 'Cash cash=Cash') return fail(`rule shows ${typed}`);
+      await js(`(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
       const issue = await js(`document.getElementById('issue').hidden ? '' : document.getElementById('issue').textContent`);
       if (!/Date issue/.test(issue) || !/11\/12\/2026/.test(issue)) return fail(`issue shows "${issue}"`);
       const offdate = await js(`document.querySelectorAll('#table tr.offdate').length`);
@@ -104,7 +121,15 @@ tally.listen(0, '127.0.0.1', () => {
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);
+      await wait(400);
+      if (requests.some((b) => /Import Data/.test(b))) return fail('posted before the confirmation');
+      const conf = await js(`document.getElementById('confirmDialog').open + ' | ' + document.getElementById('confirmTitle').textContent + ' | ' + [...document.querySelectorAll('#confirmBody td')].map((t) => t.textContent).join(';')`);
+      if (!/^true \| Post 1 entry into Tally\? \| Dr Test Bank \(bank\);1;₹2,000\.00;Cr Test Receipts;1;₹2,000\.00;e-Fund Transfer;1;₹2,000\.00$/.test(conf)) return fail(`confirm shows ${conf}`);
+      if (process.env.SHOT_CONFIRM) fs.writeFileSync(process.env.SHOT_CONFIRM, (await wc.capturePage()).toPNG());
+      await js(`document.getElementById('confirmForm').requestSubmit()`);
       await wait(2000);
+      const prog = await js(`document.querySelector('#postProgress .plabel').textContent + ' ' + document.querySelector('#postProgress .bar').getAttribute('aria-valuenow')`);
+      if (prog !== '1 posted, 1 found in Tally 100') return fail(`post progress ${prog}`);
       const done = await js(`document.getElementById('postMessage').textContent + ' | ' + [...document.querySelectorAll('#postTable .landed')].length`);
       if (!/Posted 1 into "Test Co \(Backup\)"; 1 found in Tally on read-back/.test(done) || !/\| 1$/.test(done)) return fail(`post shows ${done}`);
       const writes = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b));
@@ -117,6 +142,8 @@ tally.listen(0, '127.0.0.1', () => {
       // A ticked "To check" line posts too.
       const hold = await js(`window.brc.post('2026-12-10', 'sbi', [${JSON.stringify('KEY')}], false)`.replace('"KEY"', JSON.stringify(again.vouchers[0].key)));
       if (hold.posted !== 1 || hold.landedCount !== 1 || hold.landed[0].number !== 'RCT/0044') return fail(`to-check post ${JSON.stringify(hold.landed)}`);
+      const lastWrite = requests.filter((b) => /Import Data/.test(b)).pop();
+      if (!/<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/.test(lastWrite) || !/<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE>/.test(writes[0])) return fail('transaction type by search not used');
       if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());
       if (process.env.SHOT_SET) { await js(`document.getElementById('postDialog').close(); document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
       console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back`);

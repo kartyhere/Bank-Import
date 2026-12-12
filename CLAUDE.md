@@ -31,3 +31,6 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - `src/post.cjs` the receipt voucher (Dr bank with bank allocation, Cr the pasted ledger, no bill-wise), serial numbers
   (Tally's own when Automatic, else the higher of the pasted last serial and Tally's latest, read a day at a time up to
   7 days back), the plan (fresh read of Tally) and posting one voucher per request.
+- Transaction type per line: search rules `<bank>TypeRules` in settings (`cleanRules`, `typeFor` in `src/tally.cjs`),
+  first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
+  posting always passes through the confirmation pop-up.

@@ -62,7 +62,7 @@ function store(dir) {
         fileName: b.statement?.fileName || '', credits: b.statement?.credits?.length || 0,
         issue: b.dateCheck ? !b.dateCheck.ok : false,
         checkedAt: b.result?.checkedAt || '',
-        totals: b.result?.totals || null,
+        totals: b.result?.totals || null, noStatement: !!b.result?.noStatement,
         posted: Object.keys(b.posted || {}).length
       };
     }
@@ -77,8 +77,8 @@ function store(dir) {
   }
   function setResult(date, bank, result) {
     const day = load(date);
-    const b = day.banks[checkBank(bank)];
-    if (!b) throw new Error('Open the statement for this date first.');
+    // A check can run before any statement is uploaded: it then only lists the date's receipts in Tally.
+    const b = day.banks[checkBank(bank)] || (day.banks[checkBank(bank)] = { statement: null, dateCheck: null, result: null, posted: {} });
     b.result = result;
     return save(day);
   }

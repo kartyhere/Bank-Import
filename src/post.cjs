@@ -64,6 +64,7 @@ function importSettings(settings, bank) {
     bankLedger: bank === 'other' ? settings.otherLedger : settings.sbiLedger,
     voucherType: settings[`${p}VoucherType`], lastSerial: settings[`${p}LastSerial`],
     targetLedger: settings[`${p}TargetLedger`], transactionType: settings[`${p}TransactionType`],
+    typeRules: Tally.cleanRules(settings[`${p}TypeRules`]),
     narrationAmount: settings.narrationAmount !== false
   };
 }
@@ -72,7 +73,6 @@ function missingSettings(cfg) {
   if (!cfg.bankLedger) out.push('the Tally bank ledger');
   if (!cfg.voucherType) out.push('the voucher type');
   if (!cfg.targetLedger) out.push('the ledger the entries go to');
-  if (!cfg.transactionType) out.push('the transaction type');
   return out;
 }
 
@@ -82,7 +82,7 @@ function buildVouchers(credits, date, cfg) {
   return credits.map((c, i) => ({
     key: creditKey(c), date, voucherType: cfg.voucherType, number: numbers[i] || '',
     bankLedger: cfg.bankLedger, targetLedger: cfg.targetLedger, amount: c.amount,
-    transactionType: cfg.transactionType, instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount),
+    ...((t) => ({ transactionType: t.type, typeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount),
     utr: c.utr, description: c.description, row: c.row
   }));
 }
@@ -172,6 +172,8 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     if (found && found !== String(cfg.lastSerial || '').trim()) { lastSerial = found; serialFrom = 'Tally'; serialDate = day; }
     if (!nextSerial(lastSerial)) throw new Error(`Tally has no "${vt.name}" voucher in ${bankL.name} on ${date} or the ${LOOK_BACK_DAYS} days before it to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
+  const untyped = toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
+  if (untyped) throw new Error(`${untyped} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`);
   const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
     .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v));
   return {
@@ -182,7 +184,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
 }
 
 // Posts one voucher per request, in serial order, and stops at the first one Tally refuses, so numbering stays in order.
-async function post(settings, planned, keys, { send = Tally.postXml } = {}) {
+async function post(settings, planned, keys, { send = Tally.postXml, onProgress = () => {} } = {}) {
   const s = Tally.cleanSettings(settings);
   const chosen = planned.vouchers.filter((v) => keys.includes(v.key));
   // Re-number the chosen ones so serials stay continuous when some lines were left out.
@@ -191,12 +193,14 @@ async function post(settings, planned, keys, { send = Tally.postXml } = {}) {
     chosen.forEach((v, i) => { v.number = numbers[i]; });
   }
   const done = []; let failed = null;
-  for (const v of chosen) {
+  for (const [i, v] of chosen.entries()) {
+    onProgress({ done: i, total: chosen.length, posted: done.length });
     let r;
     try { r = await send(s, importEnvelope([v], planned.company || s.company)); } catch (error) { failed = { voucher: v, message: error.message }; break; }
     if (r.created !== 1 || r.errors) { failed = { voucher: v, message: r.messages.join(' ') || `Tally created ${r.created} voucher(s) and reported ${r.errors} error(s).` }; break; }
     done.push({ ...v, postedAt: new Date().toISOString() });
   }
+  onProgress({ done: done.length + (failed ? 1 : 0), total: chosen.length, posted: done.length });
   return { done, failed, notTried: chosen.length - done.length - (failed ? 1 : 0) };
 }
 

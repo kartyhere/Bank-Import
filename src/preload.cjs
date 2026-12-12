@@ -18,5 +18,6 @@ contextBridge.exposeInMainWorld('brc', {
   check: (date, bank) => call('statement:check', date, bank),
   save: (date, bank) => call('result:save', date, bank),
   previewPost: (date, bank) => call('post:preview', date, bank),
-  post: (date, bank, keys, backupConfirmed) => call('post:run', date, bank, keys, backupConfirmed)
+  post: (date, bank, keys, backupConfirmed) => call('post:run', date, bank, keys, backupConfirmed),
+  onProgress: (fn) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (_e, p) => fn({ phase: String(p.phase), done: Number(p.done) || 0, total: Number(p.total) || 0, label: String(p.label || '') })); }
 });

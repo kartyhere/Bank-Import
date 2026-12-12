@@ -35,7 +35,10 @@ test('one page per date, kept on disk', () => {
   s.setStatement('2026-12-10', 'sbi', { fileName: 'c.xlsx', credits: [c('2026-12-10', 1)] });
   assert.equal(s.load('2026-12-10').banks.sbi.result, null);
   assert.throws(() => s.load('../x'), /valid date/);
-  assert.throws(() => s.setResult('2026-12-12', 'sbi', {}), /statement/);
+  // A check before any statement keeps its result on the date's page.
+  s.setResult('2026-12-12', 'sbi', { noStatement: true, totals: { tallyOnly: { count: 2 } } });
+  assert.equal(s.load('2026-12-12').banks.sbi.statement, null);
+  assert.equal(s.list().find((d) => d.date === '2026-12-12').banks.sbi.noStatement, true);
 });
 
 test('today is the local date', () => {

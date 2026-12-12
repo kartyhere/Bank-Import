@@ -30,8 +30,8 @@
   function refreshButtons() {
     const e = entry();
     $('openStatement').disabled = !working;
-    $('check').disabled = !e || !e.statement || !e.dateCheck || e.dateCheck.onDate === 0;
-    $('save').disabled = !e || !e.result;
+    $('check').disabled = !working || !!(e && e.statement && (!e.dateCheck || e.dateCheck.onDate === 0));
+    $('save').disabled = !e || !e.result || !e.statement;
     $('postTally').disabled = !e || !e.result || !(e.result.totals.notEntered.count + e.result.totals.toCheck.count);
   }
 
@@ -72,6 +72,7 @@
     $('workingDate').textContent = longDate(date);
     $('todayNote').textContent = date === today ? '(today)' : `Today: ${dmy(today)}`;
     day = await api.openDay(date);
+    settings = await api.getSettings();
     say('');
     await showDays();
     showPage();
@@ -84,8 +85,8 @@
     $('dayList').innerHTML = list.map((d) => {
       const banks = Object.entries(d.banks).map(([b, x]) => {
         const name = b === 'other' ? (settings && settings.otherName) || 'Other' : 'SBI';
-        const state = x.issue ? 'date issue' : x.totals ? `${x.totals.notEntered.count} not entered` : `${x.credits} credits`;
-        return `<span class="tag ${x.issue ? 'bad' : x.totals && !x.totals.notEntered.count && !x.totals.toCheck.count ? 'ok' : ''}">${esc(name)}: ${esc(state)}</span>`;
+        const state = x.issue ? 'date issue' : x.noStatement ? `${x.totals.tallyOnly.count} in Tally, no statement yet` : x.totals ? `${x.totals.notEntered.count} not entered` : `${x.credits} credits`;
+        return `<span class="tag ${x.issue ? 'bad' : x.totals && !x.noStatement && !x.totals.notEntered.count && !x.totals.toCheck.count ? 'ok' : ''}">${esc(name)}: ${esc(state)}</span>`;
       }).join('');
       return `<li><button type="button" data-date="${esc(d.date)}" class="${d.date === working ? 'current' : ''}" ${d.date === working ? 'aria-current="page"' : ''}><strong>${esc(longDate(d.date))}</strong>${banks || '<span class="tag">nothing uploaded</span>'}</button></li>`;
     }).join('');
@@ -99,11 +100,14 @@
   function showPage() {
     const e = entry();
     $('issue').hidden = true; $('tabs').hidden = true; $('fileInfo').textContent = ''; $('summary').innerHTML = '';
+    $('filterBar').hidden = !(e && e.statement);
     if (!e || !e.statement) {
-      $('table').innerHTML = `<p class="empty">No ${esc(bankLabel())} statement for ${esc(longDate(working))} yet. Upload it with "1. Upload statement".</p>`;
+      if (e && e.result) showTallyOnly(e.result);
+      else $('table').innerHTML = `<p class="empty">No ${esc(bankLabel())} statement for ${esc(longDate(working))} yet. Upload it with "1. Upload statement", or press "2. Check with Tally" to see the receipts already in Tally for this date.</p>`;
       refreshButtons();
       return;
     }
+    showSearch();
     const st = e.statement;
     $('fileInfo').textContent = `${st.fileName} · sheet "${st.sheet}", table starts on row ${st.headingRow} · ${st.credits.length} credit line(s), ${money(st.credits.reduce((s, c) => s + c.amount, 0))}${st.skipped.debit ? ` · ${st.skipped.debit} debit line(s) left out` : ''}`;
     showIssue(e.dateCheck);
@@ -121,6 +125,64 @@
     } else showCredits(st.credits);
     refreshButtons();
   }
+  // Before any statement: the date's receipts already in Tally.
+  function showTallyOnly(r) {
+    const list = r.tallyOnly || [];
+    const total = list.reduce((t, x) => t + x.amount, 0);
+    $('summary').innerHTML = `<div class="card c-purple"><span><i class="pip" aria-hidden="true"></i>Receipts already in Tally on ${esc(dmy(working))}</span><strong>${list.length}</strong><small>${esc(money(total))} · ${esc(r.ledger)}</small></div>`
+      + '<div class="card c-grey muted"><span><i class="pip" aria-hidden="true"></i>Next</span><strong>–</strong><small>Upload the statement to check these against it.</small></div>';
+    const rows = list.map((x) => `<tr><td>${esc(vch(x))}</td><td>${esc((x.parties || []).join('; '))}</td><td class="num">${money(x.amount)}</td><td class="desc">${esc(x.narration)}</td></tr>`).join('');
+    $('table').innerHTML = `<table><thead><tr><th>Tally voucher</th><th>Party</th><th class="num">Amount</th><th>Narration</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">Tally has no receipts in this ledger on this date.</td></tr>'}</tbody></table>`;
+  }
+
+  // ---------- search the statement; transaction type by search ----------
+  let search = '';
+  const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const lineText = (c) => norm(`${c.description || ''} ${c.ref || ''}`);
+  const matches = (c) => !search || lineText(c).includes(norm(search));
+  const rulesOf = () => (settings && settings[`${bank()}TypeRules`]) || [];
+  const defaultType = () => (settings && settings[`${bank()}TransactionType`]) || '';
+  function typeOf(c) {
+    const r = rulesOf().find((x) => lineText(c).includes(norm(x.match)));
+    return r ? { type: r.type, rule: r.match } : { type: defaultType(), rule: '' };
+  }
+  const typeCell = (c) => { const t = typeOf(c); return `<td class="ttype ${t.rule ? 'by-rule' : t.type ? '' : 'none'}" title="${t.rule ? `Set by search: ${esc(t.rule)}` : 'Default from Settings'}">${t.type ? esc(t.type) : 'none set'}</td>`; };
+  const highlight = (text) => {
+    const t = String(text || ''); const q = search.trim();
+    if (!q) return esc(t);
+    const i = norm(t).indexOf(norm(q));
+    return i < 0 || t !== t.replace(/\s+/g, ' ').trim() ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(t.slice(i, i + q.length))}</mark>${esc(t.slice(i + q.length))}`;
+  };
+  function showSearch() {
+    const e = entry();
+    if (!e || !e.statement) return;
+    const lines = e.statement.credits.filter((c) => c.date === working);
+    const n = lines.filter(matches).length;
+    $('searchCount').textContent = search.trim() ? `${n} of ${lines.length} line(s) on ${dmy(working)} match` : `${lines.length} line(s) on ${dmy(working)}`;
+    $('applyType').disabled = !(search.trim().length >= 2 && n && $('searchType').value.trim());
+    $('rules').innerHTML = rulesOf().length
+      ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b><button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
+      : '';
+  }
+  $('search').addEventListener('input', () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); });
+  $('searchType').addEventListener('input', showSearch);
+  $('applyType').addEventListener('click', () => busy(async () => {
+    const match = search.replace(/\s+/g, ' ').trim(); const type = $('searchType').value.replace(/\s+/g, ' ').trim();
+    if (match.length < 2 || !type) return;
+    const rules = [{ match, type }, ...rulesOf().filter((r) => norm(r.match) !== norm(match))];
+    try {
+      settings = await api.saveSettings({ [`${bank()}TypeRules`]: rules });
+      say(`Lines containing "${match}" will be posted with transaction type ${type}.`, 'ok');
+      showPage();
+    } catch (err) { say(err.message, 'bad'); }
+  }));
+  $('rules').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-remove]');
+    if (!b) return;
+    const rules = rulesOf().filter((_, i) => i !== Number(b.dataset.remove));
+    busy(async () => { try { settings = await api.saveSettings({ [`${bank()}TypeRules`]: rules }); showPage(); } catch (err) { say(err.message, 'bad'); } });
+  });
+
   function showSummary(e) {
     const onDate = e.statement.credits.filter((c) => c.date === working);
     const card = (tone, label, n, amount, kind = '', note = '') => `<div class="card ${tone} ${kind}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(String(n))}</strong><small>${amount == null ? '' : esc(money(amount))}${note ? ` · ${esc(note)}` : ''}</small></div>`;
@@ -149,8 +211,8 @@
   }
 
   function showCredits(credits) {
-    const rows = credits.map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${esc(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td></tr>`).join('');
-    $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>UTR (last 6)</th><th class="num">Credit</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">No credit lines in this statement.</td></tr>'}</tbody></table>`;
+    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}</tr>`).join('');
+    $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`}</tbody></table>`;
   }
 
   $('bank').addEventListener('change', () => { say(''); showPage(); });
@@ -172,7 +234,7 @@
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); await showDays(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
+    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); await showDays(); if (working) showPage(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
   $('testTally').addEventListener('click', () => busy(async () => {
     sayIn('settingsMessage', 'Asking Tally…');
@@ -209,14 +271,21 @@
 
   $('check').addEventListener('click', () => busy(async () => {
     say('Reading the receipts in Tally…');
+    setProgress('checkProgress', { done: 0, total: 3, label: 'Connecting to Tally…' });
+    const hide = () => setTimeout(() => { $('checkProgress').hidden = true; }, 1500);
     try {
       day = await api.check(working, bank());
       const r = entry().result; const t = r.totals;
+      if (r.noStatement) {
+        say(`Tally has ${t.tallyOnly.count} receipt(s) in "${r.ledger}" on ${dmy(working)}. Upload the statement to check them against it.`, 'ok');
+        await showDays(); showPage(); hide(); return;
+      }
       say(`Checked against "${r.ledger}" for ${dmy(working)}: ${t.entered.count} already in Tally (cleared), ${t.notEntered.count} to import, ${t.toCheck.count} to check, ${t.tallyOnly.count} in Tally only.`, t.toCheck.count || t.tallyOnly.count ? 'bad' : 'ok');
       tab = 'report';
       await showDays();
       showPage();
-    } catch (err) { say(err.message, 'bad'); }
+      hide();
+    } catch (err) { $('checkProgress').hidden = true; say(err.message, 'bad'); }
   }));
   $('save').addEventListener('click', () => busy(async () => {
     try { const r = await api.save(working, bank()); if (r) say(`Saved ${r.saved}.`, 'ok'); } catch (err) { say(err.message, 'bad'); }
@@ -234,11 +303,12 @@
     plan = p;
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
-    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: ${esc(p.transactionType)} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     $('backupBox').hidden = !!p.backupConfirmed;
+    $('postProgress').hidden = true;
     $('backupConfirmed').checked = false;
-    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold ? '' : 'checked'} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td><td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
-    $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th><th>UTR</th><th>Instrument date</th><th>Narration</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>'}</tbody></table>`;
+    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold ? '' : 'checked'} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td><td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="ttype ${v.typeRule ? 'by-rule' : ''}">${esc(v.transactionType)}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
+    $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th><th>UTR</th><th>Instrument date</th><th>Transaction type</th><th>Narration</th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>'}</tbody></table>`;
     const notes = [];
     if (p.cleared) notes.push(`${p.cleared} already in Tally (cleared) and left out`);
     if (p.held) notes.push(`${p.held} "To check" line(s) listed unticked; tick one only after you have checked it`);
@@ -266,10 +336,40 @@
     showPlan(p);
     $('postDialog').showModal();
   });
-  $('postForm').addEventListener('submit', async (e) => {
+  // Before posting: a short summary to confirm.
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  $('postForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const keys = ticked();
     if (!plan || !keys.length) return;
+    if (!plan.backupConfirmed && !$('backupConfirmed').checked) return;
+    const chosen = plan.vouchers.filter((v) => keys.includes(v.key));
+    const total = chosen.reduce((t, v) => t + v.amount, 0);
+    const byType = new Map();
+    for (const v of chosen) { const t = byType.get(v.transactionType) || { n: 0, amount: 0 }; t.n += 1; t.amount += v.amount; byType.set(v.transactionType, t); }
+    const holds = chosen.filter((v) => v.hold).length;
+    const card = (tone, label, value, small) => `<div class="card ${tone}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(small)}</small></div>`;
+    const first = chosen[0].number; const last = chosen[chosen.length - 1].number;
+    $('confirmTitle').textContent = `Post ${plural(chosen.length, 'entry', 'entries')} into Tally?`;
+    $('confirmBody').innerHTML = `<div class="confirm-grid">${card('c-blue', 'Entries', String(chosen.length), `${dmy(plan.date)} · ${plan.voucherType}`)}${card('c-green', 'Total amount', money(total), plan.autoNumber ? 'Serial numbers by Tally' : `Serial ${first}${chosen.length > 1 ? ` to ${last}` : ''}`)}${card('c-purple', 'Tally company', plan.company, `${plural(byType.size, 'transaction type', 'transaction types')}`)}</div>`
+      + `<table class="confirm-list"><thead><tr><th>Goes to</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
+      + `<tr><td>Dr ${esc(plan.bankLedger)} (bank)</td><td class="num">${chosen.length}</td><td class="num">${money(total)}</td></tr>`
+      + `<tr><td>Cr ${esc(plan.targetLedger)}</td><td class="num">${chosen.length}</td><td class="num">${money(total)}</td></tr>`
+      + `</tbody></table><table class="confirm-list"><thead><tr><th>Bank allocation: transaction type</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
+      + [...byType.entries()].map(([t, x]) => `<tr><td>${esc(t)}</td><td class="num">${x.n}</td><td class="num">${money(x.amount)}</td></tr>`).join('')
+      + '</tbody></table>'
+      + (holds ? `<p class="confirm-warn">${plural(holds, '"To check" line is', '"To check" lines are')} ticked and will be posted too.</p>` : '');
+    $('confirmYes').textContent = `Yes, post ${plural(chosen.length, 'entry', 'entries')}`;
+    $('confirmDialog').showModal();
+    $('confirmBack').focus();
+  });
+  $('confirmBack').addEventListener('click', () => $('confirmDialog').close());
+  $('confirmForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('confirmDialog').close();
+    const keys = ticked();
+    if (!plan || !keys.length) return;
+    setProgress('postProgress', { done: 0, total: keys.length + 1, label: `Posting 1 of ${keys.length} · 0 posted` });
     $('postRun').disabled = true;
     sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
     try {
@@ -307,21 +407,32 @@
     const working_ = working;
     if (tab === 'otherDates') result.otherDates = entry().statement.credits.filter((c) => c.date !== working_);
     tabs.forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
-    const list = result[tab];
-    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${esc(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
+    const list = tab === 'report' || tab === 'tallyOnly' ? result[tab] : result[tab].filter(matches);
+    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
     const bankHead = '<th>Date</th><th>Description</th><th>Ref No.</th><th>UTR</th><th class="num">Credit</th>';
     let head; let body;
     if (tab === 'report') {
       head = '<th>Tally voucher</th><th>Party</th><th>UTR</th><th class="num">Tally amount</th><th class="num">Statement amount</th><th class="num">Difference</th><th>Result</th>';
       body = list.map((x) => `<tr class="${x.ok ? '' : 'offdate'}"><td>${esc(vch(x))}</td><td>${esc(x.parties.join('; '))}</td><td>${x.tallyUtr ? esc(x.tallyUtr) : '<span class="warn">none</span>'}</td><td class="num">${money(x.tallyAmount)}</td><td class="num">${x.statementAmount == null ? '–' : money(x.statementAmount)}</td><td class="num">${x.difference == null ? '–' : money(x.difference)}</td><td>${esc(x.result)}</td></tr>`);
-    } else if (tab === 'notEntered') { head = `${bankHead}<th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(c.hint)}</td></tr>`); }
-    else if (tab === 'toCheck') { head = `${bankHead}<th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
+    } else if (tab === 'notEntered') { head = `${bankHead}<th>Transaction type</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.hint)}</td></tr>`); }
+    else if (tab === 'toCheck') { head = `${bankHead}<th>Transaction type</th><th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
     else if (tab === 'otherDates') { head = `${bankHead}<th>Issue</th>`; body = list.map((c) => `<tr class="offdate">${bankCells(c)}<td>Not dated ${esc(dmy(working))}; not checked with Tally</td></tr>`); }
     else if (tab === 'entered') { head = `${bankHead}<th>Tally voucher</th><th>Party</th><th>Import</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(vch(c.tally))}</td><td>${esc((c.tally.parties || []).join('; '))}</td><td><span class="cleared">Cleared, not imported</span></td></tr>`); }
     else { head = '<th>Date</th><th>Voucher</th><th>Party</th><th class="num">Amount</th><th>Narration</th>'; body = list.map((r) => `<tr><td>${dmy(r.date)}</td><td>${esc(vch(r))}</td><td>${esc((r.parties || []).join('; '))}</td><td class="num">${money(r.amount)}</td><td class="desc">${esc(r.narration)}</td></tr>`); }
     const cols = (head.match(/<th/g) || []).length;
     $('table').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body.join('') || `<tr><td colspan="${cols}" class="empty">Nothing here.</td></tr>`}</tbody></table>`;
   }
+
+  // ---------- progress from the main process ----------
+  function setProgress(id, p) {
+    const box = $(id); if (!box) return;
+    const pct = p.total ? Math.round((Math.min(p.done, p.total) / p.total) * 100) : 0;
+    box.hidden = false;
+    box.querySelector('.bar i').style.width = `${pct}%`;
+    box.querySelector('.bar').setAttribute('aria-valuenow', String(pct));
+    box.querySelector('.plabel').textContent = p.label;
+  }
+  api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : 'checkProgress', p));
 
   // ---------- start: ask for the date first ----------
   Promise.all([api.getSettings(), api.today()]).then(async ([s, t]) => {

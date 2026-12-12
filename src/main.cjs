@@ -24,6 +24,19 @@ function saveSettings(input) {
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
   return s;
 }
+// Progress to the page: { phase, done, total, label }.
+const progress = (phase, done, total, label) => { if (win) win.webContents.send('progress', { phase, done, total, label }); };
+// Counts the requests to Tally while checking: ledger list, the date's vouchers (Day Book if needed), then matching.
+function countingTally(phase, total) {
+  let n = 0;
+  progress(phase, 0, total, 'Asking Tally for the ledger list…');
+  return async (settings, xml) => {
+    const r = await Tally.ask(settings, xml);
+    n += 1;
+    progress(phase, Math.min(n, total - 1), total, n === 1 ? 'Reading the receipts for the date…' : 'Reading the date\'s vouchers…');
+    return r;
+  };
+}
 const ledgerFor = (s, bank) => (bank === 'other' ? s.otherLedger : s.sbiLedger);
 const bankName = (s, bank) => (bank === 'other' ? s.otherName : 'SBI');
 
@@ -63,21 +76,33 @@ handle('statement:check', async (date, bank) => {
   const b = Days.checkBank(bank);
   const day = days().load(date);
   const entry = day.banks[b];
-  if (!entry || !entry.statement) throw new Error('Open the statement for this date first.');
+  const s0 = loadSettings();
+  if (!entry || !entry.statement) {
+    // No statement yet: list the date's receipts already in Tally.
+    const ledger = ledgerFor(s0, b);
+    if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s0, b)} in Settings first.`);
+    const fetched = await Tally.fetchReceipts(s0, ledger, [date], { tally: countingTally('check', 3) });
+    progress('check', 3, 3, 'Done');
+    return days().setResult(date, b, { ...matchCredits([], fetched.receipts), noStatement: true, ledger: fetched.ledger, bank: bankName(s0, b), method: fetched.method, checkedAt: new Date().toISOString() });
+  }
   const credits = entry.statement.credits.filter((c) => c.date === date);
   if (!credits.length) throw new Error('This statement has no credit lines dated on the date you are entering, so there is nothing to check. Open the right statement, or change the date.');
   const s = loadSettings();
   const ledger = ledgerFor(s, b);
   if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, b)} in Settings first.`);
-  const fetched = await Tally.fetchReceipts(s, ledger, [date]);
+  const fetched = await Tally.fetchReceipts(s, ledger, [date], { tally: countingTally('check', 3) });
+  progress('check', 2, 3, 'Matching the statement with Tally…');
   const result = { ...matchCredits(credits, fetched.receipts), ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
-  return days().setResult(date, b, result);
+  const saved = days().setResult(date, b, result);
+  progress('check', 3, 3, 'Done');
+  return saved;
 });
 
 handle('result:save', async (date, bank) => {
   Days.checkDate(date);
   const entry = days().load(date).banks[Days.checkBank(bank)];
   if (!entry || !entry.result) throw new Error('Check with Tally first.');
+  if (!entry.statement) throw new Error('Upload the statement first; then the check can be saved as Excel.');
   const r = entry.result;
   const pick = await dialog.showSaveDialog(win, {
     title: 'Save the check as Excel',
@@ -102,7 +127,7 @@ const publicPlan = (p, s) => ({
   targetLedger: p.targetLedger, transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate,
-  vouchers: p.vouchers.map((v) => ({ key: v.key, number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
+  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
 });
 
 handle('post:preview', async (date, bank) => {
@@ -126,7 +151,7 @@ handle('post:run', async (date, bank, keys, backupConfirmed) => {
   const gone = wanted.filter((k) => !p.vouchers.some((v) => v.key === k));
   if (gone.length) throw new Error(`${gone.length} of the ticked entries ${gone.length === 1 ? 'is' : 'are'} no longer waiting to be posted (Tally now has ${gone.length === 1 ? 'it' : 'them'}, or ${gone.length === 1 ? 'it was' : 'they were'} posted already). Nothing was posted. Open the preview again.`);
 
-  const run = await Post.post(s, p, wanted);
+  const run = await Post.post(s, p, wanted, { onProgress: ({ done, total, posted }) => progress('post', done, total + 1, done < total ? `Posting ${done + 1} of ${total} · ${posted} posted` : `${posted} of ${total} posted · reading back from Tally…`) });
   if (run.done.length) {
     days().addPosted(date, b, run.done);
     if (!p.autoNumber) saveSettings({ [`${b}LastSerial`]: run.done[run.done.length - 1].number });
@@ -142,6 +167,7 @@ handle('post:run', async (date, bank, keys, backupConfirmed) => {
     days().setResult(date, b, { ...matchCredits(credits, receipts), ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
   } catch (error) { readError = String(error && error.message || error); }
   const landed = Post.landed(run.done, receipts);
+  progress('post', wanted.length + 1, wanted.length + 1, `${run.done.length} posted, ${landed.filter((l) => l.landed).length} found in Tally`);
   return {
     posted: run.done.length, failed: run.failed ? { number: run.failed.voucher.number, amount: run.failed.voucher.amount, utr: run.failed.voucher.utr, message: run.failed.message } : null,
     company: p.company, notTried: run.notTried, landed, landedCount: landed.filter((l) => l.landed).length, readError,
