@@ -41,6 +41,7 @@ function cleanSettings(input = {}) {
     backupConfirmed: input.backupConfirmed === true,
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
+    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
     utrLabels: cleanUtrLabels(input.utrLabels),
     interBankPairs: cleanPairs(input.interBankPairs)
   };
@@ -89,6 +90,25 @@ function cleanRules(rules) {
     if (out.length >= 50) break;
   }
   return out;
+}
+// Reference / cheque number in the narration by search: texts found in statement lines, per bank (karty, 14 Dec 2026:
+// some descriptions say too little, and the reference column carries the transfer's reference).
+function cleanRefRules(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(); const out = [];
+  for (const raw of list) {
+    const match = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (match.length < 2 || seen.has(match.toUpperCase())) continue;
+    seen.add(match.toUpperCase()); out.push(match);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+// The search text that puts this line's reference in its narration, or '' when none matches or it has no reference.
+function refRuleFor(credit, rules) {
+  if (!String(credit.ref || '').trim()) return '';
+  const text = lineText(credit);
+  return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
 }
 const lineText = (c) => `${c.description || ''} ${c.ref || ''}`.replace(/\s+/g, ' ').toUpperCase();
 // A statement line's transaction type: the first (newest) search rule whose text is in the line, else the default.
@@ -603,7 +623,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

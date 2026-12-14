@@ -154,7 +154,7 @@ const publicPlan = (p, s) => ({
   targetLedger: p.targetLedger, interBank: !!p.interBank, transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
-  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
+  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
 });
 
 handle('post:preview', async (date, bank) => {

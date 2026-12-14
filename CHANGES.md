@@ -1,3 +1,11 @@
+# 0.13.0 — Reference or cheque number in the narration, for lines found by search
+- Some statement descriptions say too little, and the transfer's reference is only in the Ref No./Cheque No. column
+  (karty, 14 Dec). Search the statement on the date page, then press Add Ref/Cheque no. to narration: lines containing
+  that text get "Ref No." and their reference added after the description, before the amount, when posted.
+- The search texts are kept per bank and used on every date, like the transaction type searches, and are listed under
+  the search with a × to remove each. Lines that get the reference are marked "in narration" in the Ref No. column, and
+  the posting preview shows the narration as it will go in.
+- Nothing is added when a line has no reference, or when its description already carries the same reference.
 # 0.12.0 — Choose which receipts post as Inter Bank Transfer
 - 0.10.3 posted a receipt as Inter Bank Transfer only when the ledger the entries go to sits under a bank group in
   Tally. karty's Suspense is a plain ledger (14 Dec), so nothing changed and new receipts still missed Tally's bank

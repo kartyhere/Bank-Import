@@ -13,7 +13,7 @@ app.setPath('userData', dir);
 const rows = [...Array.from({ length: 19 }, (_, i) => [`line ${i + 1}`]),
   ['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Branch Code', 'Debit', 'Credit', 'Balance'],
   [46366, 46366, 'BY TRANSFER-UPI/CR/600000111111/TEST ONE/X/y--', '', 1, ' ', 1500, 1],
-  [46366, 46366, 'BY TRANSFER-UPI/CR/600000222222/TEST TWO/X/y--', '', 1, ' ', 2000, 1],
+  [46366, 46366, 'BY TRANSFER-UPI/CR/600000222222/TEST TWO/X/y--', 'CHQ TESTREF', 1, ' ', 2000, 1],
   [46366, 46366, 'CASH DEPOSIT', '', 1, ' ', 300, 1],
   [46367, 46367, 'BY TRANSFER-UPI/CR/600000333333/TEST THREE/X/y--', '', 1, ' ', 400, 1]];
 const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Sheet1');
@@ -135,6 +135,15 @@ tally.listen(0, '127.0.0.1', () => {
       await wait(600);
       const typed = await js(`(async () => document.querySelector('#table tbody td.ttype').textContent + ' ' + (await window.brc.getSettings()).sbiTypeRules.map((r) => r.match + '=' + r.type).join(','))()`);
       if (typed !== 'Cash cash=Cash') return fail(`rule shows ${typed}`);
+      // Reference / cheque number into the narration for the lines found by search.
+      await js(`(() => { const q = document.getElementById('search'); q.value = 'test two'; q.dispatchEvent(new Event('input')); })()`);
+      const refBtn = await js(`document.getElementById('applyRef').disabled`);
+      if (refBtn !== false) return fail('ref button disabled for a line with a reference');
+      await js(`document.getElementById('applyRef').click()`); await wait(600);
+      const refSet = await js(`(async () => [...document.querySelectorAll('#table tbody .flag')].map((f) => f.textContent).join(',') + ' ' + (await window.brc.getSettings()).sbiRefRules.join(',') + ' ' + document.getElementById('refRules').textContent.includes('"test two"'))()`);
+      if (refSet !== 'in narration test two true') return fail(`ref rule ${refSet}`);
+      if ((await js(`document.getElementById('applyRef').disabled`)) !== true) return fail('ref button still on for a search already set');
+      if (process.env.SHOT_REF) fs.writeFileSync(process.env.SHOT_REF, (await wc.capturePage()).toPNG());
       await js(`(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
       const issue = await js(`document.getElementById('issue').hidden ? '' : document.getElementById('issue').textContent`);
       if (!/Date issue/.test(issue) || !/11\/12\/2026/.test(issue)) return fail(`issue shows "${issue}"`);
@@ -212,6 +221,8 @@ tally.listen(0, '127.0.0.1', () => {
       const lastWrite = requests.filter((b) => /Import Data/.test(b)).pop();
       if (!/<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/.test(lastWrite) || !/<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE>/.test(writes[0])) return fail('transaction type by search not used');
       if (!writes.concat([lastWrite]).every((w) => /<STATUS>No<\/STATUS><PAYMENTMODE>Transacted<\/PAYMENTMODE>/.test(w) && /<PAYMENTFAVOURING>Test Receipts<\/PAYMENTFAVOURING>/.test(w))) return fail('posted bank details have no payment mode');
+      if (!writes.concat([lastWrite]).some((w) => /<NARRATION>BY TRANSFER-UPI\/CR\/600000222222\/TEST TWO\/X\/y-- Ref No\. CHQ TESTREF Rs\. 2,000\.00<\/NARRATION>/.test(w))) return fail(`posted narration ${writes.concat([lastWrite]).map((w) => /<NARRATION>[^<]*/.exec(w)).join(' / ')}`);
+      if (writes.concat([lastWrite]).some((w) => /CASH DEPOSIT Ref No/.test(w))) return fail('reference added to a line not found by the search');
       if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, (await wc.capturePage()).toPNG());
 
       // ---------- Bank reconciliation: read only, both sides, one date at a time ----------

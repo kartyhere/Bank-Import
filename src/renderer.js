@@ -176,6 +176,10 @@
     const r = rulesOf().find((x) => lineText(c).includes(norm(x.match)));
     return r ? { type: r.type, rule: r.match } : { type: defaultType(), rule: '' };
   }
+  // Reference / cheque number in the narration for lines found by search (kept per bank, used on every date).
+  const refRulesOf = () => (settings && settings[`${bank()}RefRules`]) || [];
+  const refOn = (c) => !!String(c.ref || '').trim() && refRulesOf().some((m) => lineText(c).includes(norm(m)));
+  const refCell = (c) => `<td>${esc(c.ref)}${refOn(c) ? ' <span class="flag" title="Added to the narration when posted">in narration</span>' : ''}</td>`;
   const typeCell = (c) => { const t = typeOf(c); return `<td class="ttype ${t.rule ? 'by-rule' : t.type ? '' : 'none'}" title="${t.rule ? `Set by search: ${esc(t.rule)}` : 'Default from Settings'}">${t.type ? esc(t.type) : 'none set'}</td>`; };
   const highlight = (text) => {
     const t = String(text || ''); const q = search.trim();
@@ -190,6 +194,12 @@
     const n = lines.filter(matches).length;
     $('searchCount').textContent = search.trim() ? `${n} of ${lines.length} line(s) on ${dmy(working)} match` : `${lines.length} line(s) on ${dmy(working)}`;
     $('applyType').disabled = !(search.trim().length >= 2 && n && $('searchType').value.trim());
+    const withRef = lines.filter(matches).filter((c) => String(c.ref || '').trim()).length;
+    $('applyRef').disabled = !(search.trim().length >= 2 && withRef && !refRulesOf().some((m) => norm(m) === norm(search)));
+    $('applyRef').title = search.trim().length >= 2 ? `${withRef} matching line(s) on ${dmy(working)} have a reference or cheque number` : 'Search the statement first';
+    $('refRules').innerHTML = refRulesOf().length
+      ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
+      : '';
     $('rules').innerHTML = rulesOf().length
       ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b><button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
       : '';
@@ -206,6 +216,22 @@
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }));
+  $('applyRef').addEventListener('click', () => busy(async () => {
+    const match = search.replace(/\s+/g, ' ').trim();
+    if (match.length < 2) return;
+    const list = [match, ...refRulesOf().filter((m) => norm(m) !== norm(match))];
+    try {
+      settings = await api.saveSettings({ [`${bank()}RefRules`]: list });
+      say(`Lines containing "${match}" will have their Ref/Cheque no. added to the narration, before the amount.`, 'ok');
+      showPage();
+    } catch (err) { say(err.message, 'bad'); }
+  }).then(showSearch));
+  $('refRules').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-remove-ref]');
+    if (!b) return;
+    const list = refRulesOf().filter((_, i) => i !== Number(b.dataset.removeRef));
+    busy(async () => { try { settings = await api.saveSettings({ [`${bank()}RefRules`]: list }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
+  });
   $('rules').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-remove]');
     if (!b) return;
@@ -241,7 +267,7 @@
   }
 
   function showCredits(credits) {
-    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}</tr>`).join('');
+    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}</tr>`).join('');
     $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`}</tbody></table>`;
   }
 
@@ -660,7 +686,7 @@
     if (tab === 'otherDates') result.otherDates = entry().statement.credits.filter((c) => c.date !== working_);
     tabs.forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
     const list = tab === 'report' || tab === 'tallyOnly' ? result[tab] : result[tab].filter(matches);
-    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}</td><td>${esc(c.ref)}</td><td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
+    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
     const bankHead = '<th>Date</th><th>Description</th><th>Ref No.</th><th>UTR</th><th class="num">Credit</th>';
     let head; let body;
     if (tab === 'report') {

@@ -342,3 +342,17 @@ test('pairs are cleaned: both names needed, no repeats, at most 20', () => {
   assert.deepEqual(got[0], { bank: 'A', ledger: 'B' });
   assert.equal(got.length, 20);
 });
+
+test('the reference or cheque number goes into the narration only for lines found by a search rule', () => {
+  assert.equal(P.narrationFor(credit({ ref: 'CHQ 778899' }), true, true), 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK Ref No. CHQ 778899 Rs. 1,500.00');
+  assert.equal(P.narrationFor(credit({ ref: 'CHQ 778899' }), false, true), 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK Ref No. CHQ 778899');
+  // Not twice when the description already carries it, and nothing when the line has no reference.
+  assert.equal(P.narrationFor(credit({ ref: '600000111111' }), true, true), 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK Rs. 1,500.00');
+  assert.equal(T.refRuleFor(credit({ ref: '' }), ['TEST PARTY']), '');
+  assert.equal(T.refRuleFor(credit({ ref: 'X1' }), ['nope', 'test  party']), 'test  party');
+  const vs = P.buildVouchers([credit({ ref: 'CHQ 778899' }), credit({ row: 26, description: 'CASH DEPOSIT', ref: 'CHQ 1' })], '2026-12-10', { ...cfg, refRules: ['TEST PARTY'] });
+  assert.match(vs[0].narration, /Ref No\. CHQ 778899 Rs\. 1,500\.00$/);
+  assert.equal(vs[0].refRule, 'TEST PARTY');
+  assert.equal(vs[1].narration, 'CASH DEPOSIT Rs. 1,500.00');
+  assert.deepEqual(T.cleanSettings({ sbiRefRules: ['a', 'NEFT', 'neft', ' cheque  dep '] }).sbiRefRules, ['NEFT', 'cheque dep']);
+});
