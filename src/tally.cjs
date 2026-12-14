@@ -223,23 +223,56 @@ function flattenVoucher(node) {
     return { path: n > 1 ? `${path}#${n}` : path, value };
   });
 }
-// Read only: that date's Day Book, one date, and the vouchers of one type (or all) with every field.
+// The fields Tally keeps on a voucher, its ledger lines and their bank details, asked for by name the same way as
+// the reads that already work against Tally (the Day Book report did not send vouchers back for karty, 14 Dec 2026).
+const FULL_VOUCHER_FETCH = [
+  'Date', 'EffectiveDate', 'VoucherTypeName', 'VoucherNumber', 'PartyLedgerName', 'PartyName', 'Narration', 'Reference',
+  'PersistedView', 'VchEntryMode', 'VoucherViewName', 'IsInvoice', 'HasCashFlow', 'IsCancelled', 'IsOptional', 'IsDeleted',
+  'IsPostDated', 'AsOriginal', 'IsOnHold', 'Guid', 'MasterId', 'AlterId', 'VoucherKey', 'VoucherRetainKey', 'RemoteId',
+  'EnteredBy', 'AlteredBy', 'ClassName', 'NumberingStyle', 'VoucherNumberSeries',
+  'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount', 'AllLedgerEntries.IsDeemedPositive',
+  'AllLedgerEntries.IsLastDeemedPositive', 'AllLedgerEntries.IsPartyLedger', 'AllLedgerEntries.LedgerFromItem',
+  'AllLedgerEntries.RemoveZeroEntries', 'AllLedgerEntries.IsCapVatTaxAltered', 'AllLedgerEntries.IsCapVatNotClaimed',
+  'AllLedgerEntries.GstClass', 'AllLedgerEntries.Narration',
+  ...['Date', 'InstrumentDate', 'Name', 'TransactionType', 'TransferMode', 'PaymentFavouring', 'InstrumentNumber',
+    'UniqueReferenceNumber', 'BankersDate', 'Status', 'PaymentMode', 'BankPartyName', 'BankName', 'BankBranchName',
+    'IsConnectedPayment', 'IsSplit', 'IsContractUsed', 'IsAcceptedWithWarning', 'IsTransForced', 'ChequePrinted',
+    'ChequeCrossComment', 'Narration', 'Amount'].map((f) => `AllLedgerEntries.BankAllocations.${f}`)
+].join(',');
+function fullVouchersRequest(day, company) {
+  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE>`;
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCFullVouchers</ID></HEADER>`
+    + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
+    + `<COLLECTION NAME="BRCFullVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${FULL_VOUCHER_FETCH}</FETCH><FILTER>BRCInDates</FILTER></COLLECTION>`
+    + `<SYSTEM TYPE="Formulae" NAME="BRCInDates">$Date &gt;= ##SVFromDate AND $Date &lt;= ##SVToDate</SYSTEM>`
+    + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
+}
+// Read only, one date: every voucher of that date with its fields, then those of one type (or all). The collection
+// above is asked first; if Tally refuses it or sends nothing, the Day Book for that date. Says what came back.
 async function fetchVoucherDetails(settings, voucherType, day, { tally = ask } = {}) {
   const s = cleanSettings(settings);
   isoToTally(day);
-  const root = await tally(s, dayBookRequest(day, s.company));
-  return findAll(root, 'VOUCHER').map((node) => {
+  let root = null; let method = 'collection'; let firstError = '';
+  try { root = await tally(s, fullVouchersRequest(day, s.company)); } catch (e) { firstError = e.message; }
+  if (!root || !findAll(root, 'VOUCHER').length) {
+    try { const book = await tally(s, dayBookRequest(day, s.company)); if (!root || findAll(book, 'VOUCHER').length) { root = book; method = 'daybook'; } }
+    catch (e) { if (!root) throw new Error(firstError || e.message); }
+  }
+  const all = findAll(root, 'VOUCHER').map((node) => {
     const [v] = readVouchers({ name: '#root', attrs: {}, children: [node], text: '' });
     return { v, node };
-  }).filter(({ v }) => (!v.date || v.date === day) && (!voucherType || ledgerKey(v.type) === ledgerKey(voucherType)))
+  });
+  const onDay = all.filter(({ v }) => !v.date || v.date === day);
+  const types = [...new Set(onDay.map(({ v }) => v.type).filter(Boolean))].sort();
+  const vouchers = onDay.filter(({ v }) => !voucherType || ledgerKey(v.type) === ledgerKey(voucherType))
     .map(({ v, node }) => ({
       number: v.number, date: v.date || day, type: v.type, cancelled: v.cancelled,
       amount: v.entries.filter((e) => e.side === 'Dr').reduce((t, e) => t + e.amount, 0),
       parties: [...new Set(v.entries.filter((e) => e.side === 'Cr').map((e) => e.ledger))],
       fields: flattenVoucher(node)
     }));
+  return { vouchers, onDay: onDay.length, types, method, firstError };
 }
-
 async function fetchTypeVouchers(settings, voucherType, day, { tally = ask } = {}) {
   const s = cleanSettings(settings);
   isoToTally(day);

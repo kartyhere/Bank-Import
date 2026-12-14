@@ -1,3 +1,11 @@
+# 0.10.2 — Compare two vouchers reads Tally the way the other reads do
+- Read vouchers found nothing in Tally (karty, 14 Dec): it asked for the Day Book report, which Tally did not send
+  vouchers back for. It now asks for that date's vouchers the same way the check and the reconciliation do, naming
+  each field it wants (the voucher, its ledger lines and their bank details), and tries the Day Book only if that
+  fails.
+- When nothing of the voucher type is found, the message now says how many vouchers Tally has on that date and which
+  voucher types they are, or that Tally sent none, so a wrong date or type name is easy to see. The date to pick is
+  the date the vouchers carry in Tally (the statement's date), which can differ from the day they were posted.
 # 0.10.1 — License key window works from the .exe's temp folder
 - The key window checked that requests came from its own page by comparing page addresses. The portable .exe
   runs from Windows' temp folder, whose address can be written differently (letter case, short folder names),

@@ -51,7 +51,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   (karty, 12 Dec 2026). `bankEntriesFrom` gives `bankDetails` (transacted / no-mode / none); reco marks no-mode lines.
 - 0.9.8's PAYMENTMODE fix did NOT bring posted receipts into Tally's BRS (karty, 12 Dec 12:00). Real cause unknown:
   Settings > Compare two vouchers (`fetchVoucherDetails`/`flattenVoucher`, IPC `diag:vouchers`, `diag:save`) diffs a
-  posted receipt and a re-saved one, read only, one Day Book date. Fix the posting from that diff, not from guesses.
+  posted receipt and a re-saved one, read only, one date. 0.10.2: reads via collection `BRCFullVouchers`
+  (`FULL_VOUCHER_FETCH`, named fields) first, Day Book only as fallback; real Tally sent nothing from the Day Book. Fix the posting from that diff, not from guesses.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

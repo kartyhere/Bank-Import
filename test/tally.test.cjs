@@ -99,3 +99,16 @@ test('a voucher is flattened field by field, ledger lines named by their ledger'
   assert.equal(f['ALLLEDGERENTRIES.LIST[Test Party]/AMOUNT'], '1.00');
   assert.equal(f.HASCASHFLOW, 'Yes');
 });
+
+test('the voucher comparison reads one date and says what Tally sent', async () => {
+  const sent = [];
+  const xml = '<ENVELOPE><BODY><DATA><COLLECTION><VOUCHER VCHTYPE="Bank Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>R1</VOUCHERNUMBER>'
+    + '<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-1.00</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>';
+  const tally = async (_s, req) => { sent.push(req); return T.parseXml(xml); };
+  const got = await T.fetchVoucherDetails({ host: '127.0.0.1', port: 9000 }, 'Receipt', '2026-12-10', { tally });
+  assert.equal(got.vouchers.length, 0); assert.equal(got.onDay, 1); assert.deepEqual(got.types, ['Bank Receipt']);
+  assert.equal(sent.length, 1); assert.match(sent[0], /BRCFullVouchers/); assert.match(sent[0], /BankAllocations\.PaymentMode/);
+  assert.match(sent[0], /<SVFROMDATE TYPE="Date">20261210<\/SVFROMDATE><SVTODATE TYPE="Date">20261210<\/SVTODATE>/);
+  const all = await T.fetchVoucherDetails({ host: '127.0.0.1', port: 9000 }, '', '2026-12-10', { tally });
+  assert.equal(all.vouchers[0].number, 'R1');
+});

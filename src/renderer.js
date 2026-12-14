@@ -311,13 +311,21 @@
   $('diagRead').addEventListener('click', async () => {
     $('diagMessage').textContent = 'Reading Tally…'; $('diagResult').hidden = true; $('diagSave').disabled = true;
     try {
-      diagList = await api.diagVouchers($('diagDate').value, $('diagType').value);
-      if (!diagList.length) { $('diagPick').hidden = true; $('diagMessage').textContent = 'Tally has no voucher of that type on that date.'; return; }
+      const got = await api.diagVouchers($('diagDate').value, $('diagType').value);
+      diagList = got.vouchers;
+      const how = got.method === 'daybook' ? ' (read from the Day Book)' : '';
+      if (!diagList.length) {
+        $('diagPick').hidden = true;
+        $('diagMessage').textContent = !got.onDay
+          ? `Tally sent no vouchers at all for ${dmy($('diagDate').value)}${how}. Pick the date the vouchers carry in Tally (the statement's date), which can differ from the day they were posted.${got.firstError ? ` Tally said: ${got.firstError}` : ''}`
+          : `Tally has ${got.onDay} voucher(s) on ${dmy($('diagDate').value)}, but none of type "${$('diagType').value}". Types on that date: ${got.types.join(', ') || 'none named'}. Clear the voucher type, or type one of these, and read again.`;
+        return;
+      }
       const opts = diagList.map((v, i) => `<option value="${i}">${esc(vchLabel(v))}</option>`).join('');
       $('diagA').innerHTML = opts; $('diagB').innerHTML = opts;
       if (diagList.length > 1) $('diagB').value = '1';
       $('diagPick').hidden = false;
-      $('diagMessage').textContent = `${diagList.length} voucher(s) read. Pick the two and press Compare.`;
+      $('diagMessage').textContent = `${diagList.length} voucher(s) read${how}. Pick the two and press Compare.`;
     } catch (err) { $('diagPick').hidden = true; $('diagMessage').textContent = err.message; }
   });
   $('diagCompare').addEventListener('click', () => {
