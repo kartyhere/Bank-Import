@@ -219,7 +219,12 @@ function saveReco(bank, data) {
   fs.writeFileSync(recoFile(bank), JSON.stringify(data));
   return data;
 }
-handle('reco:get', async (bank) => loadReco(bank));
+// A result saved by an older version has the balance figures in place of the totals check: work the check out again.
+handle('reco:get', async (bank) => {
+  const data = loadReco(bank);
+  if (data.result && data.result.summary && !data.result.totals) data.result = { ...data.result, totals: Reco.totals(data.result.summary) };
+  return data;
+});
 handle('reco:openStatement', async (bank) => {
   const pick = await dialog.showOpenDialog(win, {
     title: 'Open the bank statement for the reconciliation',
@@ -240,16 +245,13 @@ handle('reco:run', async (bank, from, to) => {
   const s = loadSettings();
   const ledger = ledgerFor(s, b);
   if (!ledger) throw new Error(`Set the Tally bank ledger for ${bankName(s, b)} in Settings first.`);
-  const total = dates.length + 2;
+  const total = dates.length + 1;
   progress('reco', 0, total, 'Connecting to Tally…');
   const fetched = await Tally.fetchBankEntries(s, ledger, dates, { onDay: (done, n, day) => progress('reco', done + 1, total, `Reading Tally: date ${done + 1} of ${n} (${day.split('-').reverse().join('/')})`) });
-  progress('reco', dates.length + 1, total, 'Reading the ledger balance…');
-  let tallyClosing = null; let balanceError = '';
-  try { tallyClosing = Tally.readLedgerBalance(await Tally.ask(s, Tally.ledgerBalanceRequest(s.company, fetched.ledger, to)), fetched.ledger); } catch (e) { balanceError = e.message; }
   const lines = data.statement.lines.filter((l) => l.date >= from && l.date <= to);
   const outside = data.statement.lines.length - lines.length;
   const r = Reco.reconcile(lines, fetched.entries, { from, to });
-  const result = { ...r, balances: Reco.balances(r.summary, tallyClosing), balanceError, outside, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  const result = { ...r, totals: Reco.totals(r.summary), outside, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
   progress('reco', total, total, `Done: ${r.pairs.length} matched`);
   return saveReco(b, { statement: data.statement, result });
 });

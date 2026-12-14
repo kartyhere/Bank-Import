@@ -1,6 +1,7 @@
 'use strict';
 // Bank reconciliation: the bank statement's lines (money in and out) set against the bank ledger's entries in Tally
-// for a period, matched line by line, with a reconciliation of the two closing balances. Read only: nothing is
+// for a period, matched line by line: every statement row should be in Tally, and the statement's total for the period
+// should match Tally's total for the same dates (opening and closing balances are not used). Read only: nothing is
 // written to Tally. Amounts are in paise; money into the bank is positive, money out negative, on both sides.
 const { hasUtr } = require('./match.cjs');
 
@@ -61,20 +62,10 @@ function reconcile(lines, entries, { from = '', to = '' } = {}) {
   const neg = (list) => list.filter((x) => x.amount < 0);
   const group = (list) => ({ count: list.length, amount: sum(list) });
 
-  // Balances: the statement's own running balance (when it has one), in date order.
-  let bankOpening = null; let bankClosing = null;
-  const withBal = S.filter((s) => s.balance != null);
-  if (withBal.length) {
-    const first = S[0]; const last = S[S.length - 1];
-    const newestFirst = first.date > last.date;
-    const chrono = newestFirst ? [...withBal].reverse() : withBal;
-    bankOpening = chrono[0].balance - chrono[0].amount;
-    bankClosing = chrono[chrono.length - 1].balance;
-  }
   return {
     from, to, statement: S, tally: T, pairs,
     summary: {
-      statement: { count: S.length, in: sum(pos(S)), out: sum(neg(S)), net: sum(S), opening: bankOpening, closing: bankClosing },
+      statement: { count: S.length, in: sum(pos(S)), out: sum(neg(S)), net: sum(S) },
       tally: { count: T.length, in: sum(pos(T)), out: sum(neg(T)), net: sum(T) },
       matched: { count: pairs.length, amount: sum(S.filter((s) => usedS.has(s.id))) },
       bankInNotTally: group(pos(sOpen)),   // credits in the bank, not entered in Tally (receipts to enter)
@@ -85,22 +76,23 @@ function reconcile(lines, entries, { from = '', to = '' } = {}) {
   };
 }
 
-// The reconciliation statement: from Tally's closing balance to the bank's, through the unmatched items.
-// tallyClosing: money in the bank as per Tally (a debit balance, positive). Returns null figures when not known.
-function balances(summary, tallyClosing) {
+// The check: is every statement row in Tally, and does the statement's total match Tally's total for the same dates?
+// Money in and money out are compared on their own as well as the net. The difference is made up of the unmatched
+// items: statement net - Tally net = bank-only items - Tally-only items (matched pairs have the same amount).
+function totals(summary) {
   const sm = summary;
-  const unmatched = sm.bankInNotTally.amount + sm.bankOutNotTally.amount - sm.tallyInNotBank.amount - sm.tallyOutNotBank.amount;
-  const known = tallyClosing != null && Number.isFinite(tallyClosing);
-  const worked = known ? tallyClosing + unmatched : null;
-  const bank = sm.statement.closing;
-  return {
-    tallyClosing: known ? tallyClosing : null,
-    tallyOpening: known ? tallyClosing - sm.tally.net : null,
-    bankClosing: bank, bankOpening: sm.statement.opening,
-    workedBank: worked,
-    difference: worked != null && bank != null ? bank - worked : null,
-    movementDifference: sm.statement.net - sm.tally.net
+  const side = (st, ta) => ({ statement: st, tally: ta, difference: st - ta });
+  const missing = sm.bankInNotTally.count + sm.bankOutNotTally.count;
+  const t = {
+    in: side(sm.statement.in, sm.tally.in),
+    out: side(-sm.statement.out, -sm.tally.out),
+    net: side(sm.statement.net, sm.tally.net),
+    rows: { total: sm.statement.count, inTally: sm.statement.count - missing, missing }
   };
+  t.allRowsIn = missing === 0;
+  t.totalsMatch = t.in.difference === 0 && t.out.difference === 0;
+  t.ok = t.allRowsIn && t.totalsMatch;
+  return t;
 }
 
 // ---------- Excel ----------
@@ -114,7 +106,7 @@ function recoWorkbook(result, { bank = '', ledger = '', fileName = '' } = {}) {
     sheet['!cols'] = widths.map((wch) => ({ wch }));
     XLSX.utils.book_append_sheet(book, sheet, name);
   };
-  const sm = result.summary; const b = result.balances;
+  const sm = result.summary; const t = result.totals || totals(sm);
   const sById = new Map(result.statement.map((s) => [s.id, s]));
   const tById = new Map(result.tally.map((t) => [t.id, t]));
   const pairOfS = new Map(result.pairs.map((p) => [p.s, p]));
@@ -126,20 +118,25 @@ function recoWorkbook(result, { bank = '', ledger = '', fileName = '' } = {}) {
     ['Tally bank ledger', ledger],
     ['Statement file', fileName],
     [],
-    ['', 'Amount'],
-    ['Balance as per Tally', rupees(b.tallyClosing)],
-    [`Add: credits in the bank, not in Tally (${sm.bankInNotTally.count})`, rupees(sm.bankInNotTally.amount)],
-    [`Less: debits in the bank, not in Tally (${sm.bankOutNotTally.count})`, rupees(-sm.bankOutNotTally.amount)],
-    [`Less: receipts in Tally, not yet credited by the bank (${sm.tallyInNotBank.count})`, rupees(sm.tallyInNotBank.amount)],
-    [`Add: payments in Tally, not yet debited by the bank (${sm.tallyOutNotBank.count})`, rupees(-sm.tallyOutNotBank.amount)],
-    ['Balance as per bank (worked out)', rupees(b.workedBank)],
-    ['Balance as per the bank statement', rupees(b.bankClosing)],
-    ['Difference left', rupees(b.difference)],
+    ['', 'Statement', 'Tally', 'Difference'],
+    ['Money in (statement credits, Tally Dr)', rupees(t.in.statement), rupees(t.in.tally), rupees(t.in.difference)],
+    ['Money out (statement debits, Tally Cr)', rupees(t.out.statement), rupees(t.out.tally), rupees(t.out.difference)],
+    ['Net total for the period', rupees(t.net.statement), rupees(t.net.tally), rupees(t.net.difference)],
+    [],
+    ['Statement rows entered in Tally', `${t.rows.inTally} of ${t.rows.total}`],
+    ['Result', t.ok ? 'Every statement row is in Tally and the totals match' : [t.allRowsIn ? '' : `${t.rows.missing} statement row(s) not in Tally`, t.totalsMatch ? '' : 'the totals differ'].filter(Boolean).join('; ')],
+    [],
+    ['The difference is made up of', 'Count', 'Amount'],
+    ['Credits in the bank, not in Tally', sm.bankInNotTally.count, rupees(sm.bankInNotTally.amount)],
+    ['Debits in the bank, not in Tally', sm.bankOutNotTally.count, rupees(sm.bankOutNotTally.amount)],
+    ['Receipts in Tally, not in the bank', sm.tallyInNotBank.count, rupees(-sm.tallyInNotBank.amount)],
+    ['Payments in Tally, not in the bank', sm.tallyOutNotBank.count, rupees(-sm.tallyOutNotBank.amount)],
+    ['Difference', '', rupees(t.net.difference)],
     [],
     ['Statement lines', sm.statement.count],
     ['Tally entries', sm.tally.count],
     ['Matched pairs', sm.matched.count]
-  ], [62, 18]);
+  ], [44, 18, 18, 14]);
   add('Statement', [['Txn date', 'Description', 'Ref / cheque no.', 'UTR (last 6)', 'Debit', 'Credit', 'Balance', 'Status', 'Matched with'],
     ...result.statement.map((s) => { const p = pairOfS.get(s.id); const t = p && tById.get(p.t); return [dmy(s.date), s.description, s.ref, s.utr, s.amount < 0 ? rupees(-s.amount) : '', s.amount > 0 ? rupees(s.amount) : '', rupees(s.balance), p ? `Matched (${p.how})` : (s.amount > 0 ? 'Credit not in Tally' : 'Debit not in Tally'), t ? `${vch(t)} ${dmy(t.date)}` : '']; })],
   [11, 60, 22, 12, 14, 14, 16, 22, 30]);
@@ -153,4 +150,4 @@ function recoWorkbook(result, { bank = '', ledger = '', fileName = '' } = {}) {
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { reconcile, balances, periodDays, recoWorkbook, MATCH_WINDOW_DAYS };
+module.exports = { reconcile, totals, periodDays, recoWorkbook, MATCH_WINDOW_DAYS };

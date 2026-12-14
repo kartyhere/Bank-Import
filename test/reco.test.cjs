@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const XLSX = require('xlsx');
-const { reconcile, balances, periodDays, recoWorkbook } = require('../src/reco.cjs');
+const { reconcile, totals, periodDays, recoWorkbook } = require('../src/reco.cjs');
 const { readLines, toBalance } = require('../src/statement.cjs');
 
 const line = (date, amount, extra = {}) => ({ row: 1, date, description: '', ref: '', utr: '', balance: null, amount, ...extra });
@@ -46,25 +46,25 @@ test('reconcile does not match a different direction, amount, or a date more tha
   assert.equal(r.pairs.length, 0);
 });
 
-test('statement balances: opening and closing from the running balance, newest first or oldest first', () => {
-  const asc = [line('2026-12-10', 100000, { balance: 600000 }), line('2026-12-11', -20000, { balance: 580000 })];
-  const a = reconcile(asc, []).summary.statement;
-  assert.equal(a.opening, 500000); assert.equal(a.closing, 580000);
-  const b = reconcile([...asc].reverse(), []).summary.statement;
-  assert.equal(b.opening, 500000); assert.equal(b.closing, 580000);
-});
-
-test('balances work from Tally to the bank through the unmatched items', () => {
+test('totals: every statement row in Tally, and the statement total against Tally\'s total for the same dates', () => {
   const lines = [line('2026-12-10', 150000, { utr: '111111', balance: 1150000 }), line('2026-12-11', -5900, { balance: 1144100 })];
   const entries = [entry('2026-12-10', 150000, { narration: 'UPI 600000111111' }), entry('2026-12-10', 99900), entry('2026-12-11', -70000)];
   const r = reconcile(lines, entries);
-  // Tally closing = bank closing - bank-only + Tally-only = 11441 + 59 + 999 - 700
-  const b = balances(r.summary, 1179900);
-  assert.equal(b.workedBank, 1144100);
-  assert.equal(b.difference, 0);
-  assert.equal(b.bankClosing, 1144100);
-  assert.equal(balances(r.summary, null).difference, null);
-  assert.equal(balances(r.summary, 1180000).difference, -100);
+  assert.equal(r.summary.statement.opening, undefined);
+  const t = totals(r.summary);
+  assert.deepEqual(t.rows, { total: 2, inTally: 1, missing: 1 });
+  assert.equal(t.allRowsIn, false); assert.equal(t.totalsMatch, false); assert.equal(t.ok, false);
+  assert.deepEqual(t.in, { statement: 150000, tally: 249900, difference: -99900 });
+  assert.deepEqual(t.out, { statement: 5900, tally: 70000, difference: -64100 });
+  assert.deepEqual(t.net, { statement: 144100, tally: 179900, difference: -35800 });
+  // The difference is made up of the unmatched items.
+  const sm = r.summary;
+  assert.equal(sm.bankInNotTally.amount + sm.bankOutNotTally.amount - sm.tallyInNotBank.amount - sm.tallyOutNotBank.amount, t.net.difference);
+  const all = totals(reconcile(lines, [entries[0], entry('2026-12-11', -5900)]).summary);
+  assert.equal(all.ok, true); assert.equal(all.net.difference, 0);
+  // Every row in Tally, but Tally has one more entry: the totals differ.
+  const extra = totals(reconcile(lines, [entries[0], entry('2026-12-11', -5900), entry('2026-12-11', 1000)]).summary);
+  assert.equal(extra.allRowsIn, true); assert.equal(extra.totalsMatch, false); assert.equal(extra.in.difference, -1000);
 });
 
 test('readLines reads money in and out and the balance column', () => {
@@ -83,9 +83,11 @@ test('readLines reads money in and out and the balance column', () => {
 
 test('recoWorkbook has the reconciliation, both sides and the matched pairs', () => {
   const r = reconcile([line('2026-12-10', 150000, { utr: '111111', balance: 1150000 })], [entry('2026-12-10', 150000, { narration: 'UPI 600000111111' })], { from: '2026-12-10', to: '2026-12-10' });
-  const result = { ...r, balances: balances(r.summary, 1150000) };
+  const result = { ...r, totals: totals(r.summary) };
   const book = XLSX.read(recoWorkbook(result, { bank: 'Test bank', ledger: 'Test Bank' }), { type: 'buffer' });
   assert.deepEqual(book.SheetNames, ['Reconciliation', 'Statement', 'Tally', 'Matched']);
   const rows = XLSX.utils.sheet_to_json(book.Sheets.Reconciliation, { header: 1 });
-  assert.deepEqual(rows.find((x) => x[0] === 'Difference left'), ['Difference left', 0]);
+  assert.deepEqual(rows.find((x) => x[0] === 'Net total for the period'), ['Net total for the period', 1500, 1500, 0]);
+  assert.deepEqual(rows.find((x) => x[0] === 'Statement rows entered in Tally'), ['Statement rows entered in Tally', '1 of 1']);
+  assert.ok(!rows.some((x) => /balance/i.test(String(x[0]))));
 });

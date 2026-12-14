@@ -243,6 +243,10 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .reco-statement tr.total.ok td.num { color: var(--ok); }
 .reco-statement tr.total.bad td.num { color: var(--bad); }
 .reco-statement .hint { margin: 0; }
+.reco-statement th { padding: 7px 12px 5px; font-size: 11.5px; font-weight: 500; color: var(--muted); text-align: left; border-bottom: 1px solid var(--line); }
+.reco-statement th.num { text-align: right; }
+.reco-statement tr.sub td { color: var(--muted); font-size: 11.5px; }
+.ok-text { color: var(--ok); }
 button.link { background: none; border: 0; box-shadow: none; padding: 0 2px; color: var(--accent); font-size: 12px; font-weight: 500; }
 button.link:hover:not(:disabled) { background: none; border: 0; text-decoration: underline; }
 /* The two tables get the screen: the bar and the split together are one screen tall,

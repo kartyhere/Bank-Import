@@ -803,44 +803,43 @@
   function recoSummary() {
     const r = reco.result; const el = $('recoSummary');
     if (!r) { el.hidden = true; el.innerHTML = ''; return; }
-    const sm = r.summary; const b = r.balances;
-    const known = (v) => v != null;
+    const sm = r.summary; const t = r.totals;
     const card = (tone, label, value, small, kind = '') => `<div class="card ${tone} ${kind}"><span><i class="pip" aria-hidden="true"></i>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(small)}</small></div>`;
     const byHow = (h) => r.pairs.filter((p) => p.how === h).length;
-    const left = sm.bankInNotTally.count + sm.bankOutNotTally.count + sm.tallyInNotBank.count + sm.tallyOutNotBank.count;
-    const diff = b.difference;
+    const signed = (p) => `${p < 0 ? '− ' : ''}${money(Math.abs(p))}`;
     let html = '<div class="reco-cards">'
-      + card('c-blue', `Statement closing on ${dmy(r.to)}`, known(b.bankClosing) ? money(b.bankClosing) : 'Not in the file', `${sm.statement.count} line(s) · in ${money(sm.statement.in)} · out ${money(-sm.statement.out)}`)
-      + card('c-purple', `Tally closing on ${dmy(r.to)}`, known(b.tallyClosing) ? money(b.tallyClosing) : 'Not read', `${sm.tally.count} entr${sm.tally.count === 1 ? 'y' : 'ies'} · Dr ${money(sm.tally.in)} · Cr ${money(-sm.tally.out)}`)
-      + card('c-green', 'Matched pairs', String(sm.matched.count), `cheque no. ${byHow('Cheque no.')} · UTR ${byHow('UTR')} · amount and date ${byHow('Amount and date')}`, 'ok')
-      + card(diff === 0 ? 'c-green' : 'c-red', 'Difference left', known(diff) ? money(diff) : '–', left ? `${left} item(s) not matched` : 'Everything matched', known(diff) ? (diff === 0 ? 'ok' : 'bad') : 'muted')
+      + card(t.allRowsIn ? 'c-green' : 'c-red', 'Statement rows in Tally', `${t.rows.inTally} of ${t.rows.total}`, t.allRowsIn ? 'Every row is entered' : `${t.rows.missing} row(s) not in Tally`, t.allRowsIn ? 'ok' : 'bad')
+      + card(t.totalsMatch ? 'c-green' : 'c-red', 'Totals', t.totalsMatch ? 'Match' : `Differ by ${signed(t.net.difference)}`, t.totalsMatch ? 'Money in and out are the same in both' : [t.in.difference ? `in ${signed(t.in.difference)}` : '', t.out.difference ? `out ${signed(t.out.difference)}` : ''].filter(Boolean).join(' · '), t.totalsMatch ? 'ok' : 'bad')
+      + card('c-blue', 'Statement total', signed(t.net.statement), `${sm.statement.count} row(s) · in ${money(t.in.statement)} · out ${money(t.out.statement)}`)
+      + card('c-purple', 'Tally total, same dates', signed(t.net.tally), `${sm.tally.count} entr${sm.tally.count === 1 ? 'y' : 'ies'} · Dr ${money(t.in.tally)} · Cr ${money(t.out.tally)}`)
       + '</div>';
-    const row = (label, n, amount, show, sign, cls = '') => `<tr class="${cls}"><td>${esc(label)}${n != null ? ` <span class="hint">(${n})</span>` : ''}${show && n ? ` <button type="button" class="link" data-show="${show}">Show</button>` : ''}</td><td class="num">${amount == null ? '–' : `${sign || ''}${money(amount)}`}</td></tr>`;
-    html += `<table class="reco-statement"><caption>Reconciliation for ${esc(dmy(r.from))} to ${esc(dmy(r.to))} · ${esc(r.ledger)}</caption><tbody>`
-      + row('Balance as per Tally', null, b.tallyClosing)
-      + row('Add: credits in the bank, not in Tally', sm.bankInNotTally.count, sm.bankInNotTally.amount, 'bankIn', '+ ')
-      + row('Less: debits in the bank, not in Tally', sm.bankOutNotTally.count, -sm.bankOutNotTally.amount, 'bankOut', '− ')
-      + row('Less: receipts in Tally, not yet credited by the bank', sm.tallyInNotBank.count, sm.tallyInNotBank.amount, 'tallyIn', '− ')
-      + row('Add: payments in Tally, not yet debited by the bank', sm.tallyOutNotBank.count, -sm.tallyOutNotBank.amount, 'tallyOut', '+ ')
-      + row('Balance as per bank, worked out', null, b.workedBank, '', '', 'sub')
-      + row('Balance as per the bank statement', null, b.bankClosing)
-      + row('Difference left', null, diff, '', '', `total ${known(diff) ? (diff === 0 ? 'ok' : 'bad') : ''}`)
+    const line = (label, a, b, d, cls = '') => `<tr class="${cls}"><td>${esc(label)}</td><td class="num">${a}</td><td class="num">${b}</td><td class="num">${d}</td></tr>`;
+    const dev = (label, n, amount, show) => `<tr><td>${esc(label)} <span class="hint">(${n})</span>${n ? ` <button type="button" class="link" data-show="${show}">Show</button>` : ''}</td><td></td><td></td><td class="num">${n ? signed(amount) : '–'}</td></tr>`;
+    const diffCls = (v) => (v === 0 ? 'ok' : 'bad');
+    html += `<table class="reco-statement"><caption>Check for ${esc(dmy(r.from))} to ${esc(dmy(r.to))} · ${esc(r.ledger)}</caption>`
+      + '<thead><tr><th></th><th class="num">Statement</th><th class="num">Tally</th><th class="num">Difference</th></tr></thead><tbody>'
+      + line('Money in (credits, Dr)', money(t.in.statement), money(t.in.tally), signed(t.in.difference))
+      + line('Money out (debits, Cr)', money(t.out.statement), money(t.out.tally), signed(t.out.difference))
+      + line('Net total', signed(t.net.statement), signed(t.net.tally), signed(t.net.difference), `total ${diffCls(t.net.difference)}`)
+      + `<tr class="sub"><td colspan="4">The difference is made up of</td></tr>`
+      + dev('Credits in the bank, not in Tally', sm.bankInNotTally.count, sm.bankInNotTally.amount, 'bankIn')
+      + dev('Debits in the bank, not in Tally', sm.bankOutNotTally.count, sm.bankOutNotTally.amount, 'bankOut')
+      + dev('Receipts in Tally, not in the bank', sm.tallyInNotBank.count, -sm.tallyInNotBank.amount, 'tallyIn')
+      + dev('Payments in Tally, not in the bank', sm.tallyOutNotBank.count, -sm.tallyOutNotBank.amount, 'tallyOut')
       + '</tbody></table>';
     const notes = [];
-    if (r.balanceError) notes.push(`<span class="warn">Could not read the ledger balance from Tally: ${esc(r.balanceError)}</span>`);
-    if (!known(b.bankClosing)) notes.push('The statement has no balance column, so its closing balance is not known.');
+    if (t.ok) notes.push('<span class="ok-text">Every statement row is in Tally and the totals match.</span>');
     if (r.outside) notes.push(`${r.outside} statement line(s) outside ${dmy(r.from)} to ${dmy(r.to)} were left out.`);
-    if (known(diff) && diff !== 0) notes.push('A difference left usually means an unmatched item from before this period, or an entry with a different amount in Tally than in the bank.');
     const gapN = brsGap(r).size;
     if (gapN) notes.push(`<span class="warn">${gapN} Tally entr${gapN === 1 ? 'y is' : 'ies are'} marked "Not in Tally BRS": the bank details have no payment mode, so Tally's own bank reconciliation leaves ${gapN === 1 ? 'it' : 'them'} out. Open ${gapN === 1 ? 'it' : 'each one'} in Tally and save once (Enter through to the end); receipts posted from 0.9.8 on are not affected.</span>`);
-    notes.push(`Matched by cheque number, then UTR, then the same amount within 3 days. Read only: nothing was written to Tally.`);
+    notes.push(`${sm.matched.count} matched: by cheque number ${byHow('Cheque no.')}, by UTR ${byHow('UTR')}, by the same amount within 3 days ${byHow('Amount and date')}. Opening and closing balances are not used. Read only: nothing was written to Tally.`);
     html += `<p class="hint">${notes.join(' ')}</p>`;
     el.innerHTML = html; el.hidden = false;
   }
   function showReco() {
     const st = reco.statement;
     $('recoInfo').textContent = st
-      ? `${st.fileName} · ${st.sheets && st.sheets.length > 1 ? `${st.sheets.length} sheets joined` : `sheet "${st.sheet}", table starts on row ${st.headingRow}`} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}${st.hasBalance ? '' : ' · no balance column'}`
+      ? `${st.fileName} · ${st.sheets && st.sheets.length > 1 ? `${st.sheets.length} sheets joined` : `sheet "${st.sheet}", table starts on row ${st.headingRow}`} · ${st.lines.length} line(s), dated ${dmy(st.from)} to ${dmy(st.to)}`
       : `Open the ${recoBankLabel()} statement, pick the period, then reconcile it with Tally. Both credits and debits are matched.`;
     $('recoSplit').hidden = !st;
     $('recoBar').hidden = !st;

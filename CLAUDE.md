@@ -40,9 +40,11 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   first match wins, else the default `<bank>TransactionType`. Progress goes to the page on the `progress` IPC event;
   posting always passes through the confirmation pop-up.
 - Bank reconciliation (read only): `src/reco.cjs` (`periodDays` max 31, `reconcile` matching cheque no. → UTR →
-  amount within 3 days, `balances`, `recoWorkbook`), `readLines` in `src/statement.cjs` (in and out, balance column),
-  `fetchBankEntries` and `ledgerBalanceRequest` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
-  `<userData>/reco/<bank>.json`. The sidebar has sections (`navDaily`, `navReco`), no list of dates.
+  amount within 3 days, `totals`, `recoWorkbook`), `readLines` in `src/statement.cjs` (in and out, balance column),
+  `fetchBankEntries` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
+  `<userData>/reco/<bank>.json`. The check (karty, 14 Dec 2026): every statement row in Tally, and the statement's
+  total for the period against Tally's total for the same dates; opening and closing balances are not used (the
+  ledger balance is no longer read). The sidebar has sections (`navDaily`, `navReco`), no list of dates.
   Layout (karty, 12 Dec 2026): `#recoBar` + `#recoSplit` are one screen tall (`calc(100vh - 70px)`) so the summary
   scrolls away; tables scroll on their own (`overscroll-behavior: contain`) and a wheel handler on `#recoSplit` scrolls
   the page first until the hovered side is fully in view. `#recoFocus` toggles `.reco-focus` (hides the summary).

@@ -1,3 +1,12 @@
+# 0.14.0 — Reconciliation checks rows and totals, not balances
+- The reconciliation no longer uses the statement's opening and closing balance or Tally's closing balance (karty,
+  14 Dec). It checks two things: that every statement row is entered in Tally, and that the statement's total for the
+  period matches Tally's total for the same dates.
+- The summary shows statement rows in Tally (for example 4 of 5), whether the totals match, and money in, money out
+  and the net total for both sides with the difference. Under it, the difference is made up of the four unmatched
+  groups, each with its count, amount and Show button, as before.
+- Tally's ledger balance is no longer read, so a reconciliation asks Tally one question fewer. The Excel file's
+  Reconciliation sheet has the same check. A result saved by an older version is shown with the new check.
 # 0.13.0 — Reference or cheque number in the narration, for lines found by search
 - Some statement descriptions say too little, and the transfer's reference is only in the Ref No./Cheque No. column
   (karty, 14 Dec). Search the statement on the date page, then press Add Ref/Cheque no. to narration: lines containing

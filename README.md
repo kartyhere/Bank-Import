@@ -48,8 +48,8 @@ page; ‹ › and *Change date* move between dates. The sidebar has the sections
 
 Read only: nothing is written to Tally. Pick the bank, *Open statement* (`.xlsx`, `.xls` or `.csv`; money in and out
 are both read, with the balance column when there is one), check the From and To dates (they start at the statement's
-own dates, 31 days at most) and press *Reconcile with Tally*. Tally is read **one date at a time**, never a range, and
-the bank ledger's closing balance on the To date is read on its own.
+own dates, 31 days at most) and press *Reconcile with Tally*. Tally is read **one date at a time**, never a range.
+Opening and closing balances are not used.
 
 - Left: the statement lines (date, description, ref/UTR, debit, credit). Right: Tally's bank ledger entries (date,
   voucher no. and type, ledger, narration shortened with the full text on hover, instrument no., Dr in, Cr out).
@@ -58,9 +58,10 @@ the bank ledger's closing balance on the To date is read on its own.
   are greyed; click one to light up its pair on the other side. Unmatched rows have an orange edge.
 - Filters on each side: description, ref/UTR, amount, in or out, matched or not; and on the Tally side voucher no.,
   ledger or voucher type, amount, narration.
-- The reconciliation: balance as per Tally, add/less the four unmatched groups (credits and debits in the bank not in
-  Tally, receipts and payments in Tally not in the bank yet), the worked-out bank balance, the statement's closing
-  balance and the difference left. *Show* filters a side to that group.
+- The check: how many statement rows are in Tally, and the statement's money in, money out and net total for the
+  period next to Tally's for the same dates, with the difference. The difference is made up of the four unmatched
+  groups (credits and debits in the bank not in Tally, receipts and payments in Tally not in the bank), each with its
+  count and amount. *Show* filters a side to that group.
 - *Save as Excel*: Reconciliation, Statement, Tally and Matched sheets.
 - *Not in Tally BRS* on a Tally entry: its bank details have no payment mode, so Tally's own bank reconciliation
   leaves it out. Receipts posted by versions before 0.9.8 look like this; open each in Tally and save it once.

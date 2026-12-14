@@ -301,7 +301,10 @@ tally.listen(0, '127.0.0.1', () => {
       const rr = await js(`({ s: [...document.querySelectorAll('#recoSTable tbody .pill')].map((p) => p.textContent).join(','), t: [...document.querySelectorAll('#recoTTable tbody .pill')].map((p) => p.textContent).join(','), cards: [...document.querySelectorAll('#recoSummary .card strong')].map((e) => e.textContent).join('|'), msg: document.getElementById('recoMessage').textContent })`);
       if (rr.s !== 'Matched,Matched,Matched,Matched,Not in Tally') return fail(`reco statement ${JSON.stringify(rr)}`);
       if (rr.t !== 'Matched,Not in bank,Matched,Matched,Matched,Not in bank') return fail(`reco tally ${JSON.stringify(rr)}`);
-      if (rr.cards !== '₹8,741.00|₹9,099.00|4|₹0.00') return fail(`reco cards ${rr.cards}`);
+      if (rr.cards !== '4 of 5|Differ by − ₹358.00|− ₹1,259.00|− ₹901.00') return fail(`reco cards ${rr.cards}`);
+      if (recoReqs.some((b) => /BRCLedgerBalance/.test(b))) return fail('reconciliation still reads the ledger balance');
+      const made = await js(`[...document.querySelectorAll('#recoSummary table tbody tr')].map((tr) => [...tr.cells].map((c) => c.textContent.trim()).filter(Boolean).join(' ')).join(' / ')`);
+      if (/balance/i.test(made) || !/Net total − ₹1,259.00 − ₹901.00 − ₹358.00/.test(made) || !/Debits in the bank, not in Tally \(1\) Show − ₹59.00/.test(made)) return fail(`reco check table ${made}`);
       // P1's bank details have no payment mode while the posted receipts have one: flagged.
       const gap = await js(`[...document.querySelectorAll('#recoTTable small.brs-gap')].map((e) => e.closest('td').querySelector('b').textContent).join(',') + '|' + /Not in Tally BRS/.test(document.getElementById('recoSummary').textContent)`);
       if (gap !== 'P1|true') return fail(`not in Tally BRS flag ${gap}`);
@@ -354,13 +357,14 @@ tally.listen(0, '127.0.0.1', () => {
       const rb = XLSX.read(fs.readFileSync(out), { type: 'buffer' });
       if (rb.SheetNames.join('|') !== 'Reconciliation|Statement|Tally|Matched') return fail(`reco workbook ${rb.SheetNames.join('|')}`);
       const recoSheet = XLSX.utils.sheet_to_json(rb.Sheets.Reconciliation, { header: 1 });
-      const diffRow = recoSheet.find((r) => r[0] === 'Difference left');
-      if (!diffRow || diffRow[1] !== 0) return fail(`reco workbook difference ${JSON.stringify(diffRow)}`);
+      const diffRow = recoSheet.find((r) => r[0] === 'Net total for the period');
+      if (!diffRow || diffRow[3] !== -358) return fail(`reco workbook difference ${JSON.stringify(diffRow)}`);
+      if (recoSheet.some((r) => /balance/i.test(String(r[0] || '')))) return fail('reco workbook still has balance rows');
       if (requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length !== writesBefore) return fail('reconciliation wrote to Tally');
       await js(`document.getElementById('navDaily').click()`);
       if (await js(`document.getElementById('dailyView').hidden || !document.getElementById('recoView').hidden`)) return fail('back to Daily check');
       if (process.env.SHOT_SET) { await js(`document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
-      console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back; reconciliation 4 matched, difference 0, read only`);
+      console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back; reconciliation 4 matched, 4 of 5 rows in Tally, totals differ by 358, read only`);
       app.exit(0);
     } catch (err) { fail(err.message); }
   }));
