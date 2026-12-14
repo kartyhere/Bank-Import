@@ -51,8 +51,8 @@ async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
   const missing = Post.missingSettings(cfg);
   if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
   const { s, company, bankL, targetL, vt } = await Post.tallySetup(settings, cfg, { tally });
-  if (!(await Post.isBankLedger(s, targetL, { tally }))) {
-    throw new Error(`"${targetL.name}" is not under a bank group in Tally, so Tally does not change these receipts when they are saved. There is nothing for this fix to put right.`);
+  if (!(await Post.postsInterBank(s, bankL, targetL, { tally }))) {
+    throw new Error(`"${bankL.name}" with "${targetL.name}" is not in Settings › Post as Inter Bank Transfer, and "${targetL.name}" is not under a bank group in Tally. Add the pair there first.`);
   }
   const got = await Tally.fetchFullVouchers(s, day, { tally });
   const setup = { bankLedger: bankL.name, targetLedger: targetL.name };

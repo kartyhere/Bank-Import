@@ -203,6 +203,12 @@ async function tallySetup(settings, cfg, { tally = Tally.ask } = {}) {
   if (vt.parent && !/receipt/i.test(vt.parent) && !/receipt/i.test(vt.name)) throw new Error(`The voucher type "${vt.name}" is not a Receipt type in Tally (it is under "${vt.parent}").`);
   return { s, company, bankL, targetL, vt };
 }
+// Are receipts from this bank ledger to this ledger posted as Tally saves them (Inter Bank Transfer by NEFT)? When the
+// pair is listed in Settings, or the ledger is under one of Tally's bank groups. Read only.
+async function postsInterBank(s, bankL, targetL, { tally = Tally.ask } = {}) {
+  if (Tally.pairListed(s.interBankPairs, bankL.name, targetL.name)) return true;
+  return isBankLedger(s, targetL, { tally });
+}
 // Is this ledger under one of Tally's bank groups (directly or through sub-groups)? Read only.
 async function isBankLedger(s, ledger, { tally = Tally.ask } = {}) {
   if (!ledger || !ledger.group) return false;
@@ -237,11 +243,11 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   if (!autoNumber && toPost.length && !nextSerial(lastSerial)) {
     throw new Error(`Tally has no "${vt.name}" voucher with a number from ${shiftDay(last.to, -LOOK_BACK_DAYS)} to ${last.to} to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
-  // When the ledger the entries go to is itself a bank ledger in Tally (as karty's Suspense A/c. (SBI) is), Tally turns
-  // the line into an Inter Bank Transfer by NEFT, with that ledger as payment favouring and bank party, when the voucher
-  // is saved on its screen. Posted any other way, the line stays out of Tally's bank reconciliation until it is opened
-  // and saved again (Tally's own before and after of one such voucher, karty, 14 Dec 2026). So post it as Tally does.
-  const interBank = await isBankLedger(s, targetL, { tally });
+  // Tally turns the line into an Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and
+  // bank party, when the voucher is saved on its screen. Posted any other way, the line stays out of Tally's bank
+  // reconciliation until it is opened and saved again (Tally's own before and after of one such voucher, karty, 14 Dec
+  // 2026). Their Suspense is a plain ledger, so the pair is listed in Settings; a ledger under a bank group counts too.
+  const interBank = await postsInterBank(s, bankL, targetL, { tally });
   const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
   if (untyped) throw new Error(`${untyped} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`);
   const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
@@ -291,4 +297,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, tallySetup, isBankLedger, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

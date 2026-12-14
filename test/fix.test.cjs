@@ -93,7 +93,12 @@ test('a refused fix stops there and says what Tally said', async () => {
   assert.equal(r.notTried, 1);
 });
 
-test('nothing to fix when the ledger the entries go to is not a bank ledger', async () => {
+test('nothing to fix unless the pair is listed or the ledger is a bank ledger', async () => {
   const { tally } = fakeTally(() => '', { suspenseGroup: 'Suspense A/c' });
-  await assert.rejects(F.plan(settings, 'sbi', '2026-12-12', { tally }), /not under a bank group/);
+  await assert.rejects(F.plan(settings, 'sbi', '2026-12-12', { tally }), /Add the pair there first/);
+  // Listed as a pair in Settings, the same plain ledger is offered for fixing.
+  const day = () => voucher('R1', alloc('e-Fund Transfer'));
+  const t2 = fakeTally(day, { suspenseGroup: 'Suspense A/c' });
+  const p = await F.plan({ ...settings, interBankPairs: [{ bank: 'Test Bank', ledger: 'Test Suspense' }] }, 'sbi', '2026-12-12', { tally: t2.tally });
+  assert.deepEqual(p.fixable.map((r) => r.number), ['R1']);
 });

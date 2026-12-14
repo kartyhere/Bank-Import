@@ -319,3 +319,26 @@ test('when the Cr ledger is not a bank ledger, the set transaction type stays an
   assert.match(xml, /<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE><PAYMENTFAVOURING>/);
   assert.doesNotMatch(xml, /TRANSFERMODE|BANKPARTYNAME/);
 });
+
+test('a bank account and ledger pair in Settings posts as Inter Bank Transfer, though the ledger is not a bank ledger', async () => {
+  const tally = async (_s, xml) => {
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'));
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  const pairs = [{ bank: ' test  bank ', ledger: 'SUSPENSE A/C' }];
+  const p = await P.plan({ ...settings, sbiLastSerial: '', interBankPairs: pairs }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(p.interBank, true);
+  assert.match(P.importEnvelope(p.vouchers, ''), /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Suspense A\/c<\/PAYMENTFAVOURING><BANKPARTYNAME>Suspense A\/c<\/BANKPARTYNAME>/);
+  // Another bank account with the same ledger is not listed.
+  const q = await P.plan({ ...settings, sbiLastSerial: '', interBankPairs: [{ bank: 'Other Bank', ledger: 'Suspense A/c' }] }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(q.interBank, false);
+});
+
+test('pairs are cleaned: both names needed, no repeats, at most 20', () => {
+  const got = T.cleanSettings({ interBankPairs: [{ bank: 'A', ledger: 'B' }, { bank: 'a', ledger: 'b ' }, { bank: 'A' }, null, ...Array.from({ length: 30 }, (_, i) => ({ bank: `X${i}`, ledger: 'Y' }))] }).interBankPairs;
+  assert.deepEqual(got[0], { bank: 'A', ledger: 'B' });
+  assert.equal(got.length, 20);
+});

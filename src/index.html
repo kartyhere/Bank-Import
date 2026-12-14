@@ -175,6 +175,14 @@
       </tbody>
     </table>
     <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
+    <h3>Post as Inter Bank Transfer</h3>
+    <p class="hint">When Tally saves a receipt from a bank account to one of these ledgers, it makes the bank line an Inter Bank Transfer by NEFT, and until then it leaves the receipt out of its bank reconciliation. Receipts from a bank account to a ledger listed here are posted that way, with the ledger as payment favouring and bank party. Type both names exactly as they are in Tally.</p>
+    <div id="interBankPairs" class="rules" aria-label="Bank account and ledger pairs"></div>
+    <div class="utr-add">
+      <label class="field">Bank account (Tally ledger)<input id="ibBank" list="allLedgerList" autocomplete="off" placeholder="For example: SBI Current A/c"></label>
+      <label class="field">Ledger the entries go to<input id="ibLedger" list="allLedgerList" autocomplete="off" placeholder="For example: Suspense A/c"></label>
+      <button id="ibAdd" type="button" class="ghost">Add</button>
+    </div>
     <h3>UTR search in Tally narration</h3>
     <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
     <ol class="utr-rules hint">
@@ -207,8 +215,8 @@
     </div>
     <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
     <div id="diagResult" class="diag-result" hidden></div>
-    <h3>Fix receipts posted before 0.10.3 <span class="hint inline">(changes vouchers in Tally)</span></h3>
-    <p class="hint">Receipts this app posted before 0.10.3 stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
+    <h3>Fix receipts posted earlier <span class="hint inline">(changes vouchers in Tally)</span></h3>
+    <p class="hint">Receipts this app posted before a pair was added under Post as Inter Bank Transfer stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
     <div class="utr-add">
       <label class="field">Bank<select id="fixBank"><option value="sbi">SBI</option><option value="other" id="fixOtherOption">Other bank</option></select></label>
       <label class="field">Date of the receipts in Tally<input id="fixDate" type="date"></label>

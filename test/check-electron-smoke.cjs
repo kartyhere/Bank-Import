@@ -238,7 +238,7 @@ tally.listen(0, '127.0.0.1', () => {
         // Fix receipts posted before 0.10.3: nothing to fix while the Cr ledger is not a bank ledger.
         await js(`(() => { document.getElementById('fixBank').value = 'sbi'; document.getElementById('fixDate').value = '2026-12-10'; document.getElementById('fixRead').click(); })()`); await wait(600);
         const notBank = await js(`document.getElementById('fixMessage').textContent`);
-        if (!/not under a bank group/.test(notBank)) return fail(`fix not-bank ${notBank}`);
+        if (!/not in Settings › Post as Inter Bank Transfer/.test(notBank)) return fail(`fix not-bank ${notBank}`);
         // With the Cr ledger under a bank group, the posted receipt is offered, and only the ticked one is changed after the confirm.
         fixMode = true;
         await js(`document.getElementById('fixRead').click()`); await wait(700);
@@ -261,6 +261,14 @@ tally.listen(0, '127.0.0.1', () => {
         if (!/<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Receipts<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Receipts<\/BANKPARTYNAME>/.test(after)) return fail('fixed voucher bank details');
         if (process.env.SHOT_FIX) { await js(`document.getElementById('fixMessage').scrollIntoView({ block: 'end' })`); await wait(150); fs.writeFileSync(process.env.SHOT_FIX, (await wc.capturePage()).toPNG()); }
         fixMode = false;
+        // Settings › Post as Inter Bank Transfer: a pair typed in is listed and kept with Save.
+        await js(`(() => { document.getElementById('ibBank').value = 'Test Bank'; document.getElementById('ibLedger').value = 'Test Receipts'; document.getElementById('ibAdd').click(); })()`); await wait(100);
+        const pairText = await js(`document.getElementById('interBankPairs').textContent`);
+        if (!/Test Bank → Test Receipts/.test(pairText)) return fail(`pair list ${pairText}`);
+        if (process.env.SHOT_PAIR) { await js(`document.getElementById('ibAdd').scrollIntoView({ block: 'center' })`); await wait(150); fs.writeFileSync(process.env.SHOT_PAIR, (await wc.capturePage()).toPNG()); }
+        await js(`document.getElementById('saveSettings').click()`); await wait(600);
+        const savedPairs = await js(`window.brc.getSettings().then((s) => JSON.stringify(s.interBankPairs))`);
+        if (savedPairs !== '[{"bank":"Test Bank","ledger":"Test Receipts"}]') return fail(`pairs saved ${savedPairs}`);
         await js(`document.getElementById('settings').close()`);
       }
       const writesBefore = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length;

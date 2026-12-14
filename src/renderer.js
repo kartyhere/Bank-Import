@@ -254,15 +254,37 @@
     fields.forEach((f) => { $(f).value = s[f] ?? ''; });
     $('narrationAmount').checked = s.narrationAmount !== false;
     utrLabels = [...(s.utrLabels || [])];
+    ibPairs = [...(s.interBankPairs || [])]; showPairs();
     showUtrLabels();
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
     $('recoOtherOption').textContent = s.otherName || 'Other bank';
     $('fixOtherOption').textContent = s.otherName || 'Other bank';
   }
-  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels });
+  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs });
   // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
   let utrLabels = [];
+  // Settings › Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
+  let ibPairs = [];
+  const ibKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function showPairs() {
+    $('interBankPairs').innerHTML = ibPairs.length
+      ? ibPairs.map((p, i) => `<span class="rule">${esc(p.bank)} → ${esc(p.ledger)}<button type="button" data-remove-pair="${i}" aria-label="Remove ${esc(p.bank)} to ${esc(p.ledger)}">×</button></span>`).join('')
+      : '<span>None yet.</span>';
+  }
+  function addPair() {
+    const bank = $('ibBank').value.replace(/\s+/g, ' ').trim(); const ledger = $('ibLedger').value.replace(/\s+/g, ' ').trim();
+    if (!bank || !ledger) { sayIn('settingsMessage', 'Type both the bank account and the ledger.', 'bad'); return; }
+    if (ibPairs.some((p) => ibKey(p.bank) === ibKey(bank) && ibKey(p.ledger) === ibKey(ledger))) { sayIn('settingsMessage', 'That pair is already listed.', 'bad'); return; }
+    ibPairs.push({ bank, ledger }); $('ibBank').value = ''; $('ibLedger').value = '';
+    showPairs(); sayIn('settingsMessage', 'Added. Press Save to keep it.');
+  }
+  $('ibAdd').addEventListener('click', addPair);
+  $('ibLedger').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPair(); } });
+  $('interBankPairs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove-pair]'); if (!b) return;
+    ibPairs = ibPairs.filter((_, i) => i !== Number(b.dataset.removePair)); showPairs(); sayIn('settingsMessage', 'Removed. Press Save to keep the change.');
+  });
   const BUILT_IN_LABELS = ['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN'];
   function showUtrLabels() {
     $('utrLabels').innerHTML = '<span>Labels:</span>'
@@ -514,7 +536,7 @@
     plan = p;
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
-    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally sets it when both ledgers are bank ledgers` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     showLastEntry('postLast', p.lastEntry);
     $('backupBox').hidden = !!p.backupConfirmed;
     $('postProgress').hidden = true;

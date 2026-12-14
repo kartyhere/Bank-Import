@@ -1,3 +1,12 @@
+# 0.12.0 — Choose which receipts post as Inter Bank Transfer
+- 0.10.3 posted a receipt as Inter Bank Transfer only when the ledger the entries go to sits under a bank group in
+  Tally. karty's Suspense is a plain ledger (14 Dec), so nothing changed and new receipts still missed Tally's bank
+  reconciliation.
+- Settings › Post as Inter Bank Transfer: type a bank account (its Tally ledger) and the ledger the entries go to, and
+  press Add, then Save. Receipts from that bank account to that ledger are posted the way Tally saves them: Inter Bank
+  Transfer by NEFT, with the ledger as payment favouring and bank party. Several pairs can be listed and removed. A
+  ledger under a bank group still counts without a pair.
+- Fix receipts posted earlier (Settings) works for the listed pairs too.
 # 0.11.0 — Fix receipts posted before 0.10.3
 - Settings › Fix receipts posted before 0.10.3 (karty, 14 Dec): pick the bank and the date the receipts carry in
   Tally, and press Find receipts to fix. It lists the receipts of that bank's voucher type from the bank ledger to the

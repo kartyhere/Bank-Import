@@ -41,9 +41,27 @@ function cleanSettings(input = {}) {
     backupConfirmed: input.backupConfirmed === true,
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
-    utrLabels: cleanUtrLabels(input.utrLabels)
+    utrLabels: cleanUtrLabels(input.utrLabels),
+    interBankPairs: cleanPairs(input.interBankPairs)
   };
 }
+// Bank account and ledger pairs, typed by the user in Settings: a receipt from that bank ledger to that ledger is posted
+// as Tally saves it, an Inter Bank Transfer by NEFT (karty, 14 Dec 2026: their Suspense is a plain ledger, yet Tally
+// makes these receipts Inter Bank Transfers on save and keeps them out of its bank reconciliation until then).
+function cleanPairs(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(); const out = [];
+  for (const p of list) {
+    const bank = String(p?.bank ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const ledger = String(p?.ledger ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const key = `${ledgerKey(bank)}|${ledgerKey(ledger)}`;
+    if (!bank || !ledger || seen.has(key)) continue;
+    seen.add(key); out.push({ bank, ledger });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+const pairListed = (pairs, bank, ledger) => (pairs || []).some((p) => ledgerKey(p.bank) === ledgerKey(bank) && ledgerKey(p.ledger) === ledgerKey(ledger));
 // Words written just before the UTR in Tally narrations ("UTR :97612", "Ref 123456"), added by the user in Settings.
 // Letters, digits, spaces, dots, slashes and dashes; a colon at the end is dropped (any colon is allowed when searching).
 const BUILT_IN_UTR_LABELS = Object.freeze(['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN']);
@@ -585,7 +603,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

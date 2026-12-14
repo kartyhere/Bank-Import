@@ -63,6 +63,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   ACTION Alter, DATE + TAGNAME "Voucher Number" + TAGVALUE), built by `voucherXml` with `v.alter`. IPC `fix:read`,
   `fix:run` (re-plans, refuses if the company or ticked numbers changed). UI confirm `#fixConfirm` before any write.
   Untested on real Tally: whether Alter by voucher number replaces the ledger lines as expected.
+- 0.12.0: karty's Suspense is NOT under a bank group (14 Dec), yet Tally still makes the line Inter Bank Transfer on save.
+  Settings `interBankPairs` [{bank, ledger}] (`cleanPairs`, `pairListed`); `postsInterBank` = pair listed OR bank
+  group; used by `plan` and `fix.plan`. UI: `#interBankPairs`, `#ibBank`, `#ibLedger`, `#ibAdd`.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.
