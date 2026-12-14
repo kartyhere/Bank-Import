@@ -1,3 +1,13 @@
+# 0.10.3 — Posted receipts go into Tally's bank reconciliation
+- Tally's own before and after of a receipt that was opened and saved again (karty, 14 Dec) showed what Tally changes
+  on save: the ledger the entries go to (Suspense A/c. (SBI)) is a bank ledger in Tally, so Tally makes the bank line
+  an Inter Bank Transfer by NEFT, with that ledger as payment favouring and bank party. The app had posted it as
+  e-Fund Transfer with those left blank, which kept it out of the bank reconciliation until it was saved again.
+- Before posting, the app now checks in Tally whether that ledger sits under a bank group (directly or through
+  sub-groups). If it does, every line is posted the way Tally saves it, and the posting confirmation says so. The
+  transaction type in Settings or from the search is not used then, as Tally replaces it on save anyway. If that ledger
+  is not a bank ledger, posting is as before.
+- Receipts posted before this version are not changed: they still need to be opened and saved once in Tally.
 # 0.10.2 — Compare two vouchers reads Tally the way the other reads do
 - Read vouchers found nothing in Tally (karty, 14 Dec): it asked for the Day Book report, which Tally did not send
   vouchers back for. It now asks for that date's vouchers the same way the check and the reconciliation do, naming

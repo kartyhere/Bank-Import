@@ -9,6 +9,9 @@ const { matchCredits, tallyUtr } = require('./match.cjs');
 
 const TRANSACTION_TYPES = ['e-Fund Transfer', 'Others', 'Cheque', 'Cheque/DD', 'Inter Bank Transfer', 'Same Bank Transfer', 'Electronic Cheque', 'Electronic DD/PO', 'ATM', 'Card', 'Cash'];
 
+// What Tally fills in on save when both ledgers of the receipt are bank ledgers.
+const INTER_BANK = { type: 'Inter Bank Transfer', mode: 'NEFT' };
+
 const xmlEscape = (v) => String(v == null ? '' : v)
   .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -146,14 +149,16 @@ function voucherXml(v) {
     + '</ALLLEDGERENTRIES.LIST>'
     + '<ALLLEDGERENTRIES.LIST>'
     + `<LEDGERNAME>${xmlEscape(v.bankLedger)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-${amt}</AMOUNT>`
-    // The bank details as Tally fills them when a voucher is saved on its screen. Without
-    // PAYMENTMODE "Transacted" (and a name for the line) Tally keeps the line out of its bank
-    // reconciliation until the voucher is opened and saved again (karty, 12 Dec 2026).
+    // The bank details as Tally fills them when a voucher is saved on its screen. When the other ledger is a bank
+    // ledger too, Tally makes the line an Inter Bank Transfer by NEFT with that ledger as payment favouring and bank
+    // party (see plan); without those the line stays out of Tally's bank reconciliation until it is saved again.
     + '<BANKALLOCATIONS.LIST>'
     + `<DATE>${d}</DATE><INSTRUMENTDATE>${tallyDate(v.instrumentDate)}</INSTRUMENTDATE>`
     + `<NAME>${xmlEscape(v.allocationName || allocationName(v))}</NAME>`
     + `<TRANSACTIONTYPE>${xmlEscape(v.transactionType)}</TRANSACTIONTYPE>`
+    + (v.transferMode ? `<TRANSFERMODE>${xmlEscape(v.transferMode)}</TRANSFERMODE>` : '')
     + `<PAYMENTFAVOURING>${xmlEscape(v.targetLedger)}</PAYMENTFAVOURING>`
+    + (v.bankParty ? `<BANKPARTYNAME>${xmlEscape(v.bankParty)}</BANKPARTYNAME>` : '')
     + '<INSTRUMENTNUMBER></INSTRUMENTNUMBER><BANKNAME></BANKNAME>'
     + '<STATUS>No</STATUS><PAYMENTMODE>Transacted</PAYMENTMODE>'
     + `<AMOUNT>-${amt}</AMOUNT>`
@@ -216,13 +221,25 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   if (!autoNumber && toPost.length && !nextSerial(lastSerial)) {
     throw new Error(`Tally has no "${vt.name}" voucher with a number from ${shiftDay(last.to, -LOOK_BACK_DAYS)} to ${last.to} to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
-  const untyped = toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
+  // When the ledger the entries go to is itself a bank ledger in Tally (as karty's Suspense A/c. (SBI) is), Tally turns
+  // the line into an Inter Bank Transfer by NEFT, with that ledger as payment favouring and bank party, when the voucher
+  // is saved on its screen. Posted any other way, the line stays out of Tally's bank reconciliation until it is opened
+  // and saved again (Tally's own before and after of one such voucher, karty, 14 Dec 2026). So post it as Tally does.
+  let interBank = false;
+  if (targetL.group) {
+    interBank = Tally.isBankGroup(targetL.group);
+    if (!interBank) {
+      try { interBank = Tally.isBankGroup(targetL.group, Tally.readGroups(await tally(s, Tally.groupsRequest(s.company)))); } catch { interBank = false; }
+    }
+  }
+  const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
   if (untyped) throw new Error(`${untyped} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`);
   const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
-    .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v));
+    .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v))
+    .map((v) => (interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: INTER_BANK.mode, bankParty: v.targetLedger } : v));
   return {
-    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name,
-    transactionType: cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
+    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank,
+    transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, postedBefore: already.length, result: fresh
   };
 }
@@ -264,4 +281,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

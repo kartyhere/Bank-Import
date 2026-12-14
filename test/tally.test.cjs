@@ -112,3 +112,14 @@ test('the voucher comparison reads one date and says what Tally sent', async () 
   const all = await T.fetchVoucherDetails({ host: '127.0.0.1', port: 9000 }, '', '2026-12-10', { tally });
   assert.equal(all.vouchers[0].number, 'R1');
 });
+
+test('bank groups are found directly or through sub-groups', () => {
+  assert.equal(T.isBankGroup('Bank Accounts'), true);
+  assert.equal(T.isBankGroup('Bank OD A/c'), true);
+  assert.equal(T.isBankGroup('Bank OCC A/c'), true);
+  assert.equal(T.isBankGroup('Suspense A/c'), false);
+  const groups = [{ name: 'Clearing', parent: 'Current Banks' }, { name: 'Current Banks', parent: 'Bank Accounts' }, { name: 'Loop', parent: 'Loop' }];
+  assert.equal(T.isBankGroup('Clearing', groups), true);
+  assert.equal(T.isBankGroup('Loop', groups), false);
+  T.assertReadOnly(T.groupsRequest('Test Co'));
+});

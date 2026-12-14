@@ -462,7 +462,7 @@
     plan = p;
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
-    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally sets it when both ledgers are bank ledgers` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     showLastEntry('postLast', p.lastEntry);
     $('backupBox').hidden = !!p.backupConfirmed;
     $('postProgress').hidden = true;

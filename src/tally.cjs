@@ -153,6 +153,7 @@ function collectionRequest(id, type, fetch, company) {
 function voucherTypesRequest(company) { return collectionRequest('BRCVoucherTypes', 'VoucherType', 'Name,Parent,NumberingMethod', company); }
 function companiesRequest() { return collectionRequest('BRCCompanyList', 'Company', 'Name', ''); }
 function ledgersRequest(company) { return collectionRequest('BRCLedgerList', 'Ledger', 'Name,Parent', company); }
+function groupsRequest(company) { return collectionRequest('BRCGroupList', 'Group', 'Name,Parent', company); }
 function dayBookRequest(day, company) {
   const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE><EXPLODEFLAG>Yes</EXPLODEFLAG>`;
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE><ID>Day Book</ID></HEADER>`
@@ -403,6 +404,22 @@ function readLedgers(root) {
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function readGroups(root) {
+  return findAll(root, 'GROUP').map((node) => ({ name: nameOf(node), parent: val(node, 'PARENT') })).filter((g) => g.name);
+}
+// Tally's own bank groups. A ledger under one of them (directly or through sub-groups) is a bank ledger in Tally.
+const BANK_GROUP = /^bank\s*(accounts?|o\.?d\.?(\s*a\/?c\.?|\s*accounts?)?|o\.?c\.?c\.?(\s*a\/?c\.?|\s*accounts?)?)$/i;
+function isBankGroup(group, groups = []) {
+  let name = String(group || '').trim();
+  for (let i = 0; name && i < 30; i += 1) {
+    if (BANK_GROUP.test(name)) return true;
+    const g = groups.find((x) => ledgerKey(x.name) === ledgerKey(name));
+    if (!g || !g.parent || /^primary$/i.test(g.parent.trim())) return false;
+    name = g.parent.trim();
+  }
+  return false;
+}
+
 // Tally amounts: negative = Debit, positive = Credit.
 const side = (p) => (p < 0 ? 'Dr' : 'Cr');
 
@@ -546,6 +563,6 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
-  companiesRequest, ledgersRequest, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
+  companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchVoucherDetails, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

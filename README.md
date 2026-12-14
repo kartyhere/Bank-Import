@@ -80,6 +80,10 @@ Same as entering it by hand: voucher type and date (the date being entered), Dr 
 Settings (usually Suspense; no bill-wise, Agst Ref or On Account details), the amount, bank allocation with the
 line's transaction type (search rule, else the default in Settings) and instrument date = the statement's Txn Date (instrument number and bank name left
 blank), narration = the statement description plus "Rs. 1,500.00" (switch the amount off in Settings). No name on receipt.
+When the ledger the entries go to is itself a bank ledger in Tally (under Bank Accounts, Bank OD or Bank OCC, directly or
+through sub-groups), every line is posted as Tally saves it: Inter Bank Transfer by NEFT, with that ledger as payment
+favouring and bank party. Posted any other way, Tally leaves such a receipt out of its bank reconciliation until the
+voucher is opened and saved again.
 
 **UTR search in Tally narration** (Settings): a Tally receipt carries a statement line's UTR (its last 6 digits)
 when its narration or instrument number has either a number after a label ("UTR :97612"; 6+ digits must end with the

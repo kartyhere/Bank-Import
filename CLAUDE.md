@@ -53,6 +53,11 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   Settings > Compare two vouchers (`fetchVoucherDetails`/`flattenVoucher`, IPC `diag:vouchers`, `diag:save`) diffs a
   posted receipt and a re-saved one, read only, one date. 0.10.2: reads via collection `BRCFullVouchers`
   (`FULL_VOUCHER_FETCH`, named fields) first, Day Book only as fallback; real Tally sent nothing from the Day Book. Fix the posting from that diff, not from guesses.
+- The cause, from Tally's own before/after of a re-saved receipt (karty, 14 Dec 2026): the Cr ledger (Suspense A/c. (SBI))
+  is a bank ledger, and on save Tally changes the bank line to TRANSACTIONTYPE Inter Bank Transfer, TRANSFERMODE NEFT,
+  PAYMENTFAVOURING and BANKPARTYNAME = the Cr ledger (posted: e-Fund Transfer, others blank). 0.10.3: `plan` reads the
+  Cr ledger's group chain (`groupsRequest`, `isBankGroup`) and, when it is a bank ledger, posts every line that way
+  (`INTER_BANK`), overriding the set or searched transaction type. Not a bank ledger: unchanged.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

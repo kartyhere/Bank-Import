@@ -285,3 +285,37 @@ test('posting never sends a number Tally already has for the voucher type', asyn
   assert.deepEqual(r.done.map((v) => v.number), ['RCT/0043']);
   assert.match(r.failed.message, /already has a "Bank Receipt" voucher numbered RCT\/0044/);
 });
+
+test('when the Cr ledger is a bank ledger, lines post as Tally saves them: Inter Bank Transfer by NEFT', async () => {
+  const sent = [];
+  const tally = async (_s, xml) => {
+    sent.push(xml);
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Holding Banks</PARENT></LEDGER>'));
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Bank Accounts"><PARENT></PARENT></GROUP>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  const p = await P.plan({ ...settings, sbiLastSerial: '', sbiTransactionType: 'e-Fund Transfer' }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(p.interBank, true);
+  assert.equal(p.transactionType, 'Inter Bank Transfer');
+  const xml = P.importEnvelope(p.vouchers, '');
+  assert.match(xml, /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Suspense A\/c<\/PAYMENTFAVOURING><BANKPARTYNAME>Suspense A\/c<\/BANKPARTYNAME>/);
+  assert.ok(sent.some((x) => /BRCGroupList/.test(x)));
+  for (const x of sent) T.assertReadOnly(x);
+});
+
+test('when the Cr ledger is not a bank ledger, the set transaction type stays and no transfer mode is sent', async () => {
+  const tally = async (_s, xml) => {
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'));
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  const p = await P.plan({ ...settings, sbiLastSerial: '', sbiTransactionType: 'e-Fund Transfer' }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(p.interBank, false);
+  const xml = P.importEnvelope(p.vouchers, '');
+  assert.match(xml, /<TRANSACTIONTYPE>e-Fund Transfer<\/TRANSACTIONTYPE><PAYMENTFAVOURING>/);
+  assert.doesNotMatch(xml, /TRANSFERMODE|BANKPARTYNAME/);
+});
