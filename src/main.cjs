@@ -6,6 +6,7 @@ const Tally = require('./tally.cjs');
 const { readStatement } = require('./statement.cjs');
 const { matchCredits, workbook, setUtrLabels, explainUtr } = require('./match.cjs');
 const Post = require('./post.cjs');
+const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
 const { ensureLicensed } = require('./license/gate.cjs');
@@ -256,6 +257,25 @@ handle('reco:run', async (bank, from, to) => {
 handle('diag:vouchers', async (day, voucherType) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) throw new Error('Pick the date of the two vouchers first.');
   return Tally.fetchVoucherDetails(loadSettings(), String(voucherType || '').trim(), day);
+});
+// Settings: receipts posted before 0.10.3 that Tally keeps out of its bank reconciliation (one date). Reading is read
+// only; fixing changes only the ticked vouchers, after the person confirms on screen, one voucher per request.
+const publicFix = (p) => ({
+  day: p.day, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger, targetLedger: p.targetLedger,
+  fixable: p.fixable.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, transactionType: r.now.transactionType })),
+  byHand: p.byHand.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, why: r.why })), right: p.right.length
+});
+handle('fix:read', async (day, bank) => publicFix(await Fix.plan(loadSettings(), Days.checkBank(bank), String(day || ''))));
+handle('fix:run', async (day, bank, numbers, company) => {
+  if (!Array.isArray(numbers) || !numbers.length) throw new Error('Tick at least one receipt to fix.');
+  const s = loadSettings();
+  const p = await Fix.plan(s, Days.checkBank(bank), String(day || ''));
+  if (company && Tally.ledgerKey(company) !== Tally.ledgerKey(p.company)) throw new Error(`Tally now has "${p.company}" open, not "${company}". Nothing was changed. Find the receipts again.`);
+  const wanted = numbers.map(String);
+  const gone = wanted.filter((n) => !p.fixable.some((r) => String(r.number) === n));
+  if (gone.length) throw new Error(`${gone.length} of the ticked receipts no longer need fixing or are no longer in Tally on that date. Nothing was changed. Find the receipts again.`);
+  const r = await Fix.run(s, p, wanted);
+  return { ...r, company: p.company };
 });
 handle('diag:save', async (text) => {
   const pick = await dialog.showSaveDialog(win, {

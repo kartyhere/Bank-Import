@@ -207,6 +207,25 @@
     </div>
     <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
     <div id="diagResult" class="diag-result" hidden></div>
+    <h3>Fix receipts posted before 0.10.3 <span class="hint inline">(changes vouchers in Tally)</span></h3>
+    <p class="hint">Receipts this app posted before 0.10.3 stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
+    <div class="utr-add">
+      <label class="field">Bank<select id="fixBank"><option value="sbi">SBI</option><option value="other" id="fixOtherOption">Other bank</option></select></label>
+      <label class="field">Date of the receipts in Tally<input id="fixDate" type="date"></label>
+      <button id="fixRead" type="button" class="ghost">Find receipts to fix</button>
+    </div>
+    <div id="fixList" class="diag-result" hidden></div>
+    <div class="utr-add" id="fixActions" hidden>
+      <button id="fixAll" type="button" class="ghost">Select all</button>
+      <button id="fixNone" type="button" class="ghost">Unselect all</button>
+      <button id="fixRun" type="button" class="ghost">Fix the ticked receipts…</button>
+    </div>
+    <div id="fixConfirm" class="utr-add" hidden>
+      <p id="fixConfirmText" class="message"></p>
+      <button id="fixYes" type="button">Fix them in Tally</button>
+      <button id="fixNo" type="button" class="ghost">Cancel</button>
+    </div>
+    <p id="fixMessage" class="hint" role="status" aria-live="polite"></p>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>

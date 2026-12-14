@@ -1,3 +1,15 @@
+# 0.11.0 — Fix receipts posted before 0.10.3
+- Settings › Fix receipts posted before 0.10.3 (karty, 14 Dec): pick the bank and the date the receipts carry in
+  Tally, and press Find receipts to fix. It lists the receipts of that bank's voucher type from the bank ledger to the
+  ledger the entries go to whose bank details Tally has not set yet, all ticked, with Select all and Unselect all.
+  Receipts already saved in Tally, and hand-entered ones, are not listed.
+- Fix the ticked receipts shows what will change (how many, the total and the company) and waits for Fix them in
+  Tally. Each ticked voucher is then changed in place, one per request and found by its date, type and number: its bank
+  details become Inter Bank Transfer by NEFT with that ledger as payment favouring and bank party. The date, number,
+  ledgers, amount, narration and instrument date stay as Tally has them. It stops at the first one Tally refuses, then
+  reads the date back and says which now show the new details.
+- Receipts with more ledger lines than the app posts, no voucher number or two different amounts are listed to re-save
+  by hand instead. It only works when that ledger is under a bank group in Tally, as Tally changes nothing otherwise.
 # 0.10.3 — Posted receipts go into Tally's bank reconciliation
 - Tally's own before and after of a receipt that was opened and saved again (karty, 14 Dec) showed what Tally changes
   on save: the ledger the entries go to (Suspense A/c. (SBI)) is a bank ledger in Tally, so Tally makes the bank line

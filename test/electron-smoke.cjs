@@ -16,7 +16,7 @@ app.on('web-contents-created', (_e, wc) => {
         dateAsked: document.getElementById('dateDialog').open, today: document.getElementById('dateToday').textContent, picked: document.getElementById('dateInput').value, cancelHidden: document.getElementById('dateCancel').hidden, importFields: ['sbiVoucherType','sbiLastSerial','sbiTargetLedger','otherVoucherType','otherLastSerial','otherTargetLedger'].every((id) => document.getElementById(id)) })`);
       const now = new Date(); const p = (n) => String(n).padStart(2, '0');
       const iso = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-      const ok = state.api === 'object' && state.fns === 'check,diagSave,diagVouchers,getSettings,listDays,loadLedgers,onProgress,openDay,openStatement,post,previewPost,recoGet,recoOpenStatement,recoRun,recoSave,save,saveSettings,testTally,today,utrTry'
+      const ok = state.api === 'object' && state.fns === 'check,diagSave,diagVouchers,fixRead,fixRun,getSettings,listDays,loadLedgers,onProgress,openDay,openStatement,post,previewPost,recoGet,recoOpenStatement,recoRun,recoSave,save,saveSettings,testTally,today,utrTry'
         && state.port === '9007' && state.dateAsked && state.picked === iso && state.cancelHidden && state.importFields && /Today on this computer/.test(state.today) && !problems.length;
       console.log(ok ? 'PASS' : 'FAIL', JSON.stringify(state), problems.join(' | '));
       app.exit(ok ? 0 : 1);

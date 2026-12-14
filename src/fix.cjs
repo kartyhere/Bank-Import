@@ -1,0 +1,106 @@
+'use strict';
+// Settings › Fix receipts posted before 0.10.3. Receipts this app posted to a ledger that is itself a bank ledger in
+// Tally went in as e-Fund Transfer (or another set type), with payment favouring, transfer mode and bank party blank.
+// Tally keeps them out of its own bank reconciliation until each is opened and saved, when it makes the bank line an
+// Inter Bank Transfer by NEFT with that ledger as payment favouring and bank party (karty, 14 Dec 2026).
+// This finds those receipts on one date and, after the person ticks them and confirms, puts the bank details right in
+// place, one voucher per request, keeping the date, number, ledgers, amount, narration and instrument date as Tally has
+// them. Nothing else is changed, and hand-entered receipts (which Tally already saved that way) are never offered.
+const Tally = require('./tally.cjs');
+const Post = require('./post.cjs');
+
+const { kids, val, ledgerKey, tallyToIso } = Tally;
+const paiseOf = (text) => Math.round(Math.abs(Number(String(text || '0').replace(/,/g, '')) || 0) * 100);
+
+// One voucher read from Tally: is it a receipt of this setup that still lacks the bank details Tally adds on save?
+function inspect(node, v, cfg, vt) {
+  if (ledgerKey(v.type) !== ledgerKey(vt)) return null;
+  if (v.cancelled || v.optional) return null;
+  const lines = [...kids(node, 'ALLLEDGERENTRIES.LIST'), ...kids(node, 'LEDGERENTRIES.LIST')].filter((e) => val(e, 'LEDGERNAME'));
+  const bankLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(cfg.bankLedger));
+  const targetLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(cfg.targetLedger));
+  if (!bankLines.length || !targetLines.length) return null;
+  const allocs = bankLines.flatMap((e) => kids(e, 'BANKALLOCATIONS.LIST'));
+  const a = allocs[0];
+  const now = {
+    transactionType: a ? val(a, 'TRANSACTIONTYPE') : '', transferMode: a ? val(a, 'TRANSFERMODE') : '',
+    favouring: a ? val(a, 'PAYMENTFAVOURING') : '', bankParty: a ? val(a, 'BANKPARTYNAME') : ''
+  };
+  const done = ledgerKey(now.transactionType) === ledgerKey(Post.INTER_BANK.type)
+    && ledgerKey(now.bankParty) === ledgerKey(cfg.targetLedger) && ledgerKey(now.favouring) === ledgerKey(cfg.targetLedger);
+  const amount = paiseOf(val(bankLines[0], 'AMOUNT'));
+  if (done) return { number: v.number, date: v.date, amount, right: true };
+  const base = {
+    number: v.number, date: v.date, amount, narration: v.narration, now,
+    instrumentDate: (a && tallyToIso(val(a, 'INSTRUMENTDATE'))) || v.date, allocationName: a ? val(a, 'NAME') : ''
+  };
+  // Only the plain shape this app posts is put right: one bank line, one line to the other ledger, one bank detail,
+  // the same amount on both sides. Anything else is listed for re-saving by hand.
+  let why = '';
+  if (!v.number) why = 'it has no voucher number for Tally to find it by';
+  else if (lines.length !== 2 || bankLines.length !== 1 || targetLines.length !== 1) why = 'it has more ledger lines than this app posts';
+  else if (allocs.length > 1) why = 'its bank line has more than one set of bank details';
+  else if (paiseOf(val(targetLines[0], 'AMOUNT')) !== amount || !amount) why = 'its two amounts differ';
+  return why ? { ...base, fixable: false, why } : { ...base, fixable: true };
+}
+
+// Read only, one date: the receipts on that date that can be put right, and those to re-save by hand.
+async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) throw new Error('Pick the date the receipts carry in Tally first.');
+  const cfg = Post.importSettings(settings, bank);
+  const missing = Post.missingSettings(cfg);
+  if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
+  const { s, company, bankL, targetL, vt } = await Post.tallySetup(settings, cfg, { tally });
+  if (!(await Post.isBankLedger(s, targetL, { tally }))) {
+    throw new Error(`"${targetL.name}" is not under a bank group in Tally, so Tally does not change these receipts when they are saved. There is nothing for this fix to put right.`);
+  }
+  const got = await Tally.fetchFullVouchers(s, day, { tally });
+  const setup = { bankLedger: bankL.name, targetLedger: targetL.name };
+  const found = got.all.filter(({ v }) => !v.date || v.date === day)
+    .map(({ v, node }) => inspect(node, { ...v, date: v.date || day }, setup, vt.name)).filter(Boolean);
+  return {
+    day, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, method: got.method,
+    fixable: found.filter((r) => !r.right && r.fixable), byHand: found.filter((r) => !r.right && !r.fixable),
+    right: found.filter((r) => r.right).map(({ number, amount }) => ({ number, amount }))
+  };
+}
+
+// The voucher as it should be after Tally's save, built from what Tally has for it now.
+function fixedVoucher(p, r) {
+  return {
+    alter: true, voucherType: p.voucherType, number: r.number, date: r.date, amount: r.amount, narration: r.narration,
+    bankLedger: p.bankLedger, targetLedger: p.targetLedger, instrumentDate: r.instrumentDate,
+    allocationName: r.allocationName || undefined, key: `${r.date}|${r.number}`,
+    transactionType: Post.INTER_BANK.type, transferMode: Post.INTER_BANK.mode, bankParty: p.targetLedger
+  };
+}
+
+// Puts right the ticked ones (by voucher number), one per request, then reads the date back to check each one.
+async function run(settings, planned, numbers, { tally = Tally.ask, alter = Tally.alterXml, onProgress = () => {} } = {}) {
+  const want = new Set((numbers || []).map((n) => String(n)));
+  const chosen = planned.fixable.filter((r) => want.has(String(r.number)));
+  const s = { ...Tally.cleanSettings(settings), company: planned.company };
+  const results = [];
+  for (const [i, r] of chosen.entries()) {
+    onProgress({ done: i, total: chosen.length });
+    let res;
+    try { res = await alter(s, Post.importEnvelope([fixedVoucher(planned, r)], planned.company)); }
+    catch (e) { results.push({ number: r.number, amount: r.amount, ok: false, message: e.message }); break; }
+    if (res.altered !== 1 || res.errors) {
+      results.push({ number: r.number, amount: r.amount, ok: false, message: res.messages.join(' ') || `Tally changed ${res.altered} voucher(s)${res.created ? ` and created ${res.created}` : ''} and reported ${res.errors} error(s).` });
+      break;
+    }
+    results.push({ number: r.number, amount: r.amount, ok: true });
+  }
+  onProgress({ done: chosen.length, total: chosen.length });
+  // Read back (one date): each one put right should now carry Tally's own bank details and still have its amount.
+  let after = null; let readError = '';
+  try { after = await plan(settings, planned.bank, planned.day, { tally }); } catch (e) { readError = e.message; }
+  for (const r of results.filter((x) => x.ok)) {
+    if (!after) { r.checked = false; continue; }
+    r.checked = after.right.some((x) => String(x.number) === String(r.number) && x.amount === r.amount);
+  }
+  return { results, notTried: chosen.length - results.length, readError, remaining: after ? after.fixable.length + after.byHand.length : null };
+}
+
+module.exports = { inspect, plan, fixedVoucher, run };

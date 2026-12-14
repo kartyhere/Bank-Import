@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('brc', {
   utrTry: (narration, utr, labels) => call('utr:try', narration, utr, labels),
   diagVouchers: (day, voucherType) => call('diag:vouchers', day, voucherType),
   diagSave: (text) => call('diag:save', text),
+  fixRead: (day, bank) => call('fix:read', day, bank),
+  fixRun: (day, bank, numbers, company) => call('fix:run', day, bank, numbers, company),
   listDays: () => call('day:list'),
   openDay: (date) => call('day:open', date),
   openStatement: (date, bank) => call('statement:open', date, bank),

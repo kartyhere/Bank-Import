@@ -58,6 +58,11 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   PAYMENTFAVOURING and BANKPARTYNAME = the Cr ledger (posted: e-Fund Transfer, others blank). 0.10.3: `plan` reads the
   Cr ledger's group chain (`groupsRequest`, `isBankGroup`) and, when it is a bank ledger, posts every line that way
   (`INTER_BANK`), overriding the set or searched transaction type. Not a bank ledger: unchanged.
+- 0.11.0 Fix receipts (karty chose a button, 14 Dec): `src/fix.cjs` `plan` (read only, one date, via
+  `fetchFullVouchers`) and `run`; Tally write is `alterXml` behind `assertAlterOneVoucherOnly` (one VOUCHER,
+  ACTION Alter, DATE + TAGNAME "Voucher Number" + TAGVALUE), built by `voucherXml` with `v.alter`. IPC `fix:read`,
+  `fix:run` (re-plans, refuses if the company or ticked numbers changed). UI confirm `#fixConfirm` before any write.
+  Untested on real Tally: whether Alter by voucher number replaces the ledger lines as expected.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

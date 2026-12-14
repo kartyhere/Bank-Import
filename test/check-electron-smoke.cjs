@@ -32,10 +32,20 @@ dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [openFile] })
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: out });
 
 const requests = []; const imported = [];
-const { assertCreateVouchersOnly } = require('../src/tally.cjs');
+const { assertCreateVouchersOnly, assertAlterOneVoucherOnly } = require('../src/tally.cjs');
+let fixMode = false; const altered = [];
 const tally = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
     requests.push(body);
+    if (/<TALLYREQUEST>Import Data/.test(body) && /ACTION="Alter"/.test(body)) {
+      assertAlterOneVoucherOnly(body);
+      const num = /TAGVALUE="([^"]+)"/.exec(body)[1];
+      const i = imported.findIndex((v) => v.includes(`<VOUCHERNUMBER>${num}</VOUCHERNUMBER>`));
+      altered.push(num);
+      if (i >= 0) imported[i] = /<VOUCHER [\s\S]*<\/VOUCHER>/.exec(body)[0];
+      res.end(`<RESPONSE><CREATED>0</CREATED><ALTERED>${i >= 0 ? 1 : 0}</ALTERED><DELETED>0</DELETED><ERRORS>${i >= 0 ? 0 : 1}</ERRORS><EXCEPTIONS>0</EXCEPTIONS></RESPONSE>`);
+      return;
+    }
     if (/<TALLYREQUEST>Import Data/.test(body)) {
       assertCreateVouchersOnly(body);
       imported.push(/<VOUCHER [\s\S]*<\/VOUCHER>/.exec(body)[0]);
@@ -44,7 +54,8 @@ const tally = http.createServer((req, res) => {
     }
     let data = '';
     if (/BRCCompanyList/.test(body)) data = '<COMPANY NAME="Test Co (Backup)"></COMPANY>';
-    else if (/BRCLedgerList/.test(body)) data = '<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Receipts"><PARENT>Suspense A/c</PARENT></LEDGER>';
+    else if (/BRCLedgerList/.test(body)) data = `<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Receipts"><PARENT>${fixMode ? 'Holding Banks' : 'Suspense A/c'}</PARENT></LEDGER>`;
+    else if (/BRCGroupList/.test(body)) data = '<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>';
     else if (/BRCVoucherTypes/.test(body)) data = '<VOUCHERTYPE NAME="Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERTYPE>';
     else if (/BRCLedgerBalance/.test(body)) data = '<LEDGER NAME="Test Bank"><CLOSINGBALANCE>-9099.00</CLOSINGBALANCE></LEDGER>';
     else if (/20261211/.test(body)) data = '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P1</VOUCHERNUMBER><NARRATION>rent</NARRATION>'
@@ -224,6 +235,32 @@ tally.listen(0, '127.0.0.1', () => {
         if (requests.slice(before).some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b) || !/<SVFROMDATE[^>]*>20261210<\/SVFROMDATE><SVTODATE[^>]*>20261210</.test(b))) return fail('compare was not a one-date read');
         if (process.env.SHOT_DIAG) { await js(`document.getElementById('diagResult').scrollIntoView({ block: 'end' })`); await wait(150); }
         if (process.env.SHOT_DIAG) fs.writeFileSync(process.env.SHOT_DIAG, (await wc.capturePage()).toPNG());
+        // Fix receipts posted before 0.10.3: nothing to fix while the Cr ledger is not a bank ledger.
+        await js(`(() => { document.getElementById('fixBank').value = 'sbi'; document.getElementById('fixDate').value = '2026-12-10'; document.getElementById('fixRead').click(); })()`); await wait(600);
+        const notBank = await js(`document.getElementById('fixMessage').textContent`);
+        if (!/not under a bank group/.test(notBank)) return fail(`fix not-bank ${notBank}`);
+        // With the Cr ledger under a bank group, the posted receipt is offered, and only the ticked one is changed after the confirm.
+        fixMode = true;
+        await js(`document.getElementById('fixRead').click()`); await wait(700);
+        const fixRows = await js(`[...document.querySelectorAll('#fixList input[type=checkbox]')].map((b) => b.dataset.number).join(',')`);
+        const fixMsg = await js(`document.getElementById('fixMessage').textContent`);
+        if (!fixRows || /R1|R2/.test(fixRows)) return fail(`fix rows ${fixRows} / ${fixMsg}`);
+        const firstFix = fixRows.split(',')[0];
+        const writesPre = requests.filter((b) => /Import Data/.test(b)).length;
+        await js(`document.getElementById('fixRun').click()`); await wait(200);
+        const confirmText = await js(`document.getElementById('fixConfirm').hidden + ' ' + document.getElementById('fixConfirmText').textContent`);
+        if (!/^false This changes \d+ voucher/.test(confirmText)) return fail(`fix confirm ${confirmText}`);
+        if (requests.filter((b) => /Import Data/.test(b)).length !== writesPre) return fail('fix wrote before the confirm');
+        await js(`document.getElementById('fixNo').click()`); await wait(100);
+        await js(`(() => { document.querySelectorAll('#fixList input[type=checkbox]').forEach((b) => { b.checked = b.dataset.number === ${JSON.stringify(firstFix)}; }); })()`);
+        await js(`document.getElementById('fixRun').click()`); await wait(100);
+        await js(`document.getElementById('fixYes').click()`); await wait(1200);
+        const fixDone = await js(`document.getElementById('fixMessage').textContent`);
+        if (altered.join(',') !== firstFix || !/^1 of 1 fixed/.test(fixDone) || !/each now has the new bank details/.test(fixDone)) return fail(`fix result ${altered.join(',')} / ${fixDone}`);
+        const after = imported.find((v) => v.includes(`<VOUCHERNUMBER>${firstFix}</VOUCHERNUMBER>`));
+        if (!/<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Receipts<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Receipts<\/BANKPARTYNAME>/.test(after)) return fail('fixed voucher bank details');
+        if (process.env.SHOT_FIX) { await js(`document.getElementById('fixMessage').scrollIntoView({ block: 'end' })`); await wait(150); fs.writeFileSync(process.env.SHOT_FIX, (await wc.capturePage()).toPNG()); }
+        fixMode = false;
         await js(`document.getElementById('settings').close()`);
       }
       const writesBefore = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length;

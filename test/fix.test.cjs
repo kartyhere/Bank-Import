@@ -1,0 +1,99 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const T = require('../src/tally.cjs');
+const F = require('../src/fix.cjs');
+
+// Made-up data only.
+const settings = { company: 'Test Co (Backup)', sbiLedger: 'Test Bank', sbiVoucherType: 'Bank Receipt', sbiTargetLedger: 'Test Suspense', sbiTransactionType: 'e-Fund Transfer' };
+const envelope = (inner) => `<ENVELOPE><BODY><DATA><COLLECTION>${inner}</COLLECTION></DATA></BODY></ENVELOPE>`;
+const alloc = (type, extra = '') => `<BANKALLOCATIONS.LIST><DATE>20261212</DATE><INSTRUMENTDATE>20261211</INSTRUMENTDATE><NAME>brc-x</NAME><TRANSACTIONTYPE>${type}</TRANSACTIONTYPE>${extra}<AMOUNT>-40.28</AMOUNT></BANKALLOCATIONS.LIST>`;
+const voucher = (num, allocXml, { amountCr = '40.28', extraLine = '', type = 'Bank Receipt' } = {}) => `<VOUCHER VCHTYPE="${type}"><DATE>20261212</DATE><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME><VOUCHERNUMBER>${num}</VOUCHERNUMBER><NARRATION>TEST NARRATION &amp; CO ${num}</NARRATION>`
+  + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Suspense</LEDGERNAME><AMOUNT>${amountCr}</AMOUNT></ALLLEDGERENTRIES.LIST>`
+  + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-40.28</AMOUNT>${allocXml}</ALLLEDGERENTRIES.LIST>${extraLine}</VOUCHER>`;
+const saved = alloc('Inter Bank Transfer', '<TRANSFERMODE>NEFT</TRANSFERMODE><PAYMENTFAVOURING>Test Suspense</PAYMENTFAVOURING><BANKPARTYNAME>Test Suspense</BANKPARTYNAME>');
+
+function fakeTally(day, { suspenseGroup = 'Holding Banks' } = {}) {
+  const sent = [];
+  const state = { day };
+  const tally = async (_s, xml) => {
+    sent.push(xml); T.assertReadOnly(xml);
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope(`<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Suspense"><PARENT>${suspenseGroup}</PARENT></LEDGER>`));
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    if (/BRCFullVouchers/.test(xml)) return T.parseXml(envelope(state.day()));
+    return T.parseXml(envelope(''));
+  };
+  return { tally, sent, state };
+}
+
+test('finds receipts posted as e-Fund Transfer and leaves hand-entered ones alone', async () => {
+  const day = () => voucher('R1', alloc('e-Fund Transfer')) + voucher('R2', saved) + voucher('R3', alloc('e-Fund Transfer'), { amountCr: '40.00' })
+    + voucher('R4', alloc('e-Fund Transfer'), { type: 'Journal' }) + voucher('', alloc('e-Fund Transfer'));
+  const { tally, sent } = fakeTally(day);
+  const p = await F.plan(settings, 'sbi', '2026-12-12', { tally });
+  assert.deepEqual(p.fixable.map((r) => r.number), ['R1']);
+  assert.equal(p.fixable[0].amount, 4028);
+  assert.equal(p.fixable[0].narration, 'TEST NARRATION & CO R1');
+  assert.equal(p.fixable[0].instrumentDate, '2026-12-11');
+  assert.deepEqual(p.byHand.map((r) => [r.number, r.why]), [['R3', 'its two amounts differ'], ['', 'it has no voucher number for Tally to find it by']]);
+  assert.deepEqual(p.right, [{ number: 'R2', amount: 4028 }]);
+  // Reading is one date at a time and export only.
+  for (const x of sent.filter((y) => /SVFROMDATE/.test(y))) assert.equal(/<SVFROMDATE[^>]*>(\d+)/.exec(x)[1], /<SVTODATE[^>]*>(\d+)/.exec(x)[1]);
+});
+
+test('the fix changes one voucher in place, found by its number, with Tally\'s own bank details', () => {
+  const p = { voucherType: 'Bank Receipt', bankLedger: 'Test Bank', targetLedger: 'Test Suspense', company: 'Test Co (Backup)' };
+  const r = { number: 'R1', date: '2026-12-12', amount: 4028, narration: 'TEST & CO', instrumentDate: '2026-12-11', allocationName: 'brc-x' };
+  const xml = require('../src/post.cjs').importEnvelope([F.fixedVoucher(p, r)], p.company);
+  assert.equal(T.assertAlterOneVoucherOnly(xml), xml);
+  assert.throws(() => T.assertCreateVouchersOnly(xml), /Blocked/);
+  assert.match(xml, /<VOUCHER DATE="20261212" TAGNAME="Voucher Number" TAGVALUE="R1" VCHTYPE="Bank Receipt" ACTION="Alter"/);
+  assert.match(xml, /<VOUCHERNUMBER>R1<\/VOUCHERNUMBER>/);
+  assert.match(xml, /<NARRATION>TEST &amp; CO<\/NARRATION>/);
+  assert.match(xml, /<LEDGERNAME>Test Suspense<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>40.28<\/AMOUNT>/);
+  assert.match(xml, /<INSTRUMENTDATE>20261211<\/INSTRUMENTDATE><NAME>brc-x<\/NAME><TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Suspense<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Suspense<\/BANKPARTYNAME>/);
+});
+
+test('the alter guard lets through only one existing voucher, found by number', () => {
+  const one = '<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC><REQUESTDATA>';
+  const end = '</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>';
+  const v = (a) => `<TALLYMESSAGE><VOUCHER DATE="20261212" TAGNAME="Voucher Number" TAGVALUE="R1" VCHTYPE="R" ACTION="${a}"></VOUCHER></TALLYMESSAGE>`;
+  assert.ok(T.assertAlterOneVoucherOnly(one + v('Alter') + end));
+  for (const bad of [one + v('Delete') + end, one + v('Create') + end, one + v('Alter') + v('Alter') + end,
+    one + '<TALLYMESSAGE><VOUCHER VCHTYPE="R" ACTION="Alter"></VOUCHER></TALLYMESSAGE>' + end,
+    one + v('Alter') + '<TALLYMESSAGE><LEDGER NAME="x"></LEDGER></TALLYMESSAGE>' + end]) {
+    assert.throws(() => T.assertAlterOneVoucherOnly(bad), /Blocked/);
+  }
+});
+
+test('fixing sends only the ticked receipts, one per request, and reads the date back', async () => {
+  const fixed = new Set();
+  const day = () => ['R1', 'R5'].map((n) => voucher(n, fixed.has(n) ? saved : alloc('e-Fund Transfer'))).join('');
+  const { tally } = fakeTally(day);
+  const p = await F.plan(settings, 'sbi', '2026-12-12', { tally });
+  assert.deepEqual(p.fixable.map((r) => r.number), ['R1', 'R5']);
+  const sentAlters = [];
+  const alter = async (_s, xml) => { T.assertAlterOneVoucherOnly(xml); sentAlters.push(xml); fixed.add(/TAGVALUE="([^"]+)"/.exec(xml)[1]); return { created: 0, altered: 1, errors: 0, messages: [] }; };
+  const r = await F.run(settings, p, ['R5'], { tally, alter });
+  assert.equal(sentAlters.length, 1);
+  assert.match(sentAlters[0], /TAGVALUE="R5"/);
+  assert.deepEqual(r.results, [{ number: 'R5', amount: 4028, ok: true, checked: true }]);
+  assert.equal(r.remaining, 1);
+});
+
+test('a refused fix stops there and says what Tally said', async () => {
+  const day = () => voucher('R1', alloc('e-Fund Transfer')) + voucher('R2', alloc('e-Fund Transfer'));
+  const { tally } = fakeTally(day);
+  const p = await F.plan(settings, 'sbi', '2026-12-12', { tally });
+  const alter = async () => ({ created: 0, altered: 0, errors: 1, messages: ['Voucher not found'] });
+  const r = await F.run(settings, p, ['R1', 'R2'], { tally, alter });
+  assert.deepEqual(r.results.map((x) => [x.number, x.ok, x.message]), [['R1', false, 'Voucher not found']]);
+  assert.equal(r.notTried, 1);
+});
+
+test('nothing to fix when the ledger the entries go to is not a bank ledger', async () => {
+  const { tally } = fakeTally(() => '', { suspenseGroup: 'Suspense A/c' });
+  await assert.rejects(F.plan(settings, 'sbi', '2026-12-12', { tally }), /not under a bank group/);
+});

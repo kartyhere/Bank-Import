@@ -258,6 +258,7 @@
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
     $('recoOtherOption').textContent = s.otherName || 'Other bank';
+    $('fixOtherOption').textContent = s.otherName || 'Other bank';
   }
   const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels });
   // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
@@ -359,7 +360,58 @@
   });
   const options = (listId, names) => { $(listId).innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join(''); };
   let opener = null;
-  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || ''; $('settings').showModal(); $('host').focus(); });
+  // Settings › Fix receipts posted before 0.10.3: read one date, tick, confirm, then Tally changes only those.
+  let fixPlan = null;
+  const fixTicked = () => [...document.querySelectorAll('#fixList input[type=checkbox]:checked')].map((b) => b.dataset.number);
+  const fixHide = () => { $('fixConfirm').hidden = true; };
+  $('fixRead').addEventListener('click', async () => {
+    fixPlan = null; fixHide(); $('fixList').hidden = true; $('fixActions').hidden = true;
+    $('fixMessage').textContent = 'Reading Tally…';
+    try {
+      const p = await api.fixRead($('fixDate').value, $('fixBank').value);
+      fixPlan = p;
+      const rows = p.fixable.map((r) => `<tr><td><input type="checkbox" checked data-number="${esc(r.number)}" aria-label="Fix receipt ${esc(r.number)}"></td><td>${esc(r.number)}</td><td class="num">${money(r.amount)}</td><td>${esc(r.transactionType || 'none')}</td><td class="desc">${esc(r.narration)}</td></tr>`).join('');
+      const hand = p.byHand.map((r) => `<tr><td></td><td>${esc(r.number || 'no number')}</td><td class="num">${money(r.amount)}</td><td colspan="2" class="desc">Re-save by hand in Tally: ${esc(r.why)}. ${esc(r.narration)}</td></tr>`).join('');
+      if (rows || hand) {
+        $('fixList').innerHTML = `<table><thead><tr><th></th><th>Voucher</th><th class="num">Amount</th><th>Transaction type now</th><th>Narration</th></tr></thead><tbody>${rows}${hand}</tbody></table>`;
+        $('fixList').hidden = false;
+      }
+      $('fixActions').hidden = !p.fixable.length;
+      const right = p.right ? ` ${p.right} receipt(s) on that date already have Tally's bank details.` : '';
+      $('fixMessage').textContent = p.fixable.length || p.byHand.length
+        ? `${p.fixable.length} "${p.voucherType}" receipt(s) to fix in ${p.company} on ${dmy(p.day)}${p.byHand.length ? `, and ${p.byHand.length} to re-save by hand` : ''}.${right}`
+        : `No "${p.voucherType}" receipt from ${p.bankLedger} to ${p.targetLedger} on ${dmy(p.day)} needs fixing.${right}`;
+    } catch (err) { $('fixMessage').textContent = err.message; }
+  });
+  $('fixAll').addEventListener('click', () => { document.querySelectorAll('#fixList input[type=checkbox]').forEach((b) => { b.checked = true; }); fixHide(); });
+  $('fixNone').addEventListener('click', () => { document.querySelectorAll('#fixList input[type=checkbox]').forEach((b) => { b.checked = false; }); fixHide(); });
+  $('fixList').addEventListener('change', fixHide);
+  $('fixRun').addEventListener('click', () => {
+    const numbers = fixTicked();
+    if (!fixPlan || !numbers.length) { $('fixMessage').textContent = 'Tick at least one receipt to fix.'; return; }
+    const total = fixPlan.fixable.filter((r) => numbers.includes(String(r.number))).reduce((t, r) => t + r.amount, 0);
+    $('fixConfirmText').textContent = `This changes ${numbers.length} voucher(s), ${money(total)} in all, in the Tally company ${fixPlan.company}: the bank details of each become Inter Bank Transfer by NEFT, with ${fixPlan.targetLedger} as payment favouring and bank party. Nothing else on them changes. Fix them?`;
+    $('fixConfirm').hidden = false; $('fixYes').focus();
+  });
+  $('fixNo').addEventListener('click', () => { fixHide(); $('fixMessage').textContent = 'Nothing was changed.'; });
+  $('fixYes').addEventListener('click', async () => {
+    const numbers = fixTicked(); fixHide();
+    if (!fixPlan || !numbers.length) return;
+    $('fixYes').disabled = true; $('fixMessage').textContent = `Fixing ${numbers.length} receipt(s) in Tally…`;
+    try {
+      const r = await api.fixRun(fixPlan.day, $('fixBank').value, numbers, fixPlan.company);
+      const ok = r.results.filter((x) => x.ok); const bad = r.results.find((x) => !x.ok);
+      const unchecked = ok.filter((x) => !x.checked).map((x) => x.number);
+      $('fixMessage').textContent = `${ok.length} of ${numbers.length} fixed in ${r.company}.`
+        + (unchecked.length ? ` Reading back, ${unchecked.join(', ')} did not show the new bank details yet: open ${unchecked.length === 1 ? 'it' : 'them'} in Tally to check.` : ok.length ? ' Read back from Tally: each now has the new bank details.' : '')
+        + (bad ? ` ${bad.number} was not fixed: ${bad.message}` : '') + (r.notTried ? ` ${r.notTried} not tried.` : '')
+        + (r.readError ? ` Could not read back: ${r.readError}` : '');
+      $('fixList').hidden = true; $('fixActions').hidden = true; fixPlan = null;
+    } catch (err) { $('fixMessage').textContent = err.message; }
+    finally { $('fixYes').disabled = false; }
+  });
+
+  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); $('host').focus(); });
   $('settings').addEventListener('close', () => { if (opener && opener.focus) opener.focus(); });
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {

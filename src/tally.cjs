@@ -250,7 +250,7 @@ function fullVouchersRequest(day, company) {
 }
 // Read only, one date: every voucher of that date with its fields, then those of one type (or all). The collection
 // above is asked first; if Tally refuses it or sends nothing, the Day Book for that date. Says what came back.
-async function fetchVoucherDetails(settings, voucherType, day, { tally = ask } = {}) {
+async function fetchFullVouchers(settings, day, { tally = ask } = {}) {
   const s = cleanSettings(settings);
   isoToTally(day);
   let root = null; let method = 'collection'; let firstError = '';
@@ -263,6 +263,10 @@ async function fetchVoucherDetails(settings, voucherType, day, { tally = ask } =
     const [v] = readVouchers({ name: '#root', attrs: {}, children: [node], text: '' });
     return { v, node };
   });
+  return { all, method, firstError };
+}
+async function fetchVoucherDetails(settings, voucherType, day, options = {}) {
+  const { all, method, firstError } = await fetchFullVouchers(settings, day, options);
   const onDay = all.filter(({ v }) => !v.date || v.date === day);
   const types = [...new Set(onDay.map(({ v }) => v.type).filter(Boolean))].sort();
   const vouchers = onDay.filter(({ v }) => !voucherType || ledgerKey(v.type) === ledgerKey(voucherType))
@@ -325,6 +329,25 @@ function assertCreateVouchersOnly(xml) {
   for (const t of ['LEDGER', 'GROUP', 'VOUCHERTYPE', 'COMPANY', 'STOCKITEM', 'COSTCENTRE', 'CURRENCY', 'UNIT']) if (tags.has(t)) throw new Error(blocked);
   if ((xml.match(/<VOUCHER\b/gi) || []).length !== actions.length) throw new Error(blocked);
   return xml;
+}
+
+// The one other write: one existing voucher's bank details put right in place (Settings › Fix receipts). Only
+// "Alter" of a voucher found by its voucher number, one voucher per request, nothing else.
+function assertAlterOneVoucherOnly(xml) {
+  const req = /<TALLYREQUEST>\s*([^<]*?)\s*<\/TALLYREQUEST>/i.exec(xml);
+  const blocked = 'Blocked: only one existing voucher can be put right per request.';
+  if (!req || !/^import data$/i.test(req[1])) throw new Error(blocked);
+  if (!/<REPORTNAME>\s*Vouchers\s*<\/REPORTNAME>/i.test(xml)) throw new Error(blocked);
+  const actions = [...xml.matchAll(/\bACTION\s*=\s*"([^"]*)"/gi)].map((m) => m[1].toLowerCase());
+  if (actions.length !== 1 || actions[0] !== 'alter') throw new Error(blocked);
+  if ((xml.match(/<VOUCHER\b/gi) || []).length !== 1) throw new Error(blocked);
+  if (!/<VOUCHER\s+DATE="\d{8}"\s+TAGNAME="Voucher Number"\s+TAGVALUE="[^"]+"/.test(xml)) throw new Error(blocked);
+  const tags = new Set([...xml.matchAll(/<\s*([A-Z][A-Z0-9.]*)[\s>\/]/gi)].map((m) => m[1].toUpperCase()));
+  for (const t of ['LEDGER', 'GROUP', 'VOUCHERTYPE', 'COMPANY', 'STOCKITEM', 'COSTCENTRE', 'CURRENCY', 'UNIT']) if (tags.has(t)) throw new Error(blocked);
+  return xml;
+}
+async function alterXml(settings, xml) {
+  return readImportResponse(await send(settings, xml, { guard: assertAlterOneVoucherOnly }));
 }
 
 function decodeBody(buffer) {
@@ -563,6 +586,6 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
-  companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
-  typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchVoucherDetails, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
+  companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
+  typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

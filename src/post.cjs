@@ -137,7 +137,11 @@ function allocationName(v) {
 function voucherXml(v) {
   const amt = rupees(v.amount);
   const d = tallyDate(v.date);
-  return `<VOUCHER VCHTYPE="${xmlEscape(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`
+  // An existing voucher is changed in place: Tally finds it by its date, voucher type and number.
+  const open = v.alter
+    ? `<VOUCHER DATE="${d}" TAGNAME="Voucher Number" TAGVALUE="${xmlEscape(v.number)}" VCHTYPE="${xmlEscape(v.voucherType)}" ACTION="Alter" OBJVIEW="Accounting Voucher View">`
+    : `<VOUCHER VCHTYPE="${xmlEscape(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`;
+  return open
     + `<DATE>${d}</DATE><EFFECTIVEDATE>${d}</EFFECTIVEDATE>`
     + `<VOUCHERTYPENAME>${xmlEscape(v.voucherType)}</VOUCHERTYPENAME>`
     + (v.number ? `<VOUCHERNUMBER>${xmlEscape(v.number)}</VOUCHERNUMBER>` : '')
@@ -174,13 +178,9 @@ function importEnvelope(vouchers, company) {
     + '</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>';
 }
 
-// Before anything is posted: read Tally afresh, so only lines still not in Tally (and never posted before) are offered,
-// and check that the voucher type and both ledgers exist in Tally exactly as typed.
-async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '' } = {}) {
-  const cfg = importSettings(settings, bank);
-  const missing = missingSettings(cfg);
-  if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
-  // Which company will receive the vouchers: the one in Settings if it is open, else the only one open in Tally.
+// Which company will receive the vouchers: the one in Settings if it is open, else the only one open in Tally. Then the
+// two ledgers and the voucher type, checked against Tally exactly as typed (read only).
+async function tallySetup(settings, cfg, { tally = Tally.ask } = {}) {
   const open = Tally.readCompanies(await tally(Tally.cleanSettings(settings), Tally.companiesRequest()));
   const wantCo = Tally.cleanSettings(settings).company;
   let company = '';
@@ -201,6 +201,22 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   const vt = types.find((t) => Tally.ledgerKey(t.name) === Tally.ledgerKey(cfg.voucherType));
   if (!vt) throw new Error(`Tally has no voucher type called "${cfg.voucherType}".`);
   if (vt.parent && !/receipt/i.test(vt.parent) && !/receipt/i.test(vt.name)) throw new Error(`The voucher type "${vt.name}" is not a Receipt type in Tally (it is under "${vt.parent}").`);
+  return { s, company, bankL, targetL, vt };
+}
+// Is this ledger under one of Tally's bank groups (directly or through sub-groups)? Read only.
+async function isBankLedger(s, ledger, { tally = Tally.ask } = {}) {
+  if (!ledger || !ledger.group) return false;
+  if (Tally.isBankGroup(ledger.group)) return true;
+  try { return Tally.isBankGroup(ledger.group, Tally.readGroups(await tally(s, Tally.groupsRequest(s.company)))); } catch { return false; }
+}
+
+// Before anything is posted: read Tally afresh, so only lines still not in Tally (and never posted before) are offered,
+// and check that the voucher type and both ledgers exist in Tally exactly as typed.
+async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '' } = {}) {
+  const cfg = importSettings(settings, bank);
+  const missing = missingSettings(cfg);
+  if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
+  const { s, company, bankL, targetL, vt } = await tallySetup(settings, cfg, { tally });
 
   // Always one date per request to Tally: a wide range can be hundreds of vouchers.
   const credits = statementCredits.filter((c) => c.date === date);
@@ -225,13 +241,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // the line into an Inter Bank Transfer by NEFT, with that ledger as payment favouring and bank party, when the voucher
   // is saved on its screen. Posted any other way, the line stays out of Tally's bank reconciliation until it is opened
   // and saved again (Tally's own before and after of one such voucher, karty, 14 Dec 2026). So post it as Tally does.
-  let interBank = false;
-  if (targetL.group) {
-    interBank = Tally.isBankGroup(targetL.group);
-    if (!interBank) {
-      try { interBank = Tally.isBankGroup(targetL.group, Tally.readGroups(await tally(s, Tally.groupsRequest(s.company)))); } catch { interBank = false; }
-    }
-  }
+  const interBank = await isBankLedger(s, targetL, { tally });
   const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
   if (untyped) throw new Error(`${untyped} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`);
   const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
@@ -281,4 +291,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, tallySetup, isBankLedger, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
