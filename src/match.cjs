@@ -172,9 +172,9 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
     sheet['!cols'] = widths.map((wch) => ({ wch }));
     XLSX.utils.book_append_sheet(book, sheet, name);
   };
-  const bankHead = ['Date', 'Description', 'Ref No.', 'UTR (last 6)', 'Credit'];
-  const bankCells = (c) => [dmy(c.date), c.description, c.ref, c.utr, rupees(c.amount)];
-  const total = (list) => ['Total', `${list.length} line(s)`, '', '', rupees(list.reduce((s, x) => s + x.amount, 0))];
+  const bankHead = ['Date', 'Description', 'Ref No.', 'Branch', 'UTR (last 6)', 'Credit'];
+  const bankCells = (c) => [dmy(c.date), c.description, c.ref, c.branch || '', c.utr, rupees(c.amount)];
+  const total = (list) => ['Total', `${list.length} line(s)`, '', '', '', rupees(list.reduce((s, x) => s + x.amount, 0))];
 
   if (result.summary) {
     const sm = result.summary;
@@ -192,26 +192,26 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
       result.report.map((x) => [vchLabel(x), x.parties.join('; '), x.tallyUtr, rupees(x.tallyAmount), x.statementAmount == null ? '' : rupees(x.statementAmount), x.difference == null ? '' : rupees(x.difference), x.result, x.narration]),
       [18, 30, 12, 14, 16, 12, 34, 50]);
   }
-  add('Not entered', [...bankHead, 'Note'], [...result.notEntered.map((c) => [...bankCells(c), c.hint || '']), total(result.notEntered)], [11, 60, 24, 12, 14, 50]);
+  add('Not entered', [...bankHead, 'Note'], [...result.notEntered.map((c) => [...bankCells(c), c.hint || '']), total(result.notEntered)], [11, 60, 24, 16, 12, 14, 50]);
   add('To check', [...bankHead, 'Why', 'Tally voucher', 'Tally amount', 'Note'],
     [...result.toCheck.map((c) => [...bankCells(c), c.reason, c.tally ? vchLabel(c.tally) : '', c.tally ? rupees(c.tally.amount) : '', c.hint || '']), total(result.toCheck)],
-    [11, 60, 24, 12, 14, 50, 18, 14, 40]);
+    [11, 60, 24, 16, 12, 14, 50, 18, 14, 40]);
   if ((result.skipped || []).length) {
     add('Skipped', [...bankHead, 'Word on the list', 'Would have been'],
       [...result.skipped.map((c) => [...bankCells(c), c.skipWord, c.from === 'toCheck' ? 'To check' : 'Not entered']), total(result.skipped)],
-      [11, 60, 24, 12, 14, 20, 16]);
+      [11, 60, 24, 16, 12, 14, 20, 16]);
   }
   add('Entered (cleared)', [...bankHead, 'Tally voucher', 'Tally party', 'Tally narration'],
     [...result.entered.map((c) => [...bankCells(c), vchLabel(c.tally), (c.tally.parties || []).join('; '), c.tally.narration]), total(result.entered)],
-    [11, 60, 24, 12, 14, 18, 30, 50]);
+    [11, 60, 24, 16, 12, 14, 18, 30, 50]);
   add('In Tally only', ['Date', 'Voucher type', 'Voucher no.', 'Party', 'Amount', 'Narration'],
     [...result.tallyOnly.map((r) => [dmy(r.date), r.type, r.voucher, (r.parties || []).join('; '), rupees(r.amount), r.narration]),
       ['Total', `${result.tallyOnly.length} voucher(s)`, '', '', rupees(result.tallyOnly.reduce((s, x) => s + x.amount, 0)), '']],
     [11, 14, 12, 30, 14, 60]);
   if (otherDates.length) {
-    add('Other dates', ['Txn date', 'Description', 'Ref No.', 'UTR (last 6)', 'Credit', 'Issue'],
+    add('Other dates', ['Txn date', 'Description', 'Ref No.', 'Branch', 'UTR (last 6)', 'Credit', 'Issue'],
       [...otherDates.map((c) => [...bankCells(c), `Statement line is not dated ${dmy(date)}, the date being entered; not checked with Tally`]), total(otherDates)],
-      [11, 60, 24, 12, 14, 60]);
+      [11, 60, 24, 16, 12, 14, 60]);
   }
   book.Props = { Title: `Bank receipt check${bank ? ` - ${bank}` : ''}${date ? ` ${dmy(date)}` : ''}${ledger ? ` (${ledger})` : ''}` };
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });

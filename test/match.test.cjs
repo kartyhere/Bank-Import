@@ -63,7 +63,8 @@ test('Excel has the summary, the UTR report and the four tabs', () => {
   const book = XLSX.read(workbook(r, { bank: 'SBI', ledger: 'Test Bank' }), { type: 'buffer' });
   assert.deepEqual(book.SheetNames, ['Summary', 'UTR report', 'Not entered', 'To check', 'Entered (cleared)', 'In Tally only']);
   const entered = XLSX.utils.sheet_to_json(book.Sheets['Entered (cleared)'], { header: 1 });
-  assert.equal(entered[1][4], 1500);
+  assert.equal(entered[0][3], 'Branch');
+  assert.equal(entered[1][5], 1500);
 });
 
 test('UTR after a label: "UTR :97612" matches the statement UTR that ends with it', () => {
@@ -133,6 +134,6 @@ test('the don\'t-import list moves lines not in Tally to Skipped, with the word,
   const book = XLSX.read(workbook(r, { date: '2026-12-10' }), { type: 'buffer' });
   assert.ok(book.SheetNames.includes('Skipped'));
   const rows = XLSX.utils.sheet_to_json(book.Sheets.Skipped, { header: 1 });
-  assert.deepEqual(rows[1].slice(5), ['4512', 'To check']);
+  assert.deepEqual(rows[1].slice(6), ['4512', 'To check']);
   assert.ok(XLSX.utils.sheet_to_json(book.Sheets.Summary, { header: 1 }).some((x) => /don't-import/.test(x[0])));
 });

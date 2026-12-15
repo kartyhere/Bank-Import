@@ -1,3 +1,14 @@
+# 0.16.0 — Add branch to narration
+- Cash deposits have no UTR, and each branch makes only one cash deposit a day, so the branch code tells which payment
+  it was (karty, 15 Dec). A new filter-bar button, *Add branch to narration*, works like *Add Ref/Cheque no. to
+  narration*: search the statement (for example "CASH DEP"), press it, and those lines' narration gets
+  "Branch <branch>" after the description (and the Ref No., if set), before the amount. Kept per bank and used on every
+  date; remove it with the × beside it.
+- The statement's branch column is now read: SBI "Branch Code", Axis "Branch Name(SOL)", or any heading that starts with
+  "Branch". A statement without one simply has no branch, and the button stays off for its lines.
+- The tables and the Excel show a Branch column. Pages saved by older versions have no branch until the statement is
+  uploaded again.
+
 # 0.15.0 — Don't-import list for cheques entered when they came in
 - Cheques taken at the counter are entered in Tally the day they come in (unless post-dated), but reach the statement
   2 or 3 days later when they clear, so the app offered them for import again (karty, 15 Dec). Statement lines that

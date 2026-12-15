@@ -97,11 +97,13 @@ function serials(last, count) {
 
 // The statement description, then the reference / cheque number when a search rule asks for it (and the description
 // does not already carry it), then the amount unless switched off.
-function narrationFor(credit, withAmount, withRef = false) {
+function narrationFor(credit, withAmount, withRef = false, withBranch = false) {
   const clean = (v) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   let text = clean(credit.description);
   const ref = clean(credit.ref);
   if (withRef && ref && !text.toUpperCase().includes(ref.toUpperCase())) text = `${text} Ref No. ${ref}`.trim();
+  const branch = clean(credit.branch);
+  if (withBranch && branch && !text.toUpperCase().includes(`BRANCH ${branch.toUpperCase()}`)) text = `${text} Branch ${branch}`.trim();
   return withAmount ? `${text} Rs. ${indian(credit.amount)}` : text;
 }
 
@@ -113,6 +115,7 @@ function importSettings(settings, bank) {
     targetLedger: settings[`${p}TargetLedger`], transactionType: settings[`${p}TransactionType`],
     typeRules: Tally.cleanRules(settings[`${p}TypeRules`]),
     refRules: Tally.cleanRefRules(settings[`${p}RefRules`]),
+    branchRules: Tally.cleanRefRules(settings[`${p}BranchRules`]),
     skipWords: Tally.cleanSkipWords(settings[`${p}SkipWords`]),
     narrationAmount: settings.narrationAmount !== false
   };
@@ -131,7 +134,8 @@ function buildVouchers(credits, date, cfg) {
   return credits.map((c, i) => ({
     key: creditKey(c), date, voucherType: cfg.voucherType, number: numbers[i] || '',
     bankLedger: cfg.bankLedger, targetLedger: cfg.targetLedger, amount: c.amount,
-    ...((t) => ({ transactionType: t.type, typeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
+    ...((t) => ({ transactionType: t.type, typeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
+    branchRule: Tally.branchRuleFor(c, cfg.branchRules),
     utr: c.utr, description: c.description, row: c.row
   }));
 }

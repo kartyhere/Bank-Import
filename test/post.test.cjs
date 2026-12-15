@@ -357,6 +357,22 @@ test('the reference or cheque number goes into the narration only for lines foun
   assert.deepEqual(T.cleanSettings({ sbiRefRules: ['a', 'NEFT', 'neft', ' cheque  dep '] }).sbiRefRules, ['NEFT', 'cheque dep']);
 });
 
+test('the branch goes into the narration only for lines found by a branch search rule', () => {
+  assert.equal(P.narrationFor(credit({ description: 'CASH DEPOSIT SELF', branch: '4321' }), true, false, true), 'CASH DEPOSIT SELF Branch 4321 Rs. 1,500.00');
+  assert.equal(P.narrationFor(credit({ description: 'CASH DEPOSIT SELF', ref: 'CHQ 1', branch: '4321' }), false, true, true), 'CASH DEPOSIT SELF Ref No. CHQ 1 Branch 4321');
+  // Not twice, and nothing when the line has no branch.
+  assert.equal(P.narrationFor(credit({ description: 'CASH DEPOSIT BRANCH 4321', branch: '4321' }), false, false, true), 'CASH DEPOSIT BRANCH 4321');
+  assert.equal(P.narrationFor(credit({ description: 'CASH DEPOSIT', branch: '' }), false, false, true), 'CASH DEPOSIT');
+  assert.equal(T.branchRuleFor(credit({ description: 'CASH DEPOSIT', branch: '' }), ['cash']), '');
+  assert.equal(T.branchRuleFor(credit({ description: 'CASH DEPOSIT', branch: '4321' }), ['nope', 'cash  dep']), 'cash  dep');
+  const vs = P.buildVouchers([credit({ description: 'CASH DEPOSIT', branch: '4321' }), credit({ row: 26, branch: '4321' })], '2026-12-10', { ...cfg, branchRules: ['CASH'] });
+  assert.equal(vs[0].narration, 'CASH DEPOSIT Branch 4321 Rs. 1,500.00');
+  assert.equal(vs[0].branchRule, 'CASH');
+  assert.equal(vs[1].narration, 'BY TRANSFER-UPI/CR/600000111111/TEST PARTY/TESTBANK Rs. 1,500.00');
+  assert.deepEqual(T.cleanSettings({ otherBranchRules: ['x', 'CASH DEP', 'cash dep'] }).otherBranchRules, ['CASH DEP']);
+  assert.deepEqual(T.cleanSettings({}).sbiBranchRules, []);
+});
+
 test('the don\'t-import list keeps matching lines out of the posting plan', async () => {
   const credits = [
     credit(),

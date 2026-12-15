@@ -42,6 +42,7 @@ function cleanSettings(input = {}) {
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
+    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}BranchRules`, cleanRefRules(input[`${b}BranchRules`])])),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}SkipWords`, cleanSkipWords(input[`${b}SkipWords`])])),
     utrLabels: cleanUtrLabels(input.utrLabels),
     interBankPairs: cleanPairs(input.interBankPairs)
@@ -108,6 +109,13 @@ function cleanRefRules(list) {
 // The search text that puts this line's reference in its narration, or '' when none matches or it has no reference.
 function refRuleFor(credit, rules) {
   if (!String(credit.ref || '').trim()) return '';
+  const text = lineText(credit);
+  return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
+}
+// Branch in the narration by search, the same way (karty, 15 Dec 2026: cash deposits have no UTR, and each branch makes
+// one cash deposit a day, so the branch code tells which payment it was). '' when none matches or the line has no branch.
+function branchRuleFor(credit, rules) {
+  if (!String(credit.branch || '').trim()) return '';
   const text = lineText(credit);
   return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
 }
@@ -656,7 +664,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

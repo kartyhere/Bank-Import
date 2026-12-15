@@ -83,6 +83,9 @@ line's transaction type (search rule, else the default in Settings) and instrume
 blank), narration = the statement description plus "Rs. 1,500.00" (switch the amount off in Settings). No name on receipt.
 For lines found by a search set with *Add Ref/Cheque no. to narration*, the narration also carries "Ref No." and the
 statement's reference or cheque number, after the description and before the amount.
+For lines found by a search set with *Add branch to narration*, the narration also carries "Branch" and the
+statement's branch (SBI "Branch Code", Axis "Branch Name(SOL)"), after the reference and before the amount. Cash
+deposits have no UTR, and each branch makes one cash deposit a day, so the branch tells which payment it was.
 When the bank account and the ledger the entries go to are listed in Settings › Post as Inter Bank Transfer, or that
 ledger is itself a bank ledger in Tally (under Bank Accounts, Bank OD or Bank OCC, directly or through sub-groups),
 every line is posted as Tally saves it: Inter Bank Transfer by NEFT, with that ledger as payment

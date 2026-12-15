@@ -14,7 +14,7 @@ const rows = [...Array.from({ length: 19 }, (_, i) => [`line ${i + 1}`]),
   ['Txn Date', 'Value Date', 'Description', 'Ref No./Cheque No.', 'Branch Code', 'Debit', 'Credit', 'Balance'],
   [46366, 46366, 'BY TRANSFER-UPI/CR/600000111111/TEST ONE/X/y--', '', 1, ' ', 1500, 1],
   [46366, 46366, 'BY TRANSFER-UPI/CR/600000222222/TEST TWO/X/y--', 'CHQ TESTREF', 1, ' ', 2000, 1],
-  [46366, 46366, 'CASH DEPOSIT', '', 1, ' ', 300, 1],
+  [46366, 46366, 'CASH DEPOSIT', '', 4321, ' ', 300, 1],
   [46367, 46367, 'BY TRANSFER-UPI/CR/600000333333/TEST THREE/X/y--', '', 1, ' ', 400, 1]];
 const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Sheet1');
 const stmt = path.join(dir, 'statement.xlsx'); fs.writeFileSync(stmt, XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }));
@@ -144,6 +144,14 @@ tally.listen(0, '127.0.0.1', () => {
       if (refSet !== 'in narration test two true') return fail(`ref rule ${refSet}`);
       if ((await js(`document.getElementById('applyRef').disabled`)) !== true) return fail('ref button still on for a search already set');
       if (process.env.SHOT_REF) fs.writeFileSync(process.env.SHOT_REF, (await wc.capturePage()).toPNG());
+      // Branch into the narration for the lines found by search (cash deposits: no UTR, one per branch a day).
+      await js(`(() => { const q = document.getElementById('search'); q.value = 'cash'; q.dispatchEvent(new Event('input')); })()`);
+      if ((await js(`document.getElementById('applyBranch').disabled`)) !== false) return fail('branch button disabled for a line with a branch');
+      await js(`document.getElementById('applyBranch').click()`); await wait(600);
+      const brSet = await js(`(async () => [...document.querySelectorAll('#table tbody td')].map((t) => t.textContent).filter((t) => /4321/.test(t)).join(',') + ' ' + (await window.brc.getSettings()).sbiBranchRules.join(',') + ' ' + document.getElementById('branchRules').textContent.includes('"cash"'))()`);
+      if (brSet !== '4321 in narration cash true') return fail(`branch rule ${brSet}`);
+      if ((await js(`document.getElementById('applyBranch').disabled`)) !== true) return fail('branch button still on for a search already set');
+      if (process.env.SHOT_BRANCH) fs.writeFileSync(process.env.SHOT_BRANCH, (await wc.capturePage()).toPNG());
       await js(`(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
       const issue = await js(`document.getElementById('issue').hidden ? '' : document.getElementById('issue').textContent`);
       if (!/Date issue/.test(issue) || !/11\/12\/2026/.test(issue)) return fail(`issue shows "${issue}"`);
@@ -210,6 +218,8 @@ tally.listen(0, '127.0.0.1', () => {
       if (moved !== 'true RCT/0040 RCT/0045 RCT/0046' || requests.some((b) => /Import Data/.test(b))) return fail(`serial guard ${moved}`);
       if (!pv.open || pv.rows !== 2 || pv.ticked !== 1 || !/Posting into Tally company: Test Co \(Backup\)/.test(pv.company) || !pv.backup || !pv.disabled || pv.serial !== 'RCT/0046' || pv.last !== 'RCT/0045' || !/RCT\/0045, the last "Receipt" voucher number in Tally/.test(pv.notes)) return fail(`preview ${JSON.stringify(pv)}`);
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
+      const brPv = await js(`document.getElementById('postTable').textContent`);
+      if (!/CASH DEPOSIT Branch 4321 Rs\. 300\.00/.test(brPv)) return fail(`branch not in the preview narration: ${brPv.slice(0, 300)}`);
       // Select all / Unselect all; serial numbers follow the ticked lines only.
       const sel = (act) => js(`(() => { ${act}; return [...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input').checked ? 'x' : 'o') + r.children[1].textContent).join(',') + ' | ' + document.getElementById('postTotals').textContent + ' | ' + document.getElementById('postRun').disabled; })()`);
       const s0 = await sel("document.getElementById('postSelectNone').click()");

@@ -15,7 +15,10 @@ const HEADS = {
   debit: ['debit', 'debit amount', 'debit amt', 'dr amount', 'withdrawal', 'withdrawals', 'withdrawal amt', 'withdrawal amount', 'debits'],
   amount: ['amount', 'transaction amount', 'txn amount', 'amount (inr)', 'amount(inr)'],
   drcr: ['dr/cr', 'cr/dr', 'dr / cr', 'cr / dr', 'type', 'transaction type', 'debit/credit'],
-  balance: ['balance', 'closing balance', 'running balance', 'balance (inr)', 'balance(inr)', 'balance amount', 'available balance', 'bal']
+  balance: ['balance', 'closing balance', 'running balance', 'balance (inr)', 'balance(inr)', 'balance amount', 'available balance', 'bal'],
+  // SBI: "Branch Code" between Ref No. and Debit; Axis: "Branch Name(SOL)" after Cheque Number (karty, 15 Dec 2026: a cash
+  // deposit has no UTR, and a branch makes one cash deposit a day, so the branch tells which payment it was).
+  branch: ['branch code', 'branch name', 'branch', 'br code', 'branch id', 'sol id', 'sol']
 };
 
 // Some banks put words after the name ("Amount (Rs.)", "Cheque Number", "Balance Amount"): when no cell has the exact
@@ -27,7 +30,8 @@ const PREFIX = {
   credit: ['credit amount', 'deposit'],
   debit: ['debit amount', 'withdrawal'],
   amount: ['amount', 'transaction amount', 'txn amount'],
-  balance: ['balance', 'closing balance', 'running balance']
+  balance: ['balance', 'closing balance', 'running balance'],
+  branch: ['branch']
 };
 const DRCR_RE = /^(debit|dr) ?\/ ?(credit|cr)\b|^(credit|cr) ?\/ ?(debit|dr)\b/;
 // The serial-number column that starts the table in some banks' statements: "S.NO", "S No", "Sl No", "Sr No".
@@ -46,7 +50,7 @@ function findColumns(row) {
   let i = cells.findIndex((c) => DRCR_RE.test(c));
   if (i < 0) i = pick('drcr');
   cols.drcr = i; if (i >= 0) taken.add(i);
-  for (const key of ['date', 'description', 'ref', 'credit', 'debit', 'amount', 'balance']) {
+  for (const key of ['date', 'description', 'ref', 'credit', 'debit', 'amount', 'balance', 'branch']) {
     cols[key] = pick(key);
     if (cols[key] >= 0) taken.add(cols[key]);
   }
@@ -207,8 +211,9 @@ function sheetCredits(sheet, head) {
     const description = String(row[cols.description] ?? '').replace(/\s+/g, ' ').trim();
     if (!date) { skipped.noDate.push({ row: r + 1, description }); continue; }
     const ref = cols.ref >= 0 ? String(row[cols.ref] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const branch = cols.branch >= 0 ? String(row[cols.branch] ?? '').replace(/\s+/g, ' ').trim() : '';
     const { utr, from } = extractUtr(description);
-    credits.push({ row: r + 1, date, description, ref, amount: credit, utr, utrFrom: from });
+    credits.push({ row: r + 1, date, description, ref, branch, amount: credit, utr, utrFrom: from });
   }
   const days = [...new Set(credits.map((c) => c.date))].sort();
   return { sheet: sheet.name, headingRow: head.row + 1, credits, days, skipped };

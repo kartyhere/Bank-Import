@@ -185,3 +185,15 @@ test('UTR from the reference field after NEFT, RTGS, IFT, SAK', () => {
   assert.equal(extractUtr('SAK/CASH DEP/SAK000333/TEST').utr, '000333');
   assert.equal(extractUtr('UPI/CR/123456789012/SAMPLE').utr, '789012');
 });
+
+test('the branch column is read: SBI "Branch Code", Axis "Branch Name(SOL)", none when the statement has no such column', () => {
+  const sbi = readStatement(sbiBook({ headingRow: 20 }), 'statement.xlsx');
+  assert.deepEqual(sbi.credits.map((c) => c.branch), ['1111', '1111', '1111']);
+  const axis = readStatement(axisBook(), 'axis.xlsx', { date: '2026-12-09' });
+  assert.deepEqual(axis.credits.map((c) => c.branch), ['Test Branch', 'Test Branch']);
+  const rows = [['Date', 'Narration', 'Chq/Ref No', 'Withdrawal Amt', 'Deposit Amt', 'Closing Balance'], ['10/12/2026', 'CASH DEPOSIT', '', '', '700', '700']];
+  const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'S');
+  const plain = readStatement(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), 'plain.xlsx');
+  assert.equal(plain.credits[0].branch, '');
+  assert.equal(plain.credits[0].amount, 70000);
+});
