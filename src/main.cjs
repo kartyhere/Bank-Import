@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const Tally = require('./tally.cjs');
 const { readStatement } = require('./statement.cjs');
-const { matchCredits, workbook, setUtrLabels, explainUtr } = require('./match.cjs');
+const { matchCredits, applySkip, workbook, setUtrLabels, explainUtr } = require('./match.cjs');
 const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
@@ -69,7 +69,15 @@ handle('tally:ledgers', async (input) => Tally.listLedgers(saveSettings(input)))
 
 handle('app:today', () => Days.today());
 handle('day:list', () => days().list());
-handle('day:open', (date) => days().load(Days.checkDate(date)));
+// The don't-import list is applied again whenever a date is opened, so a word added or removed since the check counts
+// at once (no new read of Tally). Posting always matches afresh with the list as it is.
+const skipWordsFor = (s, b) => Tally.cleanSkipWords(s[`${b}SkipWords`]);
+function withSkip(day) {
+  const s = loadSettings();
+  for (const [b, e] of Object.entries(day.banks || {})) if (e && e.result && Array.isArray(e.result.notEntered)) e.result = applySkip(e.result, skipWordsFor(s, b));
+  return day;
+}
+handle('day:open', (date) => withSkip(days().load(Days.checkDate(date))));
 
 handle('statement:open', async (date, bank) => {
   Days.checkDate(date);
@@ -119,7 +127,7 @@ handle('statement:check', async (date, bank) => {
   const fetched = await Tally.fetchReceipts(s, ledger, [date], { tally: countingTally('check', 3) });
   const last = await lastFor(s, b, fetched, date);
   progress('check', 2, 3, 'Matching the statement with Tally…');
-  const result = { ...matchCredits(credits, fetched.receipts), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  const result = { ...matchCredits(credits, fetched.receipts, { skipWords: skipWordsFor(s, b) }), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
   const saved = days().setResult(date, b, result);
   progress('check', 3, 3, 'Done');
   return saved;
@@ -130,7 +138,7 @@ handle('result:save', async (date, bank) => {
   const entry = days().load(date).banks[Days.checkBank(bank)];
   if (!entry || !entry.result) throw new Error('Check with Tally first.');
   if (!entry.statement) throw new Error('Upload the statement first; then the check can be saved as Excel.');
-  const r = entry.result;
+  const r = applySkip(entry.result, skipWordsFor(loadSettings(), Days.checkBank(bank)));
   const pick = await dialog.showSaveDialog(win, {
     title: 'Save the check as Excel',
     defaultPath: `Bank receipt check ${r.bank} ${date}.xlsx`,
@@ -152,7 +160,7 @@ function dayEntry(date, bank) {
 const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
   targetLedger: p.targetLedger, interBank: !!p.interBank, transactionType: p.transactionType, narrationAmount: p.narrationAmount,
-  held: p.held, cleared: p.cleared, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
+  held: p.held, cleared: p.cleared, skipped: p.skipped || 0, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
   vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
 });
@@ -199,7 +207,7 @@ handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
     const credits = entry.statement.credits.filter((c) => c.date === date);
     let lastAfter = null;
     try { lastAfter = Post.publicLast(await Post.lastEntry(rs, p.voucherType, date, { pasted: Post.importSettings(loadSettings(), b).lastSerial, today: Days.today() })); } catch (e) { lastAfter = { found: false, error: e.message }; }
-    days().setResult(date, b, { ...matchCredits(credits, receipts), lastEntry: lastAfter, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
+    days().setResult(date, b, { ...matchCredits(credits, receipts, { skipWords: skipWordsFor(loadSettings(), b) }), lastEntry: lastAfter, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
   } catch (error) { readError = String(error && error.message || error); }
   const landed = Post.landed(run.done, receipts);
   progress('post', wanted.length + 1, wanted.length + 1, `${run.done.length} posted, ${landed.filter((l) => l.landed).length} found in Tally`);

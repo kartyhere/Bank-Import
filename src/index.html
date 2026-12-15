@@ -65,8 +65,10 @@
       <label class="field">Transaction type for these lines<input id="searchType" list="transactionTypes" autocomplete="off"></label>
       <button id="applyType" type="button" disabled>Set for these lines</button>
       <button id="applyRef" type="button" class="ghost" disabled>Add Ref/Cheque no. to narration</button>
+      <button id="applySkip" type="button" class="ghost" disabled>Don't import lines with this</button>
       <div id="rules" class="rules" aria-label="Transaction types set by search"></div>
       <div id="refRules" class="rules" aria-label="Lines whose narration gets the reference or cheque number"></div>
+      <div id="skipRules" class="rules" aria-label="Words on the don't-import list found on this date"></div>
     </section>
 
     <nav class="tabs" role="tablist" id="tabs" hidden>
@@ -75,6 +77,7 @@
       <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
       <button role="tab" data-tab="entered" type="button">Entered (cleared) <span class="count" data-count="entered"></span></button>
       <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
+      <button role="tab" data-tab="skipped" type="button" id="skippedTab" hidden>Skipped (not imported) <span class="count" data-count="skipped"></span></button>
       <button role="tab" data-tab="otherDates" type="button" id="otherDatesTab" class="bad-tab" hidden>Other dates <span class="count" data-count="otherDates"></span></button>
     </nav>
 
@@ -185,6 +188,14 @@
       <label class="field">Ledger the entries go to<input id="ibLedger" list="allLedgerList" autocomplete="off" placeholder="For example: Suspense A/c"></label>
       <button id="ibAdd" type="button" class="ghost">Add</button>
     </div>
+    <h3>Don't import (skip list)</h3>
+    <p class="hint">Cheques taken at the counter are entered in Tally the day they come in, but reach the statement 2 or 3 days later when they clear. A statement line containing a word on this list is never imported: it shows under "Skipped (not imported)" with the word, and posting leaves it out. A number, such as a cheque number, must be a whole number in the line (leading zeros ignored), so 123456 skips a line with 000123456 but not one with the UTR 981234567. Any other word, such as the code your bank writes for cheques, is found anywhere in the description or the Ref No. column, capital letters or not. Several can be added at once, separated by commas.</p>
+    <div class="utr-add">
+      <label class="field">Bank<select id="skipBank"><option value="sbi">SBI</option><option value="other" id="skipOtherOption">Other bank</option></select></label>
+      <label class="field">Cheque number or word<input id="skipNew" autocomplete="off" placeholder="For example: 004512, 004513 or CHQ DEP"></label>
+      <button id="skipAdd" type="button" class="ghost">Add</button>
+    </div>
+    <div id="skipWords" class="rules" aria-label="Words on the don't-import list"></div>
     <h3>UTR search in Tally narration</h3>
     <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
     <ol class="utr-rules hint">

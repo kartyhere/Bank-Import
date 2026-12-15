@@ -74,3 +74,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.
+- 0.15.0 don't-import list (karty, 15 Dec 2026: counter cheques are entered on receipt, clear 2-3 days later): per bank
+  `${b}SkipWords` (`cleanSkipWords`, max 500; `skipWordFor`: digits-only = whole number, leading zeros ignored, else
+  substring of description + ref). `applySkip` in match.cjs moves notEntered/toCheck lines to `skipped` (with `from`,
+  `skipWord`) and can be re-applied to a saved result (`day:open`, `result:save`); `plan` never offers them. UI:
+  `#applySkip`, `#skipRules` (filter bar), Settings `#skipBank`/`#skipNew`/`#skipWords`, tab `#skippedTab`. Reco ignores the list.

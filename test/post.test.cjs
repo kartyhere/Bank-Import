@@ -356,3 +356,33 @@ test('the reference or cheque number goes into the narration only for lines foun
   assert.equal(vs[1].narration, 'CASH DEPOSIT Rs. 1,500.00');
   assert.deepEqual(T.cleanSettings({ sbiRefRules: ['a', 'NEFT', 'neft', ' cheque  dep '] }).sbiRefRules, ['NEFT', 'cheque dep']);
 });
+
+test('the don\'t-import list keeps matching lines out of the posting plan', async () => {
+  const credits = [
+    credit(),
+    credit({ row: 26, description: 'CHQ DEP CLG 000004512 TEST BANK', ref: '000004512', amount: 30000, utr: '' }), // cheque: no UTR, would be To check
+    credit({ row: 27, description: 'NEFT 600000333333', amount: 7000, utr: '333333' })
+  ];
+  const { tally } = fakeTally(enteredVoucher);
+  const p = await P.plan({ ...settings, sbiSkipWords: ['4512', 'NEFT 6000003'] }, 'sbi', '2026-12-10', credits, {}, { tally });
+  assert.deepEqual(p.vouchers.map((v) => v.amount), [150000]);
+  assert.equal(p.skipped, 2);
+  assert.equal(p.held, 0);
+  // Serial numbers stay continuous for what is left.
+  assert.equal(p.vouchers[0].number, 'RCT/0041');
+});
+
+test('skip words: numbers match whole numbers only, words anywhere, capital letters or not', () => {
+  const line = credit({ description: 'CHQ DEP CLG 000004512 / UTR 600000981234', ref: 'Chq 4512' });
+  assert.equal(T.skipWordFor(line, ['4512']), '4512');
+  assert.equal(T.skipWordFor(line, ['004512']), '004512');
+  assert.equal(T.skipWordFor(credit({ description: 'NEFT 600000981234' }), ['981234']), '');
+  assert.equal(T.skipWordFor(credit({ description: 'NEFT 600000981234' }), ['600000981234']), '600000981234');
+  assert.equal(T.skipWordFor(credit({ description: 'Cheque deposit clearing' }), ['nope', 'CHEQUE  DEPOSIT']), 'CHEQUE  DEPOSIT');
+  assert.equal(T.skipWordFor(credit({ description: 'x', ref: 'clg 77' }), ['CLG']), 'CLG');
+  assert.equal(T.skipWordFor(line, []), '');
+  const cleaned = T.cleanSettings({ sbiSkipWords: ['a', '000', '4512', '4512', ' chq  dep ', ...Array.from({ length: 600 }, (_, i) => `W${i}`)] }).sbiSkipWords;
+  assert.deepEqual(cleaned.slice(0, 2), ['4512', 'chq dep']);
+  assert.equal(cleaned.length, T.MAX_SKIP_WORDS);
+  assert.deepEqual(T.cleanSettings({}).otherSkipWords, []);
+});

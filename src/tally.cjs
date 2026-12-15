@@ -42,6 +42,7 @@ function cleanSettings(input = {}) {
     ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
+    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}SkipWords`, cleanSkipWords(input[`${b}SkipWords`])])),
     utrLabels: cleanUtrLabels(input.utrLabels),
     interBankPairs: cleanPairs(input.interBankPairs)
   };
@@ -109,6 +110,38 @@ function refRuleFor(credit, rules) {
   if (!String(credit.ref || '').trim()) return '';
   const text = lineText(credit);
   return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
+}
+// Don't-import list (karty, 15 Dec 2026): cheques taken at the counter are entered in Tally the day they come in, but
+// reach the statement 2 or 3 days later when they clear. Statement lines containing one of these words (cheque numbers,
+// or the code the bank writes for a cheque) are never imported. Per bank, kept until removed, newest first.
+const MAX_SKIP_WORDS = 500;
+function cleanSkipWords(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(); const out = [];
+  for (const raw of list) {
+    const word = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (word.length < 2 || /^0+$/.test(word) || seen.has(word.toUpperCase())) continue;
+    seen.add(word.toUpperCase()); out.push(word);
+    if (out.length >= MAX_SKIP_WORDS) break;
+  }
+  return out;
+}
+// A word of digits only (a cheque number) matches a whole number in the line, leading zeros ignored, so "123456" finds
+// "000123456" but not a UTR such as "981234567". Any other word matches anywhere in the description or the Ref No.
+// column, capital letters or not.
+function skipWordMatches(text, word) {
+  const w = String(word || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  if (!w) return false;
+  if (/^\d+$/.test(w)) {
+    const core = w.replace(/^0+/, '');
+    return !!core && new RegExp(`(?<![0-9])0*${core}(?![0-9])`).test(text);
+  }
+  return text.includes(w);
+}
+// The first (newest) word on the list found in this statement line, or ''.
+function skipWordFor(credit, words) {
+  const text = lineText(credit);
+  return (words || []).find((w) => skipWordMatches(text, w)) || '';
 }
 const lineText = (c) => `${c.description || ''} ${c.ref || ''}`.replace(/\s+/g, ' ').toUpperCase();
 // A statement line's transaction type: the first (newest) search rule whose text is in the line, else the default.
@@ -623,7 +656,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

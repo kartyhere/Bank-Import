@@ -150,6 +150,9 @@
       document.querySelector('[data-count="otherDates"]').textContent = off;
       $('otherDatesTab').hidden = !off;
       if (tab === 'otherDates' && !off) tab = 'report';
+      const skippedN = (e.result.skipped || []).length;
+      $('skippedTab').hidden = !skippedN;
+      if (tab === 'skipped' && !skippedN) tab = 'report';
       $('tabs').hidden = false;
       showTab();
     } else showCredits(st.credits);
@@ -179,6 +182,22 @@
   // Reference / cheque number in the narration for lines found by search (kept per bank, used on every date).
   const refRulesOf = () => (settings && settings[`${bank()}RefRules`]) || [];
   const refOn = (c) => !!String(c.ref || '').trim() && refRulesOf().some((m) => lineText(c).includes(norm(m)));
+  // Don't-import list (per bank, kept in Settings): words found in a line keep it from being imported.
+  const skipWordsOf = () => (settings && settings[`${bank()}SkipWords`]) || [];
+  function skipHit(c, words = skipWordsOf()) {
+    const text = lineText(c);
+    return words.find((w) => {
+      const x = norm(w);
+      if (/^\d+$/.test(x)) { const core = x.replace(/^0+/, ''); return !!core && new RegExp(`(?<![0-9])0*${core}(?![0-9])`).test(text); }
+      return text.includes(x);
+    }) || '';
+  }
+  async function saveSkipWords(list, text) {
+    settings = await api.saveSettings({ [`${bank()}SkipWords`]: list });
+    if (working) day = await api.openDay(working);
+    if (text) say(text, 'ok');
+    showPage();
+  }
   const refCell = (c) => `<td>${esc(c.ref)}${refOn(c) ? ' <span class="flag" title="Added to the narration when posted">in narration</span>' : ''}</td>`;
   const typeCell = (c) => { const t = typeOf(c); return `<td class="ttype ${t.rule ? 'by-rule' : t.type ? '' : 'none'}" title="${t.rule ? `Set by search: ${esc(t.rule)}` : 'Default from Settings'}">${t.type ? esc(t.type) : 'none set'}</td>`; };
   const highlight = (text) => {
@@ -197,6 +216,14 @@
     const withRef = lines.filter(matches).filter((c) => String(c.ref || '').trim()).length;
     $('applyRef').disabled = !(search.trim().length >= 2 && withRef && !refRulesOf().some((m) => norm(m) === norm(search)));
     $('applyRef').title = search.trim().length >= 2 ? `${withRef} matching line(s) on ${dmy(working)} have a reference or cheque number` : 'Search the statement first';
+    const onList = skipWordsOf().some((w) => norm(w) === norm(search));
+    $('applySkip').disabled = !(search.trim().length >= 2 && !onList);
+    $('applySkip').title = onList ? 'Already on the don\'t-import list' : search.trim().length >= 2 ? `Lines containing "${search.trim()}" will not be imported, on this date and later ones` : 'Search the statement first';
+    const hitWords = [...new Set(lines.map((c) => skipHit(c)).filter(Boolean))];
+    const others = skipWordsOf().length - hitWords.length;
+    $('skipRules').innerHTML = skipWordsOf().length
+      ? `<span>Not imported, from the don't-import list:</span>${hitWords.map((w) => `<span class="rule">"${esc(w)}"<button type="button" data-remove-skip="${esc(w)}" aria-label="Take ${esc(w)} off the don't-import list">×</button></span>`).join('')}${hitWords.length ? '' : '<span>no line on this date.</span>'}${others > 0 ? `<span>${others} more on the list (Settings).</span>` : ''}`
+      : '';
     $('refRules').innerHTML = refRulesOf().length
       ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
       : '';
@@ -226,6 +253,19 @@
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }).then(showSearch));
+  $('applySkip').addEventListener('click', () => busy(async () => {
+    const word = search.replace(/\s+/g, ' ').trim();
+    if (word.length < 2) return;
+    const list = [word, ...skipWordsOf().filter((w) => norm(w) !== norm(word))];
+    try { await saveSkipWords(list, `Lines containing "${word}" will not be imported. They are listed under "Skipped (not imported)".`); } catch (err) { say(err.message, 'bad'); }
+  }).then(showSearch));
+  $('skipRules').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-remove-skip]');
+    if (!b) return;
+    const word = b.dataset.removeSkip;
+    const list = skipWordsOf().filter((w) => w !== word);
+    busy(async () => { try { await saveSkipWords(list, `"${word}" is off the don't-import list.`); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
+  });
   $('refRules').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-remove-ref]');
     if (!b) return;
@@ -249,6 +289,7 @@
       html += card('c-green', 'Already in Tally (cleared, will not be imported)', sm.cleared.count, sm.cleared.amount, 'ok');
       html += card('c-amber', 'Not in Tally yet (to import)', sm.toImport.count, sm.toImport.amount, sm.toImport.count ? 'attn' : '');
       html += card('c-red', 'To check before import', sm.hold.count, sm.hold.amount, sm.hold.count ? 'bad' : '');
+      if (sm.skipped && sm.skipped.count) html += card('c-grey', 'Skipped by the don\'t-import list (not imported)', sm.skipped.count, sm.skipped.amount);
       html += card('c-cyan', 'In Tally, not in the statement', sm.tallyOnly.count, sm.tallyOnly.amount, sm.tallyOnly.count ? 'bad' : '', sm.tallyNoUtr ? `${sm.tallyNoUtr} with no UTR in the narration` : '');
     } else {
       html += '<div class="card c-grey muted"><span><i class="pip" aria-hidden="true"></i>Next</span><strong>–</strong><small>Check with Tally to see which entries are already entered.</small></div>';
@@ -281,13 +322,47 @@
     $('narrationAmount').checked = s.narrationAmount !== false;
     utrLabels = [...(s.utrLabels || [])];
     ibPairs = [...(s.interBankPairs || [])]; showPairs();
+    skipLists = { sbi: [...(s.sbiSkipWords || [])], other: [...(s.otherSkipWords || [])] }; showSkipWords();
+    $('skipOtherOption').textContent = s.otherName || 'Other bank';
     showUtrLabels();
     $('otherOption').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
     $('recoOtherOption').textContent = s.otherName || 'Other bank';
     $('fixOtherOption').textContent = s.otherName || 'Other bank';
   }
-  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs });
+  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs, sbiSkipWords: skipLists.sbi, otherSkipWords: skipLists.other });
+  // Settings › Don't import: per bank, saved with Save.
+  let skipLists = { sbi: [], other: [] };
+  function showSkipWords() {
+    const list = skipLists[$('skipBank').value] || [];
+    $('skipWords').innerHTML = list.length
+      ? `<span>${list.length} on the list:</span>${list.map((w, i) => `<span class="rule">${esc(w)}<button type="button" data-remove-skipword="${i}" aria-label="Take ${esc(w)} off the list">×</button></span>`).join('')}`
+      : '<span>Nothing on the list for this bank yet.</span>';
+  }
+  function addSkipWords() {
+    const raw = $('skipNew').value.replace(/\s+/g, ' ').trim();
+    if (!raw) return;
+    // Commas or semicolons separate words; numbers separated by spaces only are taken one by one too.
+    let words = raw.split(/[,;]/).map((w) => w.trim()).filter(Boolean);
+    words = words.flatMap((w) => (/^\d+( \d+)+$/.test(w) ? w.split(' ') : [w]));
+    const b = $('skipBank').value; const list = skipLists[b];
+    const bad = words.filter((w) => w.length < 2 || /^0+$/.test(w));
+    const fresh = words.filter((w) => !bad.includes(w) && !list.some((x) => norm(x) === norm(w)));
+    const seen = new Set(); const add = fresh.filter((w) => !seen.has(norm(w)) && seen.add(norm(w)));
+    if (!add.length) { sayIn('settingsMessage', bad.length ? 'A word needs at least 2 characters, and a number cannot be only zeros.' : 'Already on the list.', 'bad'); return; }
+    skipLists[b] = [...add.reverse(), ...list];
+    $('skipNew').value = '';
+    showSkipWords();
+    sayIn('settingsMessage', `${add.length === 1 ? `"${add[0]}" added` : `${add.length} added`}. Press Save to keep ${add.length === 1 ? 'it' : 'them'}.`, 'ok');
+  }
+  $('skipAdd').addEventListener('click', addSkipWords);
+  $('skipNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSkipWords(); } });
+  $('skipBank').addEventListener('change', showSkipWords);
+  $('skipWords').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove-skipword]'); if (!b) return;
+    const k = $('skipBank').value;
+    skipLists[k] = skipLists[k].filter((_, i) => i !== Number(b.dataset.removeSkipword)); showSkipWords(); sayIn('settingsMessage', 'Removed. Press Save to keep the change.');
+  });
   // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
   let utrLabels = [];
   // Settings › Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
@@ -459,12 +534,12 @@
     finally { $('fixYes').disabled = false; }
   });
 
-  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); $('host').focus(); });
+  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); $('skipBank').value = bank(); showSkipWords(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); $('host').focus(); });
   $('settings').addEventListener('close', () => { if (opener && opener.focus) opener.focus(); });
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) showPage(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
+    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) { day = await api.openDay(working); showPage(); } } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
   $('testTally').addEventListener('click', () => busy(async () => {
     sayIn('settingsMessage', 'Asking Tally…');
@@ -510,7 +585,7 @@
         say(`Tally has ${t.tallyOnly.count} receipt(s) in "${r.ledger}" on ${dmy(working)}. Upload the statement to check them against it.`, 'ok');
         showNav(); showPage(); hide(); return;
       }
-      say(`Checked against "${r.ledger}" for ${dmy(working)}: ${t.entered.count} already in Tally (cleared), ${t.notEntered.count} to import, ${t.toCheck.count} to check, ${t.tallyOnly.count} in Tally only.`, t.toCheck.count || t.tallyOnly.count ? 'bad' : 'ok');
+      say(`Checked against "${r.ledger}" for ${dmy(working)}: ${t.entered.count} already in Tally (cleared), ${t.notEntered.count} to import, ${t.toCheck.count} to check, ${t.tallyOnly.count} in Tally only${t.skipped && t.skipped.count ? `, ${t.skipped.count} skipped by the don't-import list` : ''}.`, t.toCheck.count || t.tallyOnly.count ? 'bad' : 'ok');
       tab = 'report';
       showNav();
       showPage();
@@ -572,6 +647,7 @@
     const notes = [];
     if (p.cleared) notes.push(`${p.cleared} already in Tally (cleared) and left out`);
     if (p.held) notes.push(`${p.held} "To check" line(s) listed unticked; tick one only after you have checked it`);
+    if (p.skipped) notes.push(`${p.skipped} on the don't-import list and left out`);
     if (p.postedBefore) notes.push(`${p.postedBefore} posted from this app before and left out`);
     const serialNote = p.autoNumber
       ? `Tally numbers "${p.voucherType}" vouchers itself (${p.numbering || 'automatic'}), so no serial number is sent; the numbers Tally gives show after posting.`
@@ -694,6 +770,7 @@
       body = list.map((x) => `<tr class="${x.ok ? '' : 'offdate'}"><td>${esc(vch(x))}</td><td>${esc(x.parties.join('; '))}</td><td>${x.tallyUtr ? esc(x.tallyUtr) : '<span class="warn">none</span>'}</td><td class="num">${money(x.tallyAmount)}</td><td class="num">${x.statementAmount == null ? '–' : money(x.statementAmount)}</td><td class="num">${x.difference == null ? '–' : money(x.difference)}</td><td>${esc(x.result)}</td></tr>`);
     } else if (tab === 'notEntered') { head = `${bankHead}<th>Transaction type</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.hint)}</td></tr>`); }
     else if (tab === 'toCheck') { head = `${bankHead}<th>Transaction type</th><th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
+    else if (tab === 'skipped') { head = `${bankHead}<th>Word on the list</th><th>Would have been</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(c.skipWord)}</td><td>${c.from === 'toCheck' ? 'To check' : 'Not entered (to import)'}</td></tr>`); }
     else if (tab === 'otherDates') { head = `${bankHead}<th>Issue</th>`; body = list.map((c) => `<tr class="offdate">${bankCells(c)}<td>Not dated ${esc(dmy(working))}; not checked with Tally</td></tr>`); }
     else if (tab === 'entered') { head = `${bankHead}<th>Tally voucher</th><th>Party</th><th>Import</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(vch(c.tally))}</td><td>${esc((c.tally.parties || []).join('; '))}</td><td><span class="cleared">Cleared, not imported</span></td></tr>`); }
     else { head = '<th>Date</th><th>Voucher</th><th>Party</th><th class="num">Amount</th><th>Narration</th>'; body = list.map((r) => `<tr><td>${dmy(r.date)}</td><td>${esc(vch(r))}</td><td>${esc((r.parties || []).join('; '))}</td><td class="num">${money(r.amount)}</td><td class="desc">${esc(r.narration)}</td></tr>`); }

@@ -1,3 +1,16 @@
+# 0.15.0 — Don't-import list for cheques entered when they came in
+- Cheques taken at the counter are entered in Tally the day they come in (unless post-dated), but reach the statement
+  2 or 3 days later when they clear, so the app offered them for import again (karty, 15 Dec). Statement lines that
+  contain a word on the new don't-import list are never imported.
+- Add words in Settings › Don't import (per bank, several at once separated by commas), or search the statement on the
+  date page and press Don't import lines with this. The list is kept until a word is taken off with ×.
+- A number, such as a cheque number, must be a whole number in the line, leading zeros ignored: 123456 skips a line
+  with 000123456 but not one whose UTR is 981234567. Any other word, such as the bank's code for cheques, is found
+  anywhere in the description or the Ref No. column, capital letters or not.
+- Only lines not found in Tally on the date are skipped. They show in a new "Skipped (not imported)" tab and summary
+  card with the word that matched, the posting preview leaves them out and says how many, and the Excel file has a
+  Skipped sheet. Adding or removing a word takes effect at once, without reading Tally again. Lines already cleared stay
+  cleared. The bank reconciliation is unchanged: it still checks every statement row against Tally.
 # 0.14.0 — Reconciliation checks rows and totals, not balances
 - The reconciliation no longer uses the statement's opening and closing balance or Tally's closing balance (karty,
   14 Dec). It checks two things: that every statement row is entered in Tally, and that the statement's total for the

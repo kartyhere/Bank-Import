@@ -113,6 +113,7 @@ function importSettings(settings, bank) {
     targetLedger: settings[`${p}TargetLedger`], transactionType: settings[`${p}TransactionType`],
     typeRules: Tally.cleanRules(settings[`${p}TypeRules`]),
     refRules: Tally.cleanRefRules(settings[`${p}RefRules`]),
+    skipWords: Tally.cleanSkipWords(settings[`${p}SkipWords`]),
     narrationAmount: settings.narrationAmount !== false
   };
 }
@@ -233,7 +234,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // Always one date per request to Tally: a wide range can be hundreds of vouchers.
   const credits = statementCredits.filter((c) => c.date === date);
   const fetched = await Tally.fetchReceipts(s, bankL.name, [date], { tally });
-  const fresh = matchCredits(credits, fetched.receipts);
+  const fresh = matchCredits(credits, fetched.receipts, { skipWords: cfg.skipWords });
   // "To check" lines are offered too, unticked: posted only if ticked after checking them against the statement.
   const offered = [...fresh.notEntered, ...fresh.toCheck];
   const already = offered.filter((c) => postedKeys[creditKey(c)]);
@@ -262,7 +263,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   return {
     date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank,
     transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
-    vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, postedBefore: already.length, result: fresh
+    vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
 }
 

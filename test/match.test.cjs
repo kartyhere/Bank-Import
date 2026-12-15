@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const XLSX = require('xlsx');
-const { matchCredits, workbook } = require('../src/match.cjs');
+const { matchCredits, applySkip, workbook } = require('../src/match.cjs');
 
 const credit = (utr, amount, extra = {}) => ({ date: '2026-12-10', description: `TEST ${utr}`, ref: '', amount, utr, ...extra });
 const receipt = (voucher, narration, amount, extra = {}) => ({ date: '2026-12-10', voucher, type: 'Receipt', narration, amount, instruments: [], parties: ['Test Party'], ...extra });
@@ -98,4 +98,41 @@ test('UTR labels of your own', () => {
   M.setUtrLabels([]);
   const res = M.matchCredits([{ date: '2026-12-10', amount: 100000, utr: '097612', description: 'NEFT/x' }], [{ date: '2026-12-10', amount: 100000, narration: 'UTR :97612', voucher: 'R1', type: 'Receipt' }]);
   assert.equal(res.entered.length, 1);
+});
+
+test('the don\'t-import list moves lines not in Tally to Skipped, with the word, and can be changed later', () => {
+  const credits = [
+    credit('111111', 150000, { row: 1 }),                                                    // entered
+    credit('', 300000, { row: 2, description: 'CHQ DEP 004512', ref: '004512' }),            // cheque, would be To check
+    credit('333333', 70000, { row: 3, description: 'NEFT CLG 600000333333' }),              // would be Not entered
+    credit('444444', 90000, { row: 4 }),                                                     // stays Not entered
+    credit('555555', 150000, { row: 5, description: 'CHQ 4512 BUT ENTERED 600000555555' })   // entered: stays cleared
+  ];
+  const receipts = [receipt('1', 'UPI 600000111111', 150000), receipt('5', 'UTR 555555', 150000)];
+  const r = matchCredits(credits, receipts, { skipWords: ['4512', 'clg'] });
+  assert.deepEqual(r.skipped.map((c) => [c.row, c.skipWord, c.from]), [[2, '4512', 'toCheck'], [3, 'clg', 'notEntered']]);
+  assert.deepEqual(r.notEntered.map((c) => c.row), [4]);
+  assert.equal(r.toCheck.length, 0);
+  assert.equal(r.entered.length, 2);
+  assert.equal(r.tallyOnly.length, 0);
+  assert.deepEqual(r.summary.skipped, { count: 2, amount: 370000 });
+  assert.equal(r.summary.statement.count, 5);
+  assert.equal(r.summary.toImport.count, 1);
+  // Taking a word off brings its line back where it was; nothing else changes.
+  const again = applySkip(r, ['4512']);
+  assert.deepEqual(again.notEntered.map((c) => [c.row, c.status]), [[3, 'import'], [4, 'import']]);
+  assert.deepEqual(again.skipped.map((c) => c.row), [2]);
+  const none = applySkip(again, []);
+  assert.deepEqual(none.toCheck.map((c) => [c.row, c.status]), [[2, 'hold']]);
+  assert.equal(none.skipped.length, 0);
+  assert.equal(none.toCheck[0].skipWord, undefined);
+  // A result saved before the list existed is read as having nothing skipped.
+  const old = { ...matchCredits(credits, receipts) }; delete old.skipped;
+  assert.equal(applySkip(old, []).totals.skipped.count, 0);
+  // The Excel has a Skipped sheet and a summary row.
+  const book = XLSX.read(workbook(r, { date: '2026-12-10' }), { type: 'buffer' });
+  assert.ok(book.SheetNames.includes('Skipped'));
+  const rows = XLSX.utils.sheet_to_json(book.Sheets.Skipped, { header: 1 });
+  assert.deepEqual(rows[1].slice(5), ['4512', 'To check']);
+  assert.ok(XLSX.utils.sheet_to_json(book.Sheets.Summary, { header: 1 }).some((x) => /don't-import/.test(x[0])));
 });

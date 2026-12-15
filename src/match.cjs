@@ -1,7 +1,7 @@
 'use strict';
 // Matches the statement's credits to the receipts already in Tally's bank ledger, by UTR (last six digits) and amount.
 
-const { BUILT_IN_UTR_LABELS, cleanUtrLabels } = require('./tally.cjs');
+const { BUILT_IN_UTR_LABELS, cleanUtrLabels, skipWordFor } = require('./tally.cjs');
 
 // How the statement's UTR (its last six digits) is looked for in a Tally receipt, in the narration and the bank
 // allocation's instrument number. Two ways, shown in Settings:
@@ -56,8 +56,41 @@ const rupees = (p) => (Number(p) || 0) / 100;
 const money = (p) => rupees(p).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const vchLabel = (r) => `${r.type || 'Voucher'} ${r.voucher || ''}`.trim();
 
-// Pure: credits + receipts -> the four tabs.
-function matchCredits(credits, receipts) {
+const sum = (list) => list.reduce((s, x) => s + x.amount, 0);
+// The don't-import list (Settings, per bank): lines not in Tally on the date ("Not entered" and "To check") that contain
+// one of the words go to "Skipped" with the word, and are never posted. Cleared lines stay cleared, so the receipts they
+// matched are not reported as "In Tally only". Works on a saved result too: skipped lines go back first, so adding or
+// removing a word takes effect without asking Tally again.
+function applySkip(result, skipWords = []) {
+  const back = (from) => (result.skipped || []).filter((c) => c.from === from).map(({ from: _f, skipWord: _w, ...c }) => ({ ...c, status: from === 'toCheck' ? 'hold' : 'import' }));
+  const byRow = (a, b) => (a.row || 0) - (b.row || 0);
+  const out = { ...result, skipped: [] };
+  for (const from of ['notEntered', 'toCheck']) {
+    const keep = [];
+    for (const c of [...(result[from] || []), ...back(from)].sort(byRow)) {
+      const word = skipWordFor(c, skipWords);
+      if (word) out.skipped.push({ ...c, status: 'skip', from, skipWord: word }); else keep.push(c);
+    }
+    out[from] = keep;
+  }
+  out.skipped.sort(byRow);
+  out.totals = Object.fromEntries(['notEntered', 'toCheck', 'entered', 'tallyOnly', 'skipped'].map((k) => [k, { count: (out[k] || []).length, amount: sum(out[k] || []) }]));
+  const prev = result.summary || {};
+  out.summary = {
+    statement: prev.statement || { count: 0, amount: 0 },
+    tally: prev.tally || { count: 0, amount: 0 },
+    cleared: out.totals.entered,
+    toImport: out.totals.notEntered,
+    hold: out.totals.toCheck,
+    skipped: out.totals.skipped,
+    tallyOnly: out.totals.tallyOnly,
+    tallyNoUtr: (out.report || []).filter((x) => !x.tallyUtr).length
+  };
+  return out;
+}
+
+// Pure: credits + receipts -> the four tabs (and Skipped, from the don't-import list).
+function matchCredits(credits, receipts, { skipWords = [] } = {}) {
   const used = new Set();
   const result = { notEntered: [], toCheck: [], entered: [], tallyOnly: [] };
   const sameDay = (c, r) => !r.date || r.date === c.date;
@@ -89,24 +122,9 @@ function matchCredits(credits, receipts) {
   // 3. Receipts in Tally that no credit took.
   receipts.forEach((r, k) => { if (free(k)) result.tallyOnly.push(r); });
 
-  const sum = (list) => list.reduce((s, x) => s + x.amount, 0);
-  result.totals = {
-    notEntered: { count: result.notEntered.length, amount: sum(result.notEntered) },
-    toCheck: { count: result.toCheck.length, amount: sum(result.toCheck) },
-    entered: { count: result.entered.length, amount: sum(result.entered) },
-    tallyOnly: { count: result.tallyOnly.length, amount: sum(result.tallyOnly) }
-  };
   result.report = utrReport(result, receipts);
-  result.summary = {
-    statement: { count: credits.length, amount: sum(credits) },
-    tally: { count: receipts.length, amount: sum(receipts) },
-    cleared: result.totals.entered,
-    toImport: result.totals.notEntered,
-    hold: result.totals.toCheck,
-    tallyOnly: result.totals.tallyOnly,
-    tallyNoUtr: result.report.filter((x) => !x.tallyUtr).length
-  };
-  return result;
+  result.summary = { statement: { count: credits.length, amount: sum(credits) }, tally: { count: receipts.length, amount: sum(receipts) } };
+  return applySkip(result, skipWords);
 }
 
 // The UTR found in a Tally receipt, for the report: a labelled number first (last six digits, or all of a shorter one),
@@ -166,6 +184,7 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
       ['Already in Tally: cleared, not to be imported', sm.cleared.count, rupees(sm.cleared.amount)],
       ['Not in Tally yet: to import', sm.toImport.count, rupees(sm.toImport.amount)],
       ['To check before import', sm.hold.count, rupees(sm.hold.amount)],
+      ...(sm.skipped ? [['Skipped by the don\'t-import list (not imported)', sm.skipped.count, rupees(sm.skipped.amount)]] : []),
       ['In Tally, not in the statement', sm.tallyOnly.count, rupees(sm.tallyOnly.amount)],
       ['Tally receipts with no UTR in the narration', sm.tallyNoUtr, '']
     ], [48, 10, 16]);
@@ -177,6 +196,11 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
   add('To check', [...bankHead, 'Why', 'Tally voucher', 'Tally amount', 'Note'],
     [...result.toCheck.map((c) => [...bankCells(c), c.reason, c.tally ? vchLabel(c.tally) : '', c.tally ? rupees(c.tally.amount) : '', c.hint || '']), total(result.toCheck)],
     [11, 60, 24, 12, 14, 50, 18, 14, 40]);
+  if ((result.skipped || []).length) {
+    add('Skipped', [...bankHead, 'Word on the list', 'Would have been'],
+      [...result.skipped.map((c) => [...bankCells(c), c.skipWord, c.from === 'toCheck' ? 'To check' : 'Not entered']), total(result.skipped)],
+      [11, 60, 24, 12, 14, 20, 16]);
+  }
   add('Entered (cleared)', [...bankHead, 'Tally voucher', 'Tally party', 'Tally narration'],
     [...result.entered.map((c) => [...bankCells(c), vchLabel(c.tally), (c.tally.parties || []).join('; '), c.tally.narration]), total(result.entered)],
     [11, 60, 24, 12, 14, 18, 30, 50]);
@@ -193,4 +217,4 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { matchCredits, hasUtr, utrHit, tallyUtr, labelledIn, explainUtr, setUtrLabels, workbook, money };
+module.exports = { matchCredits, applySkip, hasUtr, utrHit, tallyUtr, labelledIn, explainUtr, setUtrLabels, workbook, money };

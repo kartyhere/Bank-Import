@@ -152,7 +152,7 @@ tally.listen(0, '127.0.0.1', () => {
       await js(`document.getElementById('check').click()`);
       await wait(1200);
       const shown = await js(`[...document.querySelectorAll('[data-count]')].map((e) => e.textContent).join(',') + ' ' + document.querySelectorAll('#table tbody tr').length`);
-      if (shown !== '1,1,1,1,1,1 2') return fail(`page shows ${shown}`);
+      if (shown !== '1,1,1,1,1,0,1 2') return fail(`page shows ${shown}`);
       const summary = await js(`[...document.querySelectorAll('#summary .card strong')].map((e) => e.textContent).join(',')`);
       if (process.env.SHOT_PAGE) fs.writeFileSync(process.env.SHOT_PAGE, (await wc.capturePage()).toPNG());
       if (summary !== '3,2,1,1,1,1') return fail(`summary shows ${summary}`);
@@ -165,6 +165,32 @@ tally.listen(0, '127.0.0.1', () => {
       if (saved.SheetNames.join('|') !== 'Summary|UTR report|Not entered|To check|Entered (cleared)|In Tally only|Other dates') return fail(saved.SheetNames.join('|'));
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('non-export request');
       if (!requests.some((b) => /20261210/.test(b)) || requests.some((b) => /20261211/.test(b) && !/BRCTypeVouchers/.test(b)) || !requests.some((b) => /BRCTypeVouchers/.test(b) && /20261211/.test(b))) return fail('asked Tally for the wrong date');
+      // Don't-import list: the CASH DEPOSIT line (To check) goes to Skipped, without asking Tally again, and comes back
+      // when the word is taken off.
+      const asked = requests.length;
+      await js(`(() => { const q = document.getElementById('search'); q.value = 'cash dep'; q.dispatchEvent(new Event('input')); })()`);
+      if ((await js(`document.getElementById('applySkip').disabled`)) !== false) return fail('skip button disabled');
+      await js(`document.getElementById('applySkip').click()`); await wait(800);
+      await js(`(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
+      const skipShown = await js(`(async () => [document.querySelector('[data-count="toCheck"]').textContent, document.querySelector('[data-count="skipped"]').textContent, document.getElementById('skippedTab').hidden, (await window.brc.getSettings()).sbiSkipWords.join(','), document.getElementById('skipRules').textContent.includes('"cash dep"'), [...document.querySelectorAll('#summary .card strong')].length].join(' '))()`);
+      if (skipShown !== '0 1 false cash dep true 7') return fail(`skip shows ${skipShown}`);
+      await js(`document.querySelector('[data-tab="skipped"]').click()`);
+      if (process.env.SHOT_SKIP) fs.writeFileSync(process.env.SHOT_SKIP, (await wc.capturePage()).toPNG());
+      const skipRow = await js(`[...document.querySelectorAll('#table tbody tr td')].slice(-2).map((t) => t.textContent).join('|')`);
+      if (skipRow !== 'cash dep|To check') return fail(`skipped row ${skipRow}`);
+      await js(`window.brc.save('2026-12-10', 'sbi')`);
+      if (!XLSX.read(fs.readFileSync(out), { type: 'buffer' }).SheetNames.includes('Skipped')) return fail('no Skipped sheet');
+      // Settings shows the list for the bank on screen.
+      await js(`document.getElementById('openSettings').click()`); await wait(300);
+      const inSettings = await js(`document.getElementById('skipWords').textContent`);
+      if (!/1 on the list/.test(inSettings) || !/cash dep/.test(inSettings)) return fail(`settings list ${inSettings}`);
+      if (process.env.SHOT_SKIPSET) { await js(`document.getElementById('skipWords').scrollIntoView({ block: 'center' })`); await wait(300); fs.writeFileSync(process.env.SHOT_SKIPSET, (await wc.capturePage()).toPNG()); }
+      await js(`document.getElementById('settings').close()`);
+      await js(`document.querySelector('[data-remove-skip]').click()`); await wait(800);
+      const unskipped = await js(`document.querySelector('[data-count="toCheck"]').textContent + ' ' + document.getElementById('skippedTab').hidden`);
+      if (unskipped !== '1 true') return fail(`after removing the word ${unskipped}`);
+      if (requests.length !== asked) return fail('the skip list asked Tally again');
+      await js(`document.querySelector('[data-tab="report"]').click()`);
       // The date's page is kept: change to the 11th (empty), then back to the 10th with the arrow.
       // The sidebar has the sections, not a list of dates.
       if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 2 || !/10\\/12\\/2026/.test(document.getElementById('navDailyDate').textContent)`)) return fail('sidebar still lists dates');
@@ -370,4 +396,4 @@ tally.listen(0, '127.0.0.1', () => {
   }));
   require('../src/main.cjs');
 });
-setTimeout(() => fail('timeout'), 30000);
+setTimeout(() => fail('timeout'), 45000);
