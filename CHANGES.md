@@ -1,3 +1,14 @@
+# 0.17.1 — Fix: the app stopped responding on Post to Tally for Axis Bank; Axis posts ledger by ledger
+- With a large Tally company, the second bank's posting preview, and the posting itself, froze the app for a long time
+  (karty, 16 Dec 2026). For every ledger in the company the app searched the whole group list, several times over, to
+  see whether it sits under a bank group. The groups are now indexed once and each answer is remembered, so this takes
+  a fraction of a second; the ledger list in the preview is also filled only when it changed.
+- Axis Bank now posts ledger by ledger, as karty asked: first every line going to the default ledger, then one batch per
+  search rule's ledger (in the order of the rules), then lines picked to another ledger. Still one voucher per request,
+  one after another, with a short pause between vouchers and a longer one between ledgers. The preview lists the lines
+  in that order with the serial numbers they will get, and the progress line names the batch and its ledger. SBI is
+  unchanged (one ledger).
+
 # 0.17.0 — SBI and Axis Bank each have their own daily check; a ledger per line for Axis Bank
 - The sidebar's Daily check has two sections, SBI and the second bank (its name from Settings), in place of the bank
   picker; the page title shows which bank is open (karty, 16 Dec 2026).

@@ -216,7 +216,7 @@ async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLe
     if (moved.length) throw new Error(`The ledger of ${moved.length} ticked entr${moved.length === 1 ? 'y' : 'ies'} is not the one shown (${moved[0].targetLedger} now). Nothing was posted. Open the preview again.`);
   }
 
-  const run = await Post.post(s, p, wanted, { onProgress: ({ done, total, posted }) => progress('post', done, total + 1, done < total ? `Posting ${done + 1} of ${total} · ${posted} posted` : `${posted} of ${total} posted · reading back from Tally…`) });
+  const run = await Post.post(s, p, wanted, { onProgress: ({ done, total, posted, ledger, batch, batches }) => progress('post', done, total + 1, done < total ? `${batches > 1 ? `Batch ${batch} of ${batches} (${ledger}) · ` : ''}Posting ${done + 1} of ${total} · ${posted} posted` : `${posted} of ${total} posted · reading back from Tally…`) });
   if (run.done.length) {
     days().addPosted(date, b, run.done);
     if (!p.autoNumber) saveSettings({ [`${b}LastSerial`]: run.done[run.done.length - 1].number });

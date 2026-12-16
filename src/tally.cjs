@@ -533,16 +533,29 @@ function readGroups(root) {
 }
 // Tally's own bank groups. A ledger under one of them (directly or through sub-groups) is a bank ledger in Tally.
 const BANK_GROUP = /^bank\s*(accounts?|o\.?d\.?(\s*a\/?c\.?|\s*accounts?)?|o\.?c\.?c\.?(\s*a\/?c\.?|\s*accounts?)?)$/i;
-function isBankGroup(group, groups = []) {
-  let name = String(group || '').trim();
-  for (let i = 0; name && i < 30; i += 1) {
-    if (BANK_GROUP.test(name)) return true;
-    const g = groups.find((x) => ledgerKey(x.name) === ledgerKey(name));
-    if (!g || !g.parent || /^primary$/i.test(g.parent.trim())) return false;
-    name = g.parent.trim();
-  }
-  return false;
+// bankGroupChecker indexes the groups once and remembers each answer: the second bank asks it for every ledger in the
+// company, and a search through the group list for each ledger froze the app on a large company (karty, 16 Dec 2026).
+function bankGroupChecker(groups = []) {
+  const parentOf = new Map();
+  for (const g of groups || []) if (g && g.name) parentOf.set(ledgerKey(g.name), String(g.parent || '').trim());
+  const known = new Map();
+  return (group) => {
+    const start = ledgerKey(group);
+    if (known.has(start)) return known.get(start);
+    let name = String(group || '').trim(); let answer = false;
+    for (let i = 0; name && i < 30; i += 1) {
+      if (BANK_GROUP.test(name)) { answer = true; break; }
+      const k = ledgerKey(name);
+      if (known.has(k)) { answer = known.get(k); break; }
+      const parent = parentOf.get(k);
+      if (!parent || /^primary$/i.test(parent)) break;
+      name = parent;
+    }
+    known.set(start, answer);
+    return answer;
+  };
 }
+function isBankGroup(group, groups = []) { return bankGroupChecker(groups)(group); }
 
 // Tally amounts: negative = Debit, positive = Credit.
 const side = (p) => (p < 0 ? 'Dr' : 'Cr');
@@ -687,6 +700,6 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
-  companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
+  companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, bankGroupChecker, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

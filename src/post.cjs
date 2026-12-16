@@ -300,19 +300,31 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   if (cfg.perEntry) {
     let groups = [];
     try { groups = Tally.readGroups(await tally(s, Tally.groupsRequest(s.company))); } catch { groups = []; }
-    choices = ledgers.filter((l) => Tally.ledgerKey(l.name) !== Tally.ledgerKey(bankL.name))
-      .map((l) => ({ name: l.name, group: l.group || '', billWise: !!l.billWise, interBank: Tally.pairListed(s.interBankPairs, bankL.name, l.name) || Tally.isBankGroup(l.group, groups) }));
+    // One pass over the ledgers, with the groups indexed once: a large company has thousands of ledgers.
+    const inBankGroup = Tally.bankGroupChecker(groups);
+    const bankKey = Tally.ledgerKey(bankL.name);
+    const paired = new Set((s.interBankPairs || []).filter((x) => Tally.ledgerKey(x.bank) === bankKey).map((x) => Tally.ledgerKey(x.ledger)));
+    choices = ledgers.filter((l) => Tally.ledgerKey(l.name) !== bankKey)
+      .map((l) => ({ name: l.name, group: l.group || '', billWise: !!l.billWise, interBank: paired.has(Tally.ledgerKey(l.name)) || inBankGroup(l.group) }));
   }
-  const choice = (name) => choices.find((l) => Tally.ledgerKey(l.name) === Tally.ledgerKey(name));
+  const choiceByKey = new Map(choices.map((l) => [Tally.ledgerKey(l.name), l]));
+  const choice = (name) => choiceByKey.get(Tally.ledgerKey(name));
   const withLedger = (v) => {
     if (!cfg.perEntry) return { ...v, targetLedger: targetL.name, interBank };
     const l = choice(v.targetLedger);
     if (!l) return { ...v, interBank: false, ledgerMissing: Tally.ledgerKey(v.targetLedger) === Tally.ledgerKey(bankL.name) ? 'That is the bank ledger itself; pick the ledger the receipt is credited to.' : `Tally has no ledger called "${v.targetLedger}".` };
     return { ...v, targetLedger: l.name, billWise: l.billWise, interBank: l.interBank };
   };
-  const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
+  const built = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
     .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v))
-    .map(withLedger)
+    .map(withLedger);
+  // The preview lists the lines in the order they will be posted (ledger batches), with the numbers they will get.
+  let ordered = built;
+  if (cfg.perEntry) {
+    ordered = ledgerBatches(built, { otherLedgerRules: cfg.ledgerRules, targetLedger: targetL.name }).flatMap((g) => g.vouchers);
+    if (!autoNumber) { const numbers = serials(lastSerial, ordered.length); ordered = ordered.map((v, i) => ({ ...v, number: numbers[i] })); }
+  }
+  const vouchers = ordered
     .map((v) => (v.interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: INTER_BANK.mode, bankParty: v.targetLedger } : v))
     .map((v) => (!v.interBank && !v.transactionType ? { ...v, noType: 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' } : v));
   return {
@@ -322,10 +334,31 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   };
 }
 
-// Posts one voucher per request, in serial order, and stops at the first one Tally refuses, so numbering stays in order.
-async function post(settings, planned, keys, { send = Tally.postXml, onProgress = () => {} } = {}) {
+// Pure: the chosen vouchers in ledger batches, as karty asked (16 Dec 2026): first every line that goes to the default
+// ledger, then one batch per search rule's ledger in the order of the rules, then any other picked ledger in the order it
+// first appears. Lines keep their statement order inside a batch.
+function ledgerBatches(vouchers, settings = {}) {
+  const rules = Array.isArray(settings.otherLedgerRules) ? settings.otherLedgerRules : [];
+  const order = new Map(); const add = (name) => { const k = Tally.ledgerKey(name); if (k && !order.has(k)) order.set(k, order.size); };
+  add(settings.targetLedger);
+  for (const v of vouchers) if (v.ledgerFrom === 'default') add(v.targetLedger);
+  for (const r of rules) add(r && r.ledger);
+  for (const v of vouchers) add(v.targetLedger);
+  const groups = new Map();
+  for (const v of vouchers) { const k = Tally.ledgerKey(v.targetLedger); if (!groups.has(k)) groups.set(k, { ledger: v.targetLedger, vouchers: [] }); groups.get(k).vouchers.push(v); }
+  return [...groups.entries()].sort((a, b) => (order.get(a[0]) ?? 1e9) - (order.get(b[0]) ?? 1e9)).map(([, g]) => g);
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const GAP_MS = 150; // between two vouchers, so Tally is never asked twice at once and has a moment between saves
+const BATCH_GAP_MS = 600; // between two ledger batches
+
+// Posts one voucher per request, one after another, in ledger batches, and stops at the first one Tally refuses, so
+// numbering stays in order.
+async function post(settings, planned, keys, { send = Tally.postXml, onProgress = () => {}, wait = pause } = {}) {
   const s = Tally.cleanSettings(settings);
-  const chosen = planned.vouchers.filter((v) => keys.includes(v.key));
+  const batches = ledgerBatches(planned.vouchers.filter((v) => keys.includes(v.key)), { otherLedgerRules: s.otherLedgerRules, targetLedger: planned.targetLedger });
+  const chosen = batches.flatMap((b, i) => b.vouchers.map((v) => Object.assign(v, { batch: i + 1, batches: batches.length })));
   // Re-number the chosen ones so serials stay continuous when some lines were left out.
   if (!planned.autoNumber) {
     const numbers = serials(planned.lastSerial, chosen.length);
@@ -338,7 +371,8 @@ async function post(settings, planned, keys, { send = Tally.postXml, onProgress 
   // Never a number Tally already has for this voucher type (as read for the plan, just before posting).
   const taken = new Set((planned.takenNumbers || []).map((n) => String(n).trim().toUpperCase()));
   for (const [i, v] of chosen.entries()) {
-    onProgress({ done: i, total: chosen.length, posted: done.length });
+    if (i > 0) await wait(chosen[i - 1].batch !== v.batch ? BATCH_GAP_MS : GAP_MS);
+    onProgress({ done: i, total: chosen.length, posted: done.length, ledger: v.targetLedger, batch: v.batch, batches: batches.length });
     if (v.number && taken.has(String(v.number).trim().toUpperCase())) { failed = { voucher: v, message: `Tally already has a "${planned.voucherType}" voucher numbered ${v.number}, so it was not posted.` }; break; }
     let r;
     try { r = await send(s, importEnvelope([v], planned.company || s.company)); } catch (error) { failed = { voucher: v, message: error.message }; break; }
@@ -362,4 +396,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

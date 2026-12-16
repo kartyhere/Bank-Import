@@ -80,6 +80,10 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `noType`, never posted. `post:run` has a `postingNow` lock and checks `expectLedgers` against the fresh plan. UI:
   `#ledgerTools` (`#searchLedger`, `#applyLedger`), `#ledgerRules`, Cr ledger column (`ledgerCell`), preview
   `.ledger-pick` inputs with `#postLedgerList`; renderer `posting` flag keeps Post off mid-run.
+  0.17.1: never search the group list per ledger (froze the main process on a large company): use
+  `bankGroupChecker(groups)` (indexed, memoised) and Maps; `post.test.cjs` times a 20,000-ledger plan.
+  Second bank posts in `ledgerBatches` order (default ledger, then rule ledgers in rule order, then picks); `plan`
+  orders and numbers the preview the same way; `post` waits GAP_MS between vouchers and BATCH_GAP_MS between ledgers.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

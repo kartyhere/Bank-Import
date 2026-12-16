@@ -32,6 +32,8 @@ dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [openFile] })
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: out });
 
 const requests = []; const imported = [];
+// A company with thousands of ledgers (made-up names): the second bank's preview must stay quick.
+const manyLedgers = Array.from({ length: Number(process.env.MANY_LEDGERS || 3000) }, (_, i) => `<LEDGER NAME="Test Party ${i}"><PARENT>Test Area ${i % 40}</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER>`).join('');
 const { assertCreateVouchersOnly, assertAlterOneVoucherOnly } = require('../src/tally.cjs');
 let fixMode = false; const altered = [];
 const tally = http.createServer((req, res) => {
@@ -55,8 +57,10 @@ const tally = http.createServer((req, res) => {
     let data = '';
     if (/BRCCompanyList/.test(body)) data = '<COMPANY NAME="Test Co (Backup)"></COMPANY>';
     else if (/BRCLedgerList/.test(body)) data = `<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Receipts"><PARENT>${fixMode ? 'Holding Banks' : 'Suspense A/c'}</PARENT></LEDGER>`
-      + '<LEDGER NAME="Axis Test"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Customer"><PARENT>Sundry Debtors</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER><LEDGER NAME="Test Holding"><PARENT>Holding Banks</PARENT></LEDGER>';
-    else if (/BRCGroupList/.test(body)) data = '<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>';
+      + '<LEDGER NAME="Axis Test"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Customer"><PARENT>Sundry Debtors</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER><LEDGER NAME="Test Holding"><PARENT>Holding Banks</PARENT></LEDGER>'
+      + manyLedgers;
+    else if (/BRCGroupList/.test(body)) data = '<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'
+      + Array.from({ length: 40 }, (_, i) => `<GROUP NAME="Test Area ${i}"><PARENT>${i % 4 ? `Test Area ${i - 1}` : 'Sundry Debtors'}</PARENT></GROUP>`).join('');
     else if (/BRCVoucherTypes/.test(body)) data = '<VOUCHERTYPE NAME="Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERTYPE>';
     else if (/BRCLedgerBalance/.test(body)) data = '<LEDGER NAME="Test Bank"><CLOSINGBALANCE>-9099.00</CLOSINGBALANCE></LEDGER>';
     else if (/20261211/.test(body)) data = '<VOUCHER VCHTYPE="Payment"><DATE>20261211</DATE><VOUCHERNUMBER>P1</VOUCHERNUMBER><NARRATION>rent</NARRATION>'
@@ -418,20 +422,28 @@ tally.listen(0, '127.0.0.1', () => {
         if (lcells !== 'Test Customer,Test Receipts,Test Receipts,Test Receipts [{"match":"test one","ledger":"Test Customer"}] undefined') return fail(`ledger column ${lcells}`);
         await js(`document.getElementById('check').click()`); await wait(1200);
         if (process.env.SHOT_OTHER) fs.writeFileSync(process.env.SHOT_OTHER, (await wc.capturePage()).toPNG());
-        await js(`document.getElementById('postTally').click()`); await wait(1200);
+        const t0 = Date.now();
+        await js(`document.getElementById('postTally').click()`);
+        for (let i = 0; i < 100 && !(await js(`document.getElementById('postDialog').open`)); i += 1) await wait(50);
+        const previewMs = Date.now() - t0; console.log(`second bank preview with ${(process.env.MANY_LEDGERS || 3000)} more ledgers: ${previewMs} ms`);
+        if (previewMs > 4000) return fail(`second bank preview took ${previewMs} ms`);
+        await wait(300);
+        const notes2 = await js(`document.getElementById('postNotes').textContent`);
+        if (!/Lines go ledger by ledger: the default ledger first/.test(notes2)) return fail(`second bank notes ${notes2}`);
         const pv2 = await js(`[...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input[data-key]').checked ? 'x' : 'o') + (r.querySelector('input[data-key]').disabled ? 'd' : '') + ':' + r.querySelector('.ledger-pick').value + ':' + r.querySelector('.ledger-note').textContent + ':' + r.querySelector('[data-type-key]').textContent).join(' / ') + ' | ' + /Cr the ledger on each line/.test(document.getElementById('postSetup').textContent)`);
-        if (pv2 !== 'x:Test Customer:By search: test one · On Account:e-Fund Transfer / x:Test Receipts:Default from Settings:e-Fund Transfer / o:Test Receipts:Default from Settings:e-Fund Transfer | true') return fail(`second bank preview ${pv2}`);
+        // Listed in posting order: the default ledger's lines first, then the search ledger's.
+        if (pv2 !== 'x:Test Receipts:Default from Settings:e-Fund Transfer / o:Test Receipts:Default from Settings:e-Fund Transfer / x:Test Customer:By search: test one · On Account:e-Fund Transfer | true') return fail(`second bank preview ${pv2}`);
         if (process.env.SHOT_LEDGER) fs.writeFileSync(process.env.SHOT_LEDGER, (await wc.capturePage()).toPNG());
         const pick = (i, name) => js(`(() => { const p = document.querySelectorAll('#postTable .ledger-pick')[${i}]; p.value = ${JSON.stringify(name)}; p.dispatchEvent(new Event('change', { bubbles: true })); const r = p.closest('tr'); return [r.querySelector('input[data-key]').checked, r.querySelector('input[data-key]').disabled, p.value, r.querySelector('.ledger-note').textContent, r.querySelector('[data-type-key]').textContent].join('|'); })()`);
-        const unknown = await pick(1, 'No Such Ledger');
+        const unknown = await pick(0, 'No Such Ledger');
         if (unknown !== 'false|true|No Such Ledger|Tally has no ledger called "No Such Ledger".|e-Fund Transfer') return fail(`unknown ledger ${unknown}`);
-        const holding = await pick(1, 'test holding');
+        const holding = await pick(0, 'test holding');
         if (holding !== 'true|false|Test Holding|Picked for this line · Inter Bank Transfer by NEFT|Inter Bank Transfer') return fail(`picked ledger ${holding}`);
         await wait(400);
         const keptPick = await js(`window.brc.openDay('2026-12-10').then((d) => Object.values(d.banks.other.ledgers || {}).join(',') + ' ' + Object.keys(d.banks.sbi.ledgers || {}).length)`);
         if (keptPick !== 'Test Holding 0') return fail(`pick kept ${keptPick}`);
         // Post only the bill-wise line, through the confirm.
-        await js(`(() => { const b = document.querySelectorAll('#postTable input[data-key]'); b[1].click(); document.getElementById('postForm').requestSubmit(); })()`); await wait(400);
+        await js(`(() => { const b = document.querySelectorAll('#postTable input[data-key]'); b[0].click(); document.getElementById('postForm').requestSubmit(); })()`); await wait(400);
         const conf2 = await js(`[...document.querySelectorAll('#confirmBody td')].map((t) => t.textContent).join(';')`);
         if (!/^Dr Axis Test \(bank\);1;₹1,500\.00;Cr Test Customer \(On Account\);1;₹1,500\.00;/.test(conf2)) return fail(`second bank confirm ${conf2}`);
         const writes0 = requests.filter((b) => /Import Data/.test(b)).length;

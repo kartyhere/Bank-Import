@@ -687,6 +687,7 @@
   let plan = null; let postOpener = null;
   // While a posting runs nothing on the dialog can start another one (a second Post could post the same lines twice).
   let posting = false;
+  let ledgerListKey = '';
   // Ledger picks are saved one after another; posting waits for the last one.
   let pickChain = Promise.resolve();
   const badVoucher = (v) => !!(v && (v.ledgerMissing || v.noType));
@@ -744,7 +745,8 @@
     plan = p;
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
-    if (p.perEntry) { options('postLedgerList', p.ledgers.map((l) => l.name)); options('allLedgerList', p.ledgers.map((l) => l.name)); }
+    // The ledger list is filled only when it changed: refilling a list of thousands of ledgers makes every box that uses it update.
+    if (p.perEntry) { const names = p.ledgers.map((l) => l.name); const key = names.join('\n'); if (key !== ledgerListKey) { ledgerListKey = key; options('postLedgerList', names); } }
     $('postSetup').innerHTML = p.perEntry
       ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search; Inter Bank Transfer by NEFT for a line going to a bank account · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
       : `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
@@ -767,7 +769,7 @@
       : p.serialFrom === 'Tally'
         ? `Serial numbers follow ${p.lastSerial}, the last "${p.voucherType}" voucher number in Tally (dated ${dmy(p.serialDate)}), taken from the voucher type, not the bank ledger.`
         : `Serial numbers follow ${p.lastSerial}, the last serial in Settings: Tally has no "${p.voucherType}" voucher with a number in the last ${p.lookBack || 31} days.`;
-    $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.`;
+    $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.${p.perEntry ? ' Lines go ledger by ledger: the default ledger first, then each search ledger, then lines picked to another ledger, and the serial numbers follow that order.' : ''}`;
     sayIn('postMessage', '');
     postCount();
   }

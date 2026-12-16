@@ -441,8 +441,10 @@ test('the second bank posts each line to its own ledger: picked, by search, else
   const picks = { [P.creditKey(lines()[0])]: 'TEST PARTY' };
   const p = await P.plan(s, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
   assert.equal(p.perEntry, true);
-  assert.deepEqual(p.vouchers.map((v) => [v.targetLedger, v.ledgerFrom, !!v.billWise, !!v.interBank]), [['Test Party', 'pick', true, false], ['Test Income', 'search', false, false], ['Suspense A/c', 'default', false, false]]);
-  assert.equal(p.vouchers[0].fallbackLedger, 'Suspense A/c');
+  // Listed in the order they will be posted: the default ledger first, then the search ledger, then the picked one.
+  assert.deepEqual(p.vouchers.map((v) => [v.targetLedger, v.ledgerFrom, !!v.billWise, !!v.interBank]), [['Suspense A/c', 'default', false, false], ['Test Income', 'search', false, false], ['Test Party', 'pick', true, false]]);
+  assert.deepEqual(p.vouchers.map((v) => v.key), [2, 1, 0].map((i) => P.creditKey(lines()[i])));
+  assert.equal(p.vouchers[2].fallbackLedger, 'Suspense A/c');
   // The bank ledger itself is not offered; every other ledger is, with bill-wise and inter-bank marks.
   assert.ok(!p.ledgers.some((l) => l.name === 'Test Axis'));
   assert.deepEqual(p.ledgers.find((l) => l.name === 'Test Party'), { name: 'Test Party', group: 'Sundry Debtors', billWise: true, interBank: false });
@@ -456,13 +458,37 @@ test('the second bank posts each line to its own ledger: picked, by search, else
   for (const x of sent) T.assertReadOnly(x);
 });
 
+test('the second bank posts in ledger batches: default ledger first, then each search ledger, one request at a time', async () => {
+  const { tally } = ledgerTally();
+  const s = { ...otherSettings, otherLedgerRules: [{ match: 'test income', ledger: 'test income' }] };
+  const picks = { [P.creditKey(lines()[0])]: 'TEST PARTY' };
+  const p = await P.plan(s, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
+  const sentLedgers = []; const waits = []; const seen = []; let open = 0;
+  const r = await P.post(s, p, p.vouchers.map((v) => v.key), {
+    wait: async (ms) => { waits.push(ms); },
+    onProgress: (x) => { if (x.ledger) seen.push([x.batch, x.batches, x.ledger]); },
+    send: async (_s, xml) => { open += 1; assert.equal(open, 1); sentLedgers.push(xml.match(/<PARTYLEDGERNAME>([^<]*)</)[1]); await Promise.resolve(); open -= 1; return { created: 1, errors: 0, messages: [] }; }
+  });
+  assert.deepEqual(sentLedgers, ['Suspense A/c', 'Test Income', 'Test Party']);
+  assert.deepEqual(seen, [[1, 3, 'Suspense A/c'], [2, 3, 'Test Income'], [3, 3, 'Test Party']]);
+  assert.deepEqual(waits, [600, 600]);
+  // Serial numbers still run on without a gap in the order they were posted.
+  const manual = await P.post(s, { ...p, autoNumber: false, lastSerial: 'AX/7', vouchers: p.vouchers.map((v) => ({ ...v })) }, p.vouchers.map((v) => v.key), { wait: async () => {}, send: async () => ({ created: 1, errors: 0, messages: [] }) });
+  assert.deepEqual(manual.done.map((v) => [v.targetLedger, v.number]), [['Suspense A/c', 'AX/8'], ['Test Income', 'AX/9'], ['Test Party', 'AX/10']]);
+  assert.equal(r.done.length, 3);
+  // Inside one batch the statement order stays; SBI (one ledger) keeps its order.
+  const one = P.ledgerBatches([{ key: 'a', targetLedger: 'X', ledgerFrom: 'default' }, { key: 'b', targetLedger: 'x', ledgerFrom: 'default' }], { targetLedger: 'X' });
+  assert.deepEqual(one.map((b) => b.vouchers.map((v) => v.key)), [['a', 'b']]);
+});
+
 test('a line picked to a ledger under a bank group posts as Inter Bank Transfer', async () => {
   const { tally } = ledgerTally();
   const picks = { [P.creditKey(lines()[2])]: 'Test Holding' };
   const p = await P.plan(otherSettings, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
-  const v = p.vouchers[2];
+  const byLine = (i) => p.vouchers.find((x) => x.key === P.creditKey(lines()[i]));
+  const v = byLine(2);
   assert.equal(v.interBank, true); assert.equal(v.transactionType, 'Inter Bank Transfer'); assert.equal(v.ownType, 'e-Fund Transfer');
-  assert.equal(p.vouchers[0].transactionType, 'e-Fund Transfer');
+  assert.equal(byLine(0).transactionType, 'e-Fund Transfer');
   assert.match(P.importEnvelope([v], ''), /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Holding<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Holding<\/BANKPARTYNAME>/);
 });
 
@@ -470,10 +496,11 @@ test('a ledger Tally does not have, or the bank ledger itself, is marked and nev
   const { tally } = ledgerTally();
   const picks = { [P.creditKey(lines()[0])]: 'No Such Ledger', [P.creditKey(lines()[1])]: 'Test Axis' };
   const p = await P.plan(otherSettings, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
-  assert.match(p.vouchers[0].ledgerMissing, /no ledger called "No Such Ledger"/);
-  assert.match(p.vouchers[1].ledgerMissing, /bank ledger itself/);
+  const byLine = (i) => p.vouchers.find((v) => v.key === P.creditKey(lines()[i]));
+  assert.match(byLine(0).ledgerMissing, /no ledger called "No Such Ledger"/);
+  assert.match(byLine(1).ledgerMissing, /bank ledger itself/);
   const posted = [];
-  const r = await P.post(otherSettings, p, [p.vouchers[0].key], { send: async (_s, xml) => { posted.push(xml); return { created: 1 }; } });
+  const r = await P.post(otherSettings, p, [byLine(0).key], { send: async (_s, xml) => { posted.push(xml); return { created: 1 }; } });
   assert.equal(posted.length, 0); assert.match(r.failed.message, /No Such Ledger/);
 });
 
@@ -497,4 +524,28 @@ test('SBI keeps one ledger for every line: picks and ledger rules are not used',
 test('ledger picks are cleaned: a line key and a ledger name only', () => {
   const k = 'a'.repeat(24);
   assert.deepEqual(P.cleanPicks({ [k]: ' Test  Party ', bad: 'X', ['b'.repeat(24)]: '' }), { [k]: 'Test Party' });
+});
+
+test('the second bank\'s preview stays quick for a company with thousands of ledgers and groups', async () => {
+  const groups = Array.from({ length: 400 }, (_, i) => `<GROUP NAME="Test Area ${i}"><PARENT>${i % 5 ? `Test Area ${i - 1}` : 'Sundry Debtors'}</PARENT></GROUP>`).join('');
+  const ledgers = '<LEDGER NAME="Test Axis"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER>'
+    + Array.from({ length: 20000 }, (_, i) => `<LEDGER NAME="Test Party ${i}"><PARENT>Test Area ${i % 400}</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER>`).join('');
+  const tally = async (_s, xml) => {
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope(ledgers));
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope(groups));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  const many = Array.from({ length: 80 }, (_, i) => credit({ row: 30 + i, description: `NEFT 6000005${String(i).padStart(5, '0')} TEST NAME ${i}`, utr: String(500000 + i), amount: 1000 + i }));
+  const rules = Array.from({ length: 50 }, (_, i) => ({ match: `TEST NAME ${i}`, ledger: `Test Party ${i}` }));
+  const t = Date.now();
+  const p = await P.plan({ ...otherSettings, otherLedgerRules: rules }, 'other', '2026-12-10', many, {}, { tally });
+  const ms = Date.now() - t;
+  assert.equal(p.ledgers.length, 20001);
+  const v3 = p.vouchers.find((v) => v.key === P.creditKey(many[3]));
+  assert.equal(v3.targetLedger, 'Test Party 3'); assert.equal(v3.billWise, true);
+  assert.ok(ms < 3000, `plan took ${ms} ms`);
+  const check = T.bankGroupChecker([{ name: 'Loop A', parent: 'Loop B' }, { name: 'Loop B', parent: 'Loop A' }, { name: 'Holding', parent: 'bank accounts' }]);
+  assert.equal(check('Loop A'), false); assert.equal(check('holding'), true); assert.equal(check(''), false);
 });
