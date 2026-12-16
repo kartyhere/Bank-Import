@@ -11,6 +11,9 @@ const TRANSACTION_TYPES = ['e-Fund Transfer', 'Others', 'Cheque', 'Cheque/DD', '
 
 // What Tally fills in on save when both ledgers of the receipt are bank ledgers.
 const INTER_BANK = { type: 'Inter Bank Transfer', mode: 'NEFT' };
+// The transfer mode Tally shows for an Inter Bank Transfer: RTGS when the statement line says so, else NEFT (karty,
+// 16 Dec 2026).
+const transferModeFor = (text) => (/(^|[^A-Z])RTGS([^A-Z]|$)/i.test(String(text || '')) ? 'RTGS' : 'NEFT');
 
 const xmlEscape = (v) => String(v == null ? '' : v)
   .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ' ')
@@ -297,6 +300,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // Per-entry ledgers (other bank): every ledger Tally has, whether it is kept bill by bill, and whether receipts from
   // this bank to it post as Inter Bank Transfer (pair listed in Settings, or under a bank group). One read of the groups.
   let choices = [];
+  let everyLine = false;
   if (cfg.perEntry) {
     let groups = [];
     try { groups = Tally.readGroups(await tally(s, Tally.groupsRequest(s.company))); } catch { groups = []; }
@@ -304,8 +308,11 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     const inBankGroup = Tally.bankGroupChecker(groups);
     const bankKey = Tally.ledgerKey(bankL.name);
     const paired = new Set((s.interBankPairs || []).filter((x) => Tally.ledgerKey(x.bank) === bankKey).map((x) => Tally.ledgerKey(x.ledger)));
+    // With the second bank's own tick (its bank ledger → default ledger pair), every line goes in as Inter Bank
+    // Transfer, whatever its ledger: that is what Tally makes of each one when it is saved (karty, 16 Dec 2026).
+    everyLine = paired.has(Tally.ledgerKey(targetL.name)) || inBankGroup(targetL.group);
     choices = ledgers.filter((l) => Tally.ledgerKey(l.name) !== bankKey)
-      .map((l) => ({ name: l.name, group: l.group || '', billWise: !!l.billWise, interBank: paired.has(Tally.ledgerKey(l.name)) || inBankGroup(l.group) }));
+      .map((l) => ({ name: l.name, group: l.group || '', billWise: !!l.billWise, interBank: everyLine || paired.has(Tally.ledgerKey(l.name)) || inBankGroup(l.group) }));
   }
   const choiceByKey = new Map(choices.map((l) => [Tally.ledgerKey(l.name), l]));
   const choice = (name) => choiceByKey.get(Tally.ledgerKey(name));
@@ -325,10 +332,10 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     if (!autoNumber) { const numbers = serials(lastSerial, ordered.length); ordered = ordered.map((v, i) => ({ ...v, number: numbers[i] })); }
   }
   const vouchers = ordered
-    .map((v) => (v.interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: INTER_BANK.mode, bankParty: v.targetLedger } : v))
+    .map((v) => (v.interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: cfg.perEntry ? transferModeFor(`${v.description || ''} ${v.narration || ''}`) : INTER_BANK.mode, bankParty: v.targetLedger } : v))
     .map((v) => (!v.interBank && !v.transactionType ? { ...v, noType: 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' } : v));
   return {
-    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, ledgers: choices,
+    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
     transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
@@ -396,4 +403,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

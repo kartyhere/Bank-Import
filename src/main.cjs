@@ -166,12 +166,12 @@ function dayEntry(date, bank) {
 }
 const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
-  targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount,
+  targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, allInterBank: !!p.allInterBank, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, skipped: p.skipped || 0, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
   vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '',
     targetLedger: v.targetLedger, ledgerFrom: v.ledgerFrom || 'default', ledgerRule: v.ledgerRule || '', fallbackLedger: v.fallbackLedger || '', fallbackFrom: v.fallbackFrom || 'default', fallbackRule: v.fallbackRule || '',
-    billWise: !!v.billWise, lineInterBank: !!v.interBank, ownType: v.ownType || '', ownTypeRule: v.ownTypeRule || '', ledgerMissing: v.ledgerMissing || '', noType: v.noType || '' }))
+    billWise: !!v.billWise, lineInterBank: !!v.interBank, lineMode: Post.transferModeFor(`${v.description || ''} ${v.narration || ''}`), ownType: v.ownType || '', ownTypeRule: v.ownTypeRule || '', ledgerMissing: v.ledgerMissing || '', noType: v.noType || '' }))
 });
 
 handle('post:preview', async (date, bank) => {
@@ -295,8 +295,8 @@ handle('diag:vouchers', async (day, voucherType) => {
 // Settings: receipts posted before 0.10.3 that Tally keeps out of its bank reconciliation (one date). Reading is read
 // only; fixing changes only the ticked vouchers, after the person confirms on screen, one voucher per request.
 const publicFix = (p) => ({
-  day: p.day, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger, targetLedger: p.targetLedger,
-  targetLedgers: p.targetLedgers || [p.targetLedger],
+  day: p.day, bank: p.bank, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger, targetLedger: p.targetLedger,
+  targetLedgers: p.anyLedger ? ['any ledger'] : (p.targetLedgers || [p.targetLedger]),
   fixable: p.fixable.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, transactionType: r.now.transactionType, ledger: r.targetLedger || p.targetLedger })),
   byHand: p.byHand.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, why: r.why })), right: p.right.length
 });

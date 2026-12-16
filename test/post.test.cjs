@@ -481,6 +481,26 @@ test('the second bank posts in ledger batches: default ledger first, then each s
   assert.deepEqual(one.map((b) => b.vouchers.map((v) => v.key)), [['a', 'b']]);
 });
 
+test('with the second bank ticked, every line goes in as Inter Bank Transfer, RTGS when the line says so', async () => {
+  const { tally } = ledgerTally();
+  const s = { ...otherSettings, interBankPairs: [{ bank: 'TEST AXIS', ledger: 'suspense a/c' }], otherLedgerRules: [{ match: 'test income', ledger: 'test income' }] };
+  const ls = lines(); ls[1] = { ...ls[1], description: `RTGS ${ls[1].description}` };
+  const picks = { [P.creditKey(ls[0])]: 'TEST PARTY' };
+  const p = await P.plan(s, 'other', '2026-12-10', ls, {}, { tally, ledgerPicks: picks });
+  assert.equal(p.allInterBank, true);
+  const byLine = (i) => p.vouchers.find((v) => v.key === P.creditKey(ls[i]));
+  assert.deepEqual([0, 1, 2].map((i) => [byLine(i).targetLedger, byLine(i).transactionType, byLine(i).transferMode, byLine(i).bankParty]),
+    [['Test Party', 'Inter Bank Transfer', 'NEFT', 'Test Party'], ['Test Income', 'Inter Bank Transfer', 'RTGS', 'Test Income'], ['Suspense A/c', 'Inter Bank Transfer', 'NEFT', 'Suspense A/c']]);
+  assert.ok(p.ledgers.every((l) => l.interBank));
+  const xml = P.importEnvelope([byLine(0)], '');
+  assert.match(xml, /<BILLTYPE>On Account<\/BILLTYPE>/);
+  assert.match(xml, /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Party<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Party<\/BANKPARTYNAME>/);
+  assert.equal(P.transferModeFor('NEFT/RTGS TEST'), 'RTGS'); assert.equal(P.transferModeFor('IMPS TEST SPORTS'), 'NEFT'); assert.equal(P.transferModeFor('HDFCRTGSX'), 'NEFT');
+  // Without the tick, a line to a plain ledger keeps its own transaction type.
+  const q = await P.plan(otherSettings, 'other', '2026-12-10', ls, {}, { tally, ledgerPicks: picks });
+  assert.equal(q.allInterBank, false); assert.equal(q.vouchers.find((v) => v.key === P.creditKey(ls[0])).transactionType, 'e-Fund Transfer');
+});
+
 test('a line picked to a ledger under a bank group posts as Inter Bank Transfer', async () => {
   const { tally } = ledgerTally();
   const picks = { [P.creditKey(lines()[2])]: 'Test Holding' };

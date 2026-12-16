@@ -20,7 +20,8 @@ function inspect(node, v, cfg, vt) {
   const bankLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(cfg.bankLedger));
   // The ledger the receipt went to: the one in Settings, or (second bank) any ledger listed with this bank under Post
   // as Inter Bank Transfer, as each line there can go to its own ledger.
-  const targets = cfg.targetLedgers || [cfg.targetLedger];
+  // With the second bank's own tick on, a receipt to any ledger counts: Tally makes each one an Inter Bank Transfer.
+  const targets = cfg.anyLedger ? lines.map((e) => val(e, 'LEDGERNAME')).filter((n) => ledgerKey(n) !== ledgerKey(cfg.bankLedger)) : (cfg.targetLedgers || [cfg.targetLedger]);
   const targetName = targets.find((t) => lines.some((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(t)));
   if (!bankLines.length || !targetName) return null;
   const targetLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(targetName));
@@ -36,6 +37,7 @@ function inspect(node, v, cfg, vt) {
   if (done) return { number: v.number, date: v.date, amount, right: true };
   const base = {
     number: v.number, date: v.date, amount, narration: v.narration, now, targetLedger: targetName,
+    transferMode: cfg.perEntry ? Post.transferModeFor(v.narration) : Post.INTER_BANK.mode,
     instrumentDate: (a && tallyToIso(val(a, 'INSTRUMENTDATE'))) || v.date, allocationName: a ? val(a, 'NAME') : ''
   };
   // Only the plain shape this app posts is put right: one bank line, one line to the other ledger, one bank detail,
@@ -45,8 +47,11 @@ function inspect(node, v, cfg, vt) {
   else if (lines.length !== 2 || bankLines.length !== 1 || targetLines.length !== 1) why = 'it has more ledger lines than this app posts';
   else if (allocs.length > 1) why = 'its bank line has more than one set of bank details';
   else if (paiseOf(val(targetLines[0], 'AMOUNT')) !== amount || !amount) why = 'its two amounts differ';
-  else if (kids(targetLines[0], 'BILLALLOCATIONS.LIST').length) why = 'its ledger line has bill details';
-  return why ? { ...base, fixable: false, why } : { ...base, fixable: true };
+  const bills = kids(targetLines[0], 'BILLALLOCATIONS.LIST');
+  // One On Account bill for the whole amount (as this app posts to a ledger kept bill by bill) is kept as it is.
+  const onAccount = bills.length === 1 && /^on account$/i.test(val(bills[0], 'BILLTYPE')) && paiseOf(val(bills[0], 'AMOUNT')) === amount;
+  if (!why && bills.length && !onAccount) why = 'its ledger line has bill details other than one On Account amount';
+  return why ? { ...base, fixable: false, why } : { ...base, billWise: onAccount, fixable: true };
 }
 
 // Read only, one date: the receipts on that date that can be put right, and those to re-save by hand.
@@ -57,7 +62,8 @@ async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
   if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
   const { s, company, bankL, targetL, vt, ledgers } = await Post.tallySetup(settings, cfg, { tally });
   const targetLedgers = [];
-  if (await Post.postsInterBank(s, bankL, targetL, { tally })) targetLedgers.push(targetL.name);
+  const ticked = await Post.postsInterBank(s, bankL, targetL, { tally });
+  if (ticked) targetLedgers.push(targetL.name);
   if (cfg.perEntry) {
     // Second bank: every other ledger listed with this bank account, as Tally has it.
     const byKey = new Map((ledgers || []).map((l) => [ledgerKey(l.name), l.name]));
@@ -70,11 +76,12 @@ async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
     throw new Error(`"${bankL.name}" with "${targetL.name}" is not in Settings › Post as Inter Bank Transfer, and "${targetL.name}" is not under a bank group in Tally. Tick Post as Inter Bank Transfer under this bank in Settings, or add the pair, first.`);
   }
   const got = await Tally.fetchFullVouchers(s, day, { tally });
-  const setup = { bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers };
+  const anyLedger = !!(cfg.perEntry && ticked);
+  const setup = { bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers, anyLedger, perEntry: !!cfg.perEntry };
   const found = got.all.filter(({ v }) => !v.date || v.date === day)
     .map(({ v, node }) => inspect(node, { ...v, date: v.date || day }, setup, vt.name)).filter(Boolean);
   return {
-    day, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers, method: got.method,
+    day, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers, anyLedger, method: got.method,
     fixable: found.filter((r) => !r.right && r.fixable), byHand: found.filter((r) => !r.right && !r.fixable),
     right: found.filter((r) => r.right).map(({ number, amount }) => ({ number, amount }))
   };
@@ -86,7 +93,8 @@ function fixedVoucher(p, r) {
     alter: true, voucherType: p.voucherType, number: r.number, date: r.date, amount: r.amount, narration: r.narration,
     bankLedger: p.bankLedger, targetLedger: r.targetLedger || p.targetLedger, instrumentDate: r.instrumentDate,
     allocationName: r.allocationName || undefined, key: `${r.date}|${r.number}`,
-    transactionType: Post.INTER_BANK.type, transferMode: Post.INTER_BANK.mode, bankParty: r.targetLedger || p.targetLedger
+    transactionType: Post.INTER_BANK.type, transferMode: r.transferMode || Post.INTER_BANK.mode, bankParty: r.targetLedger || p.targetLedger,
+    billWise: !!r.billWise
   };
 }
 

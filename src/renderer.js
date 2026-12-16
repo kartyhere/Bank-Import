@@ -617,7 +617,7 @@
     const numbers = fixTicked();
     if (!fixPlan || !numbers.length) { $('fixMessage').textContent = 'Tick at least one receipt to fix.'; return; }
     const total = fixPlan.fixable.filter((r) => numbers.includes(String(r.number))).reduce((t, r) => t + r.amount, 0);
-    $('fixConfirmText').textContent = `This changes ${numbers.length} voucher(s), ${money(total)} in all, in the Tally company ${fixPlan.company}: the bank details of each become Inter Bank Transfer by NEFT, with ${fixPlan.targetLedger} as payment favouring and bank party. Nothing else on them changes. Fix them?`;
+    $('fixConfirmText').textContent = `This changes ${numbers.length} voucher(s), ${money(total)} in all, in the Tally company ${fixPlan.company}: the bank details of each become Inter Bank Transfer by ${fixPlan.bank === 'other' ? 'RTGS where its narration says RTGS, else NEFT' : 'NEFT'}, with its Cr ledger as payment favouring and bank party. Nothing else on them changes. Fix them?`;
     $('fixConfirm').hidden = false; $('fixYes').focus();
   });
   $('fixNo').addEventListener('click', () => { fixHide(); $('fixMessage').textContent = 'Nothing was changed.'; });
@@ -713,7 +713,7 @@
     if (v.ledgerMissing) return `<span class="warn">${esc(v.ledgerMissing)}</span>`;
     const parts = [v.ledgerFrom === 'pick' ? 'Picked for this line' : v.ledgerFrom === 'search' ? `By search: ${esc(v.ledgerRule)}` : 'Default from Settings'];
     if (v.billWise) parts.push('<span class="ledger-on-acct" title="This ledger keeps bills; the receipt goes On Account">On Account</span>');
-    if (v.lineInterBank) parts.push('Inter Bank Transfer by NEFT');
+    if (v.lineInterBank) parts.push(`Inter Bank Transfer by ${esc(v.lineMode || 'NEFT')}`);
     if (v.noType) parts.push('<span class="warn">no transaction type</span>');
     return parts.join(' · ');
   }
@@ -765,7 +765,7 @@
     // The ledger list is filled only when it changed: refilling a list of thousands of ledgers makes every box that uses it update.
     if (p.perEntry) { const names = p.ledgers.map((l) => l.name); const key = names.join('\n'); if (key !== ledgerListKey) { ledgerListKey = key; options('postLedgerList', names); } }
     $('postSetup').innerHTML = p.perEntry
-      ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search; Inter Bank Transfer by NEFT for a line going to a bank account · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
+      ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · ${p.allInterBank ? 'Every line goes in as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT) with its Cr ledger as bank party, as Tally saves it' : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search; Inter Bank Transfer for a line going to a bank account`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
       : `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     showLastEntry('postLast', p.lastEntry);
     $('backupBox').hidden = !!p.backupConfirmed;

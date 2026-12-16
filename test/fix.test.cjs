@@ -116,13 +116,32 @@ test('the second bank fixes receipts to every ledger listed with its bank accoun
   const t1 = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
   const p = await F.plan({ ...other, interBankPairs: [{ bank: 'test bank', ledger: 'test suspense' }, { bank: 'Some Other Bank', ledger: 'Test Default' }] }, 'other', '2026-12-12', { tally: t1.tally });
   assert.deepEqual(p.targetLedgers, ['Test Suspense']);
-  assert.deepEqual(p.fixable.map((r) => [r.number, r.targetLedger]), [['A1', 'Test Suspense']]);
-  assert.deepEqual(p.byHand.map((r) => [r.number, r.why]), [['A3', 'its ledger line has bill details']]);
+  // A3's one On Account bill for the whole amount is kept as it is.
+  assert.deepEqual(p.fixable.map((r) => [r.number, r.targetLedger, !!r.billWise]), [['A1', 'Test Suspense', false], ['A3', 'Test Suspense', true]]);
+  assert.deepEqual(p.byHand, []);
   const xml = require('../src/post.cjs').importEnvelope([F.fixedVoucher(p, p.fixable[0])], p.company);
   assert.match(xml, /<PAYMENTFAVOURING>Test Suspense<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Suspense<\/BANKPARTYNAME>/);
   // The default ledger ticked (its pair listed) as well: both ledgers are covered.
   const t2 = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
   const p2 = await F.plan({ ...other, interBankPairs: [{ bank: 'Test Bank', ledger: 'Test Default' }, { bank: 'Test Bank', ledger: 'Test Suspense' }] }, 'other', '2026-12-12', { tally: t2.tally });
   assert.deepEqual(p2.targetLedgers, ['Test Default', 'Test Suspense']);
-  assert.deepEqual(p2.fixable.map((r) => [r.number, r.targetLedger]), [['A1', 'Test Suspense'], ['A2', 'Test Default']]);
+  assert.deepEqual(p2.fixable.map((r) => [r.number, r.targetLedger]), [['A1', 'Test Suspense'], ['A2', 'Test Default'], ['A3', 'Test Suspense']]);
+  assert.equal(p2.anyLedger, true);
+});
+
+test('with the second bank ticked, Fix covers receipts to any ledger, keeps one On Account bill, and takes RTGS from the narration', async () => {
+  const other = { company: 'Test Co (Backup)', otherName: 'Axis Test', otherLedger: 'Test Bank', otherVoucherType: 'Bank Receipt', otherTargetLedger: 'Test Default', otherTransactionType: 'e-Fund Transfer', interBankPairs: [{ bank: 'Test Bank', ledger: 'Test Default' }] };
+  const party = (num, bills) => voucher(num, alloc('e-Fund Transfer')).replace('<LEDGERNAME>Test Suspense</LEDGERNAME><AMOUNT>40.28</AMOUNT>', `<LEDGERNAME>Test Party</LEDGERNAME><AMOUNT>40.28</AMOUNT>${bills}`);
+  const onAcct = '<BILLALLOCATIONS.LIST><BILLTYPE>On Account</BILLTYPE><AMOUNT>40.28</AMOUNT></BILLALLOCATIONS.LIST>';
+  const day = () => party('B1', onAcct).replace('TEST NARRATION', 'RTGS TEST NARRATION') + party('B2', '') + party('B3', '<BILLALLOCATIONS.LIST><BILLTYPE>Agst Ref</BILLTYPE><AMOUNT>40.28</AMOUNT></BILLALLOCATIONS.LIST>');
+  const more = '<LEDGER NAME="Test Default"><PARENT>Suspense A/c</PARENT></LEDGER><LEDGER NAME="Test Party"><PARENT>Sundry Debtors</PARENT></LEDGER>';
+  const t = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
+  const p = await F.plan(other, 'other', '2026-12-12', { tally: t.tally });
+  assert.equal(p.anyLedger, true);
+  assert.deepEqual(p.fixable.map((r) => [r.number, r.targetLedger, r.transferMode, !!r.billWise]), [['B1', 'Test Party', 'RTGS', true], ['B2', 'Test Party', 'NEFT', false]]);
+  assert.deepEqual(p.byHand.map((r) => r.number), ['B3']);
+  const xml = require('../src/post.cjs').importEnvelope([F.fixedVoucher(p, p.fixable[0])], p.company);
+  assert.equal(T.assertAlterOneVoucherOnly(xml), xml);
+  assert.match(xml, /<BILLTYPE>On Account<\/BILLTYPE><AMOUNT>40.28<\/AMOUNT>/);
+  assert.match(xml, /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>RTGS<\/TRANSFERMODE><PAYMENTFAVOURING>Test Party<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Party<\/BANKPARTYNAME>/);
 });

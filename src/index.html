@@ -193,7 +193,7 @@
           <label class="field">Default ledger (lines not set by search)<input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank default ledger" autocomplete="off"></label>
           <label class="field">Transaction type (bank allocation)<input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></label>
         </div>
-        <label class="check"><input id="otherInterBank" type="checkbox" data-ib-bank="other"> Post lines to the default ledger as Inter Bank Transfer by NEFT, the way Tally saves them, so they show in Tally's bank reconciliation</label>
+        <label class="check"><input id="otherInterBank" type="checkbox" data-ib-bank="other"> Post every line as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT) with its ledger as bank party, the way Tally saves them, so they show in Tally's bank reconciliation</label>
         <h4>Ledger by search</h4>
         <p class="hint">A line containing the text goes to its ledger; the newest matching rule wins, and any other line goes to the default ledger. A ledger kept bill by bill in Tally gets the receipt On Account. One line can still be changed in the posting preview.</p>
         <div id="ledgerRulesSet" class="rules" aria-label="Ledgers by search"></div>

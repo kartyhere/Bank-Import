@@ -1,3 +1,15 @@
+# 0.17.3 — Every Axis Bank line goes in as Inter Bank Transfer, so all of them reach Tally's bank reconciliation
+- Axis receipts to ledgers other than the default one still missed Tally's bank reconciliation until saved again in
+  Tally. Tally's before and after of one saved again (karty, 16 Dec 2026): the transaction type became Inter Bank
+  Transfer, the transfer mode NEFT, and the bank party name was filled in.
+- With the second bank's Post as Inter Bank Transfer tick on (Settings, under that bank), every line now goes in that
+  way, whatever its ledger: Inter Bank Transfer, RTGS when the statement line says RTGS and NEFT otherwise, with the
+  line's Cr ledger as payment favouring and bank party. Lines to ledgers kept bill by bill keep their On Account amount.
+  The preview says so and shows the mode on each line. SBI is unchanged.
+- Fix receipts posted earlier, with the second bank picked and its tick on, now covers receipts to any ledger, takes
+  RTGS or NEFT from the narration, and keeps a single On Account bill for the whole amount. Other bill details are
+  still listed to re-save by hand.
+
 # 0.17.2 — Axis Bank receipts go into Tally's bank reconciliation, like SBI
 - Axis Bank receipts posted to a suspense-style ledger missed Tally's bank reconciliation, as SBI's did before its
   pair was added (karty, 16 Dec 2026). Each bank's section in Settings now has its own tick, Post as Inter Bank Transfer
