@@ -140,3 +140,13 @@ test('ledgers are read with whether they are kept bill by bill', () => {
   assert.deepEqual(T.readLedgers(T.parseXml(xml)).map((l) => [l.name, l.billWise]), [['Suspense A/c', false], ['Test Party', true]]);
   assert.match(T.ledgersRequest('Test Co'), /IsBillWiseOn/);
 });
+
+test('a long day checks its numbers 100 at a time', async () => {
+  const asked = [];
+  const numbers = Array.from({ length: 250 }, (_, i) => `RCT/${1000 + i}`);
+  const got = await T.fetchTakenNumbers({ port: 9007 }, 'Bank Receipt', '2026-12-10', numbers, { tally: async (_s, xml) => { asked.push(xml); return T.parseXml(envelope(asked.length === 3 ? '<VOUCHER VCHTYPE="Bank Receipt"><DATE>20261120</DATE><VOUCHERNUMBER>RCT/1240</VOUCHERNUMBER></VOUCHER>' : '')); } });
+  assert.equal(asked.length, 3);
+  assert.equal((asked[0].match(/\$VoucherNumber =/g) || []).length, 100);
+  assert.equal((asked[2].match(/\$VoucherNumber =/g) || []).length, 50);
+  assert.deepEqual(got, [{ voucher: 'RCT/1240', date: '2026-11-20' }]);
+});

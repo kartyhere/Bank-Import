@@ -300,6 +300,7 @@ function typeVouchersRequest(day, company, voucherType) {
 // number on any date, and only a whole-year look finds it (karty, 16 Dec 2026: two receipts with one number). Tally
 // itself keeps only vouchers of that type with one of those numbers and sends back just their number and date, so the
 // answer is a handful of vouchers at most, never the year's vouchers.
+const TAKEN_CHUNK = 100;
 function financialYear(day) {
   const [y, m] = String(day).split('-').map(Number);
   const start = m >= 4 ? y : y - 1;
@@ -320,7 +321,10 @@ function takenNumbersRequest(day, company, voucherType, numbers) {
 async function fetchTakenNumbers(settings, voucherType, day, numbers, { tally = ask } = {}) {
   const s = cleanSettings(settings);
   const want = new Set((numbers || []).map((n) => ledgerKey(n)));
-  const got = readVouchers(await tally(s, takenNumbersRequest(day, s.company, voucherType, numbers)));
+  // Up to 100 numbers a request, one request after another: a long day (hundreds of lines) is a few short asks.
+  const list = [...new Set((numbers || []).map((n) => String(n).trim()).filter(Boolean))];
+  const got = [];
+  for (let i = 0; i < list.length; i += TAKEN_CHUNK) got.push(...readVouchers(await tally(s, takenNumbersRequest(day, s.company, voucherType, list.slice(i, i + TAKEN_CHUNK)))));
   return got.filter((v) => v.number && want.has(ledgerKey(v.number)) && ledgerKey(v.type) === ledgerKey(voucherType))
     .map((v) => ({ voucher: v.number, date: v.date || '' }));
 }

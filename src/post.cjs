@@ -261,7 +261,18 @@ async function isBankLedger(s, ledger, { tally = Tally.ask } = {}) {
 
 // Before anything is posted: read Tally afresh, so only lines still not in Tally (and never posted before) are offered,
 // and check that the voucher type and both ledgers exist in Tally exactly as typed.
+// Within one plan, the ledger and group lists are read from Tally once: the same request again gets the first answer.
+// A company with thousands of ledgers made each preview ask for the whole list two or three times (16 Dec 2026).
+function readOnce(tally) {
+  const kept = new Map();
+  return (s, xml, ...rest) => {
+    if (!/<ID>BRC(LedgerList|GroupList)<\/ID>/.test(xml)) return tally(s, xml, ...rest);
+    if (!kept.has(xml)) kept.set(xml, Promise.resolve(tally(s, xml, ...rest)).catch((e) => { kept.delete(xml); throw e; }));
+    return kept.get(xml);
+  };
+}
 async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {} } = {}) {
+  tally = readOnce(tally);
   const cfg = importSettings(settings, bank);
   cfg.picks = cfg.perEntry ? cleanPicks(ledgerPicks) : {};
   const missing = missingSettings(cfg);
@@ -294,7 +305,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   let takenNumbers = []; const numberClash = [];
   if (!autoNumber && toPost.length) {
     for (let round = 0; round < 5; round += 1) {
-      const ahead = serials(lastSerial, toPost.length + 50);
+      const ahead = serials(lastSerial, toPost.length + 20);
       let got;
       try { got = await Tally.fetchTakenNumbers(s, vt.name, date, ahead, { tally }); }
       catch (e) { throw new Error(`Could not check in Tally which "${vt.name}" numbers are free (${e.message}). Nothing was posted.`); }
@@ -422,4 +433,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { readOnce, INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

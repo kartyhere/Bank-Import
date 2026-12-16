@@ -16,7 +16,23 @@
   setTheme(savedTheme, false);
   document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themePick, true)));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = (p) => `₹${((Number(p) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const rupeeFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (p) => `₹${rupeeFormat.format((Number(p) || 0) / 100)}`;
+  // Long lists are drawn 200 rows at a time: the next rows are added as the table is scrolled near its end. Drawing
+  // thousands of rows at once held the page for a moment after every change (16 Dec 2026).
+  const PAGE_ROWS = 200;
+  function fillTable(box, head, rows, empty) {
+    box.innerHTML = `<table>${head}<tbody>${rows.slice(0, PAGE_ROWS).join('') || empty}</tbody></table>`;
+    box.moreRows = rows.slice(PAGE_ROWS);
+    moreRows(box);
+  }
+  function moreRows(box) {
+    const body = box.querySelector('tbody');
+    // A hidden table has no height: leave the rest for when it is shown and scrolled.
+    while (body && box.clientHeight > 0 && box.moreRows && box.moreRows.length && box.scrollTop + box.clientHeight > box.scrollHeight - 600) {
+      body.insertAdjacentHTML('beforeend', box.moreRows.splice(0, PAGE_ROWS).join(''));
+    }
+  }
   const dmy = (iso) => { const [y, m, d] = String(iso || '').split('-'); return d ? `${d}/${m}/${y}` : ''; };
   const weekday = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' });
   const longDate = (iso) => `${weekday(iso)} ${dmy(iso)}`;
@@ -267,6 +283,7 @@
       ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b><button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
       : '';
   }
+  $('table').addEventListener('scroll', () => moreRows($('table')), { passive: true });
   $('search').addEventListener('input', () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); });
   $('searchType').addEventListener('input', showSearch);
   $('searchLedger').addEventListener('input', showSearch);
@@ -378,8 +395,8 @@
   }
 
   function showCredits(credits) {
-    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}</tr>`).join('');
-    $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th>${perEntry() ? '<th>Cr ledger</th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${perEntry() ? 8 : 7}" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`}</tbody></table>`;
+    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}</tr>`);
+    fillTable($('table'), `<thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th>${perEntry() ? '<th>Cr ledger</th>' : ''}</tr></thead>`, rows, `<tr><td colspan="${perEntry() ? 8 : 7}" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`);
   }
 
 
@@ -971,7 +988,7 @@
     else if (tab === 'entered') { head = `${bankHead}<th>Tally voucher</th><th>Party</th><th>Import</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(vch(c.tally))}</td><td>${esc((c.tally.parties || []).join('; '))}</td><td><span class="cleared">Cleared, not imported</span></td></tr>`); }
     else { head = '<th>Date</th><th>Voucher</th><th>Party</th><th class="num">Amount</th><th>Narration</th>'; body = list.map((r) => `<tr><td>${dmy(r.date)}</td><td>${esc(vch(r))}</td><td>${esc((r.parties || []).join('; '))}</td><td class="num">${money(r.amount)}</td><td class="desc">${esc(r.narration)}</td></tr>`); }
     const cols = (head.match(/<th/g) || []).length;
-    $('table').innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body.join('') || `<tr><td colspan="${cols}" class="empty">Nothing here.</td></tr>`}</tbody></table>`;
+    fillTable($('table'), `<thead><tr>${head}</tr></thead>`, body, `<tr><td colspan="${cols}" class="empty">Nothing here.</td></tr>`);
   }
 
   // ---------- sections: Daily check and Bank reconciliation ----------

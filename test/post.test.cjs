@@ -602,3 +602,15 @@ test('the second bank\'s preview stays quick for a company with thousands of led
   const check = T.bankGroupChecker([{ name: 'Loop A', parent: 'Loop B' }, { name: 'Loop B', parent: 'Loop A' }, { name: 'Holding', parent: 'bank accounts' }]);
   assert.equal(check('Loop A'), false); assert.equal(check('holding'), true); assert.equal(check(''), false);
 });
+
+test('one plan reads the ledger and group lists from Tally once', async () => {
+  const { tally, sent } = fakeTally();
+  await P.plan({ ...settings, otherLedger: 'test bank', otherVoucherType: 'bank receipt', otherLastSerial: 'RCT/0042', otherTargetLedger: 'Suspense A/c', otherTransactionType: 'e-Fund Transfer' }, 'other', '2026-12-10', [credit()], {}, { tally });
+  assert.equal(sent.filter((x) => /<ID>BRCLedgerList<\/ID>/.test(x)).length, 1);
+  assert.ok(sent.filter((x) => /<ID>BRCGroupList<\/ID>/.test(x)).length <= 1);
+  // A failed read is not kept: the next ask goes to Tally again.
+  let n = 0; const once = P.readOnce(async () => { n += 1; if (n === 1) throw new Error('no answer'); return 'ok'; });
+  const xml = T.ledgersRequest('');
+  await assert.rejects(once({}, xml), /no answer/);
+  assert.equal(await once({}, xml), 'ok'); assert.equal(await once({}, xml), 'ok'); assert.equal(n, 2);
+});

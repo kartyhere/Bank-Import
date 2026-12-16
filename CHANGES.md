@@ -1,3 +1,14 @@
+# 0.17.5 — Long lists draw quickly, and a long day can be posted
+- The page drew every row of a list at once. A statement of 2,000 lines held the page for about 0.3 to 0.4 seconds on
+  the test computer each time it was drawn (opening it, searching, switching tabs or sections), longer on a slower
+  computer. Lists now show 200 rows and add the next 200 as you scroll down: the same statement now takes about 0.06
+  seconds. Amounts are also formatted faster.
+- A day with more than about 380 lines to post could not open the posting preview (the check for receipt numbers
+  already in Tally refused more than 400 numbers). The numbers are now checked 100 at a time.
+- Each preview and each posting read the full ledger list from Tally two or three times; it is now read once.
+- Measured with made-up statements of 2,000 lines for both banks, 4,000 ledgers and 100 receipts posted for each
+  bank: nothing keeps running after posting, and the page stays smooth when idle, scrolling or switching banks.
+
 # 0.17.4 — Posted receipts never take a number Tally already has
 - Two receipts in Tally had the same number, one posted by the app and one entered by hand (karty, 16 Dec 2026). The
   app took the last number from the latest date that has receipts of the voucher type (and the posting date), so a

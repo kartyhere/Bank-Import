@@ -103,8 +103,12 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `skipWord`) and can be re-applied to a saved result (`day:open`, `result:save`); `plan` never offers them. UI:
   `#applySkip`, `#skipRules` (filter bar), Settings `#skipBank`/`#skipNew`/`#skipWords`, tab `#skippedTab`. Reco ignores the list.
 
-- 0.17.4: before numbering a preview, `Tally.fetchTakenNumbers` asks which of the next serials (window of lines + 50)
+- 0.17.4: before numbering a preview, `Tally.fetchTakenNumbers` asks which of the next serials (window of lines + 20, asked 100 numbers a request)
   the voucher type already has. This is the one deliberate exception to one date per request: it spans the financial
   year (1 Apr to 31 Mar) but is filtered by voucher type and exact numbers, so Tally returns only the few vouchers that
   clash. Numbering goes on after the highest clash (up to 5 rounds); `takenNumbers` feeds the guard in `post()`; a
   failed read stops the plan. Hand entries on older dates were reusing the app's numbers (karty, 16 Dec 2026).
+- 0.17.5: `fillTable`/`moreRows` in `src/renderer.js` draw the page's lists 200 rows at a time and add more on scroll
+  (2,000 rows took 0.3-0.4 s of layout each redraw). The posting preview and the reconciliation tables still draw every
+  row: the preview's ticks and Select all, and the reconciliation's pairing, need every row in the page. `Post.readOnce`
+  keeps the ledger and group lists for one plan.
