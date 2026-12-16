@@ -1,3 +1,13 @@
+# 0.17.4 — Posted receipts never take a number Tally already has
+- Two receipts in Tally had the same number, one posted by the app and one entered by hand (karty, 16 Dec 2026). The
+  app took the last number from the latest date that has receipts of the voucher type (and the posting date), so a
+  receipt entered by hand on an older date with the next number was not seen, and Tally, numbering Manual without
+  Prevent duplicates, took the same number again.
+- Before showing the preview, the app now asks Tally which of the next numbers the voucher type already has anywhere in
+  the financial year, and numbers after the highest of them. The preview says which numbers were found and on which
+  dates. Posting refuses any of those numbers. If Tally cannot answer, nothing is planned or posted.
+- With Automatic numbering on the voucher type in Tally, the app sends no number and Tally numbers each receipt itself.
+
 # 0.17.3 — Every Axis Bank line goes in as Inter Bank Transfer, so all of them reach Tally's bank reconciliation
 - Axis receipts to ledgers other than the default one still missed Tally's bank reconciliation until saved again in
   Tally. Tally's before and after of one saved again (karty, 16 Dec 2026): the transaction type became Inter Bank

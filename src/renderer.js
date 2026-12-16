@@ -786,7 +786,11 @@
       : p.serialFrom === 'Tally'
         ? `Serial numbers follow ${p.lastSerial}, the last "${p.voucherType}" voucher number in Tally (dated ${dmy(p.serialDate)}), taken from the voucher type, not the bank ledger.`
         : `Serial numbers follow ${p.lastSerial}, the last serial in Settings: Tally has no "${p.voucherType}" voucher with a number in the last ${p.lookBack || 31} days.`;
-    $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.${p.perEntry ? ' Lines go ledger by ledger: the default ledger first, then each search ledger, then lines picked to another ledger, and the serial numbers follow that order.' : ''}`;
+    const clashes = p.numberClash || [];
+    const clashNote = !p.autoNumber && clashes.length
+      ? ` Tally already has ${clashes.length === 1 ? 'number' : 'numbers'} ${clashes.slice(0, 6).map((c) => `${c.voucher}${c.date ? ` (dated ${dmy(c.date)})` : ''}`).join(', ')}${clashes.length > 6 ? ` and ${clashes.length - 6} more` : ''}, entered on another date, so the serial numbers here start after ${p.lastSerial} to keep clear of them.`
+      : '';
+    $('postNotes').textContent = `${notes.length ? `${notes.join('; ')}. ` : ''}${serialNote}${clashNote} Serial numbers close up if you untick a line. Each voucher is posted one at a time; posting stops at the first one Tally refuses.${p.perEntry ? ' Lines go ledger by ledger: the default ledger first, then each search ledger, then lines picked to another ledger, and the serial numbers follow that order.' : ''}`;
     sayIn('postMessage', '');
     postCount();
   }

@@ -287,6 +287,25 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   if (!autoNumber && toPost.length && !nextSerial(lastSerial)) {
     throw new Error(`Tally has no "${vt.name}" voucher with a number from ${shiftDay(last.to, -LOOK_BACK_DAYS)} to ${last.to} to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
+  // The last number above is read from the latest dates only, so a receipt entered by hand on another date can already
+  // carry the next numbers. Before any number is offered, Tally is asked which of the next ones the voucher type
+  // already has anywhere in the financial year; numbering then goes on after the highest of them, so a posted receipt
+  // never takes a number Tally has (karty, 16 Dec 2026).
+  let takenNumbers = []; const numberClash = [];
+  if (!autoNumber && toPost.length) {
+    for (let round = 0; round < 5; round += 1) {
+      const ahead = serials(lastSerial, toPost.length + 50);
+      let got;
+      try { got = await Tally.fetchTakenNumbers(s, vt.name, date, ahead, { tally }); }
+      catch (e) { throw new Error(`Could not check in Tally which "${vt.name}" numbers are free (${e.message}). Nothing was posted.`); }
+      if (!got.length) break;
+      numberClash.push(...got);
+      takenNumbers = [...takenNumbers, ...got.map((g) => g.voucher)];
+      const top = Math.max(...got.map((g) => ahead.findIndex((n) => Tally.ledgerKey(n) === Tally.ledgerKey(g.voucher))));
+      lastSerial = ahead[top]; serialFrom = 'Tally'; serialDate = (got.find((g) => Tally.ledgerKey(g.voucher) === Tally.ledgerKey(ahead[top])) || {}).date || serialDate;
+      if (round === 4) throw new Error(`Tally already has "${vt.name}" numbers up to ${lastSerial} and more after it. Check the numbering in Tally. Nothing was posted.`);
+    }
+  }
   // Tally turns the line into an Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and
   // bank party, when the voucher is saved on its screen. Posted any other way, the line stays out of Tally's bank
   // reconciliation until it is opened and saved again (Tally's own before and after of one such voucher, karty, 14 Dec
@@ -336,7 +355,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     .map((v) => (!v.interBank && !v.transactionType ? { ...v, noType: 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' } : v));
   return {
     date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
-    transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
+    transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, takenNumbers, numberClash, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
 }

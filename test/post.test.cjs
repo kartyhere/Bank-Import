@@ -174,10 +174,43 @@ test('serial numbers are read from Tally one date at a time', async () => {
   assert.equal(p.serialDate, '2026-12-09');
   assert.equal(p.vouchers[0].number, 'RCT/0051');
   // Every voucher request names one date only.
-  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x))) {
+  // The one exception is the check for numbers already taken: filtered by voucher type and number, it covers the year.
+  const takenReqs = sent.filter((x) => /BRCTakenNumbers/.test(x));
+  assert.equal(takenReqs.length, 1);
+  assert.match(takenReqs[0], /<SVFROMDATE[^>]*>20260401</); assert.match(takenReqs[0], /<SVTODATE[^>]*>20270331</);
+  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x) && !/BRCTakenNumbers/.test(x))) {
     const from = /<SVFROMDATE[^>]*>(\d+)</.exec(xml)[1]; const to = /<SVTODATE[^>]*>(\d+)</.exec(xml)[1];
     assert.equal(from, to);
   }
+});
+
+test('numbers a hand entry on another date already has are skipped, and posting refuses them', async () => {
+  const hand = (no, day) => `<VOUCHER VCHTYPE="Bank Receipt"><DATE>${day}</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><NARRATION>by hand</NARRATION></VOUCHER>`;
+  const asked = [];
+  const tally = async (_s, xml) => {
+    if (/BRCTakenNumbers/.test(xml)) {
+      asked.push(xml);
+      // RCT/0043 and RCT/0045 were entered by hand on an older date, so the latest date never shows them.
+      return T.parseXml(envelope([hand('RCT/0043', '20261120'), hand('RCT/0045', '20261121'), hand('RCT/0045', '20261121').replace('Bank Receipt', 'Journal')].filter((v) => asked.length === 1 || !/0043|0045/.test(v)).join('')));
+    }
+    return fakeTally().tally(_s, xml);
+  };
+  const p = await P.plan(settings, 'sbi', '2026-12-10', [credit(), credit({ row: 26, description: 'NEFT 600000555555', amount: 3000, utr: '555555' })], {}, { tally });
+  assert.match(asked[0], /\$VoucherNumber = "RCT\/0043"/); assert.match(asked[0], /\$VoucherTypeName = "Bank Receipt"/);
+  assert.equal(p.lastSerial, 'RCT/0045');
+  assert.deepEqual(p.vouchers.map((v) => v.number), ['RCT/0046', 'RCT/0047']);
+  assert.deepEqual(p.numberClash, [{ voucher: 'RCT/0043', date: '2026-11-20' }, { voucher: 'RCT/0045', date: '2026-11-21' }]);
+  assert.equal(asked.length, 2); // the second check, from RCT/0046 on, finds nothing taken
+  // The guard in post: a number Tally has is never sent, even if the plan were stale.
+  const sends = [];
+  const r = await P.post(settings, { ...p, lastSerial: 'RCT/0042' }, p.vouchers.map((v) => v.key), { send: async (_s, xml) => { sends.push(xml); return { created: 1, errors: 0, messages: [] }; }, wait: async () => {} });
+  assert.equal(r.done.length, 0); assert.equal(sends.length, 0);
+  assert.match(r.failed.message, /already has a "Bank Receipt" voucher numbered RCT\/0043/);
+});
+
+test('if Tally cannot say which numbers are free, nothing is planned', async () => {
+  const tally = async (_s, xml) => { if (/BRCTakenNumbers/.test(xml)) throw new Error('Tally did not answer'); return fakeTally().tally(_s, xml); };
+  await assert.rejects(P.plan(settings, 'sbi', '2026-12-10', [credit()], {}, { tally }), /Could not check in Tally which "Bank Receipt" numbers are free \(Tally did not answer\)\. Nothing was posted/);
 });
 
 test('with automatic numbering no serial is sent', async () => {

@@ -168,7 +168,7 @@ const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
   targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, allInterBank: !!p.allInterBank, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, skipped: p.skipped || 0, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
-  autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
+  autoNumber: p.autoNumber, numbering: p.numbering, numberClash: (p.numberClash || []).map((c) => ({ voucher: c.voucher, date: c.date })), lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
   vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '',
     targetLedger: v.targetLedger, ledgerFrom: v.ledgerFrom || 'default', ledgerRule: v.ledgerRule || '', fallbackLedger: v.fallbackLedger || '', fallbackFrom: v.fallbackFrom || 'default', fallbackRule: v.fallbackRule || '',
     billWise: !!v.billWise, lineInterBank: !!v.interBank, lineMode: Post.transferModeFor(`${v.description || ''} ${v.narration || ''}`), ownType: v.ownType || '', ownTypeRule: v.ownTypeRule || '', ledgerMissing: v.ledgerMissing || '', noType: v.noType || '' }))
