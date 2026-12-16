@@ -10,9 +10,11 @@
 <div class="app">
   <aside class="side" aria-label="Menu">
     <div class="brand"><svg class="logo" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect class="lg-bg" x="8" y="8" width="240" height="240" rx="58"/><path class="lg-paper" d="M70 50 a12 12 0 0 1 12 -12 h92 a12 12 0 0 1 12 12 v150 l-14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 z"/><rect class="lg-bg" x="92" y="70" width="72" height="12" rx="6"/><rect class="lg-line" x="92" y="98" width="52" height="10" rx="5"/><rect class="lg-line" x="92" y="122" width="62" height="10" rx="5"/><rect class="lg-line" x="92" y="146" width="40" height="10" rx="5"/><circle class="lg-tick" cx="178" cy="178" r="46"/><path class="lg-mark" d="M158 179 l14 14 l27 -29"/></svg><h1>Bank Receipt Check</h1></div>
-    <h2 class="side-head">Menu</h2>
+    <h2 class="side-head">Daily check</h2>
     <nav class="side-nav" aria-label="Sections">
-      <button id="navDaily" class="side-link current" type="button" aria-current="page"><span class="dot" aria-hidden="true"></span><span class="nav-text">Daily check<small id="navDailyDate"></small></span></button>
+      <button id="navDaily" class="side-link current" type="button" aria-current="page"><span class="dot" aria-hidden="true"></span><span class="nav-text">SBI<small id="navDailyDate"></small></span></button>
+      <button id="navOther" class="side-link" type="button"><span class="dot" aria-hidden="true"></span><span class="nav-text"><span id="navOtherName">Other bank</span><small id="navOtherDate"></small></span></button>
+      <h2 class="side-head">Reports</h2>
       <button id="navReco" class="side-link" type="button"><span class="dot" aria-hidden="true"></span><span class="nav-text">Bank reconciliation<small>Statement next to Tally</small></span></button>
     </nav>
     <h2 class="side-head">App</h2>
@@ -28,6 +30,7 @@
 
   <div class="page" id="dailyView">
     <header class="top">
+      <h2 class="page-title bank-title" id="bankTitle">SBI</h2>
       <div class="working" aria-live="polite">
         <span class="label">Entering</span>
         <button id="prevDay" class="icon ghost" type="button" title="Previous day" aria-label="Previous day">‹</button>
@@ -39,12 +42,6 @@
     </header>
 
     <section class="steps">
-      <label class="field">Bank
-        <select id="bank">
-          <option value="sbi">SBI</option>
-          <option value="other" id="otherOption">Other bank</option>
-        </select>
-      </label>
       <button id="openStatement" type="button" class="ghost">1. Upload statement</button>
       <button id="check" type="button" class="ghost" disabled>2. Check with Tally</button>
       <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
@@ -67,9 +64,14 @@
       <button id="applyRef" type="button" class="ghost" disabled>Add Ref/Cheque no. to narration</button>
       <button id="applyBranch" type="button" class="ghost" disabled>Add branch to narration</button>
       <button id="applySkip" type="button" class="ghost" disabled>Don't import lines with this</button>
+      <span id="ledgerTools" class="ledger-tools" hidden>
+        <label class="field">Ledger for these lines<input id="searchLedger" list="allLedgerList" autocomplete="off" placeholder="Tally ledger, exactly as in Tally"></label>
+        <button id="applyLedger" type="button" class="ghost" disabled>Post these lines to this ledger</button>
+      </span>
       <div id="rules" class="rules" aria-label="Transaction types set by search"></div>
       <div id="refRules" class="rules" aria-label="Lines whose narration gets the reference or cheque number"></div>
       <div id="branchRules" class="rules" aria-label="Lines whose narration gets the branch"></div>
+      <div id="ledgerRules" class="rules" aria-label="Ledgers set by search"></div>
       <div id="skipRules" class="rules" aria-label="Words on the don't-import list found on this date"></div>
     </section>
 
@@ -167,20 +169,40 @@
       <label class="field">Tally computer (name or IP)<input id="host" autocomplete="off"></label>
       <label class="field">Port<input id="port" inputmode="numeric" autocomplete="off"></label>
       <label class="field wide">Company (leave blank for the one open in Tally)<input id="company" list="companyList" autocomplete="off"></label>
-      <label class="field wide">Tally bank ledger for SBI<input id="sbiLedger" list="ledgerList" autocomplete="off"></label>
-      <label class="field">Name of the other bank<input id="otherName" autocomplete="off"></label>
-      <label class="field">Tally bank ledger for the other bank<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
     </div>
-    <h3>For posting into Tally <span class="hint inline">(paste exactly as in Tally)</span></h3>
-    <table class="import-grid"><colgroup><col class="k"><col><col></colgroup>
-      <thead><tr><th></th><th>SBI</th><th id="otherImportHead">Other bank</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Voucher type</th><td><input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></td><td><input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></td></tr>
-        <tr><th scope="row">Last serial number used<small>Used only when Tally has no voucher of this type to follow</small></th><td><input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></td><td><input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></td></tr>
-        <tr><th scope="row">Ledger the entries go to</th><td><input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></td><td><input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank ledger the entries go to" autocomplete="off"></td></tr>
-        <tr><th scope="row">Transaction type (bank allocation)</th><td><input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></td><td><input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></td></tr>
-      </tbody>
-    </table>
+    <p class="hint">Each bank has its own settings below. Paste names exactly as they are in Tally.</p>
+    <div class="bank-sets">
+      <section class="bank-set" id="sbiSettings" aria-labelledby="sbiSetHead">
+        <h3 id="sbiSetHead">SBI</h3>
+        <div class="grid">
+          <label class="field wide">Tally bank ledger<input id="sbiLedger" list="ledgerList" autocomplete="off"></label>
+          <label class="field">Voucher type<input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></label>
+          <label class="field" title="Used only when Tally has no voucher of this type to follow">Last serial number used<input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></label>
+          <label class="field">Ledger the entries go to<input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></label>
+          <label class="field">Transaction type (bank allocation)<input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></label>
+        </div>
+      </section>
+      <section class="bank-set" id="otherSettings" aria-labelledby="otherImportHead">
+        <h3 id="otherImportHead">Other bank</h3>
+        <div class="grid">
+          <label class="field">Name of the bank<input id="otherName" autocomplete="off"></label>
+          <label class="field">Tally bank ledger<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
+          <label class="field">Voucher type<input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></label>
+          <label class="field" title="Used only when Tally has no voucher of this type to follow">Last serial number used<input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></label>
+          <label class="field">Default ledger (lines not set by search)<input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank default ledger" autocomplete="off"></label>
+          <label class="field">Transaction type (bank allocation)<input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></label>
+        </div>
+        <h4>Ledger by search</h4>
+        <p class="hint">A line containing the text goes to its ledger; the newest matching rule wins, and any other line goes to the default ledger. A ledger kept bill by bill in Tally gets the receipt On Account. One line can still be changed in the posting preview.</p>
+        <div id="ledgerRulesSet" class="rules" aria-label="Ledgers by search"></div>
+        <div class="utr-add">
+          <label class="field">Text in the line<input id="lrMatch" autocomplete="off" placeholder="For example: a payer's name"></label>
+          <label class="field">Ledger<input id="lrLedger" list="allLedgerList" autocomplete="off" placeholder="Tally ledger, exactly as in Tally"></label>
+          <button id="lrAdd" type="button" class="ghost">Add</button>
+        </div>
+      </section>
+    </div>
+    <h3>For both banks</h3>
     <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
     <h3>Post as Inter Bank Transfer</h3>
     <p class="hint">When Tally saves a receipt from a bank account to one of these ledgers, it makes the bank line an Inter Bank Transfer by NEFT, and until then it leaves the receipt out of its bank reconciliation. Receipts from a bank account to a ledger listed here are posted that way, with the ledger as payment favouring and bank party. Type both names exactly as they are in Tally.</p>
@@ -277,6 +299,7 @@
       <span id="postTotals" class="hint" aria-live="polite"></span>
     </div>
     <div id="postTable" class="table-wrap post-table"></div>
+    <datalist id="postLedgerList"></datalist>
     <p id="postNotes" class="hint"></p>
     <div id="postProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Posting to Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
     <p id="postMessage" class="message" role="status" aria-live="polite"></p>

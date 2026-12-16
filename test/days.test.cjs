@@ -44,3 +44,18 @@ test('one page per date, kept on disk', () => {
 test('today is the local date', () => {
   assert.equal(today(new Date(2026, 11, 12, 23, 30)), '2026-12-12');
 });
+
+test('a ledger picked for a line is kept for the second bank only, and kept over a new upload', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brc-days-'));
+  const s = store(dir);
+  const k = 'a'.repeat(24);
+  s.setStatement('2026-12-10', 'other', { fileName: 'a.xlsx', credits: [c('2026-12-10', 100)] });
+  s.setLedger('2026-12-10', 'other', k, ' Test  Party ');
+  assert.deepEqual(s.load('2026-12-10').banks.other.ledgers, { [k]: 'Test Party' });
+  s.setStatement('2026-12-10', 'other', { fileName: 'b.xlsx', credits: [c('2026-12-10', 100)] });
+  assert.deepEqual(s.load('2026-12-10').banks.other.ledgers, { [k]: 'Test Party' });
+  s.setLedger('2026-12-10', 'other', k, '');
+  assert.deepEqual(s.load('2026-12-10').banks.other.ledgers, {});
+  assert.throws(() => s.setLedger('2026-12-10', 'sbi', k, 'Test Party'));
+  assert.throws(() => s.setLedger('2026-12-10', 'other', 'nothex', 'Test Party'));
+});

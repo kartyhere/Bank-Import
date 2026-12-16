@@ -72,7 +72,7 @@ function store(dir) {
     const day = load(date);
     const old = day.banks[checkBank(bank)];
     // Lines already posted to Tally stay recorded, even if the statement is opened again.
-    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null, posted: old?.posted || {} };
+    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null, posted: old?.posted || {}, ledgers: old?.ledgers || {} };
     return save(day);
   }
   function setResult(date, bank, result) {
@@ -91,7 +91,20 @@ function store(dir) {
     for (const v of vouchers) b.posted[v.key] = { number: v.number, amount: v.amount, utr: v.utr, postedAt: v.postedAt };
     return save(day);
   }
-  return { load, save, list, summary, setStatement, setResult, addPosted };
+  // The ledger picked for one statement line in the posting preview (other bank only); '' goes back to the search rule
+  // or Settings. Kept on the date's page, so the preview shows it again until the line is posted.
+  function setLedger(date, bank, key, ledger) {
+    if (checkBank(bank) !== 'other') throw new Error('Only the second bank\'s entries can go to another ledger.');
+    if (!/^[0-9a-f]{24}$/.test(String(key || ''))) throw new Error('Unknown entry.');
+    const name = String(ledger ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const day = load(date);
+    const b = day.banks.other;
+    if (!b) throw new Error('Open the statement for this date first.');
+    b.ledgers = b.ledgers || {};
+    if (name) b.ledgers[key] = name; else delete b.ledgers[key];
+    return save(day);
+  }
+  return { load, save, list, summary, setStatement, setResult, addPosted, setLedger };
 }
 
 module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANKS };

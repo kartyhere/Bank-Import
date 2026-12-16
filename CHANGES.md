@@ -1,3 +1,16 @@
+# 0.17.0 — SBI and Axis Bank each have their own daily check; a ledger per line for Axis Bank
+- The sidebar's Daily check has two sections, SBI and the second bank (its name from Settings), in place of the bank
+  picker; the page title shows which bank is open (karty, 16 Dec 2026).
+- Second bank only: each entry can go to its own Tally ledger (the accounts stay the same). In the filter bar, search
+  the statement, type a ledger in *Ledger for these lines* and press *Post these lines to this ledger*: kept and used on
+  every date, like the transaction type by search. In the posting preview, every line has a *Cr ledger* box (Tally's
+  ledgers to pick from) to change it for that line on that date. Order: picked on the line, else by search, else the
+  ledger in Settings. A ledger Tally does not have, or the bank ledger itself, leaves the line unticked and it can't be
+  posted. A ledger kept bill by bill gets the whole receipt On Account. A ledger under a bank group, or listed in Post
+  as Inter Bank Transfer, posts as Inter Bank Transfer by NEFT for that line. SBI posts as before, all to its one ledger.
+- Posting can't start twice: the Post button stays off while a posting runs, and the app refuses a second one until the
+  first ends. Posting also stops, with nothing sent, if a ticked line's ledger is not the one the preview showed.
+
 # 0.16.0 — Add branch to narration
 - Cash deposits have no UTR, and each branch makes only one cash deposit a day, so the branch code tells which payment
   it was (karty, 15 Dec). A new filter-bar button, *Add branch to narration*, works like *Add Ref/Cheque no. to

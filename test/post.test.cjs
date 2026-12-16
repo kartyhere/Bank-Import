@@ -402,3 +402,99 @@ test('skip words: numbers match whole numbers only, words anywhere, capital lett
   assert.equal(cleaned.length, T.MAX_SKIP_WORDS);
   assert.deepEqual(T.cleanSettings({}).otherSkipWords, []);
 });
+
+// ---------- second bank: a ledger per line (karty, 16 Dec 2026) ----------
+function ledgerTally() {
+  const sent = [];
+  const tally = async (_s, xml) => {
+    sent.push(xml);
+    if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
+    if (/BRCLedgerList/.test(xml)) {
+      return T.parseXml(envelope('<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Axis"><PARENT>Bank Accounts</PARENT></LEDGER>'
+        + '<LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT></LEDGER><LEDGER NAME="Test Party"><PARENT>Sundry Debtors</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER>'
+        + '<LEDGER NAME="Test Income"><PARENT>Indirect Incomes</PARENT><ISBILLWISEON>No</ISBILLWISEON></LEDGER><LEDGER NAME="Test Holding"><PARENT>Holding Banks</PARENT></LEDGER>'));
+    }
+    if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'));
+    if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
+    return T.parseXml(envelope(''));
+  };
+  return { tally, sent };
+}
+const otherSettings = { port: 9007, otherLedger: 'test axis', otherVoucherType: 'bank receipt', otherTargetLedger: 'Suspense A/c', otherTransactionType: 'e-Fund Transfer' };
+const lines = () => [
+  credit(),
+  credit({ row: 26, description: 'NEFT 600000222222 TEST INCOME', amount: 20000, utr: '222222' }),
+  credit({ row: 27, description: 'NEFT 600000333333 TEST HOLD', amount: 30000, utr: '333333' })
+];
+
+test('ledger rules are cleaned and the first matching one is used', () => {
+  const rules = T.cleanLedgerRules([{ match: ' test  income ', ledger: ' Test Income ' }, { match: 'x', ledger: 'A' }, { match: 'TEST INCOME', ledger: 'B' }, { match: 'party', ledger: '' }, null]);
+  assert.deepEqual(rules, [{ match: 'test income', ledger: 'Test Income' }]);
+  assert.deepEqual(T.ledgerRuleFor(lines()[1], rules), { match: 'test income', ledger: 'Test Income' });
+  assert.equal(T.ledgerRuleFor(lines()[0], rules), null);
+  assert.deepEqual(T.cleanSettings({ otherLedgerRules: rules }).otherLedgerRules, rules);
+});
+
+test('the second bank posts each line to its own ledger: picked, by search, else Settings', async () => {
+  const { tally, sent } = ledgerTally();
+  const s = { ...otherSettings, otherLedgerRules: [{ match: 'test income', ledger: 'test income' }] };
+  const picks = { [P.creditKey(lines()[0])]: 'TEST PARTY' };
+  const p = await P.plan(s, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
+  assert.equal(p.perEntry, true);
+  assert.deepEqual(p.vouchers.map((v) => [v.targetLedger, v.ledgerFrom, !!v.billWise, !!v.interBank]), [['Test Party', 'pick', true, false], ['Test Income', 'search', false, false], ['Suspense A/c', 'default', false, false]]);
+  assert.equal(p.vouchers[0].fallbackLedger, 'Suspense A/c');
+  // The bank ledger itself is not offered; every other ledger is, with bill-wise and inter-bank marks.
+  assert.ok(!p.ledgers.some((l) => l.name === 'Test Axis'));
+  assert.deepEqual(p.ledgers.find((l) => l.name === 'Test Party'), { name: 'Test Party', group: 'Sundry Debtors', billWise: true, interBank: false });
+  assert.equal(p.ledgers.find((l) => l.name === 'Test Holding').interBank, true);
+  const xml = P.importEnvelope(p.vouchers, 'Test Co (Backup)');
+  assert.equal(T.assertCreateVouchersOnly(xml), xml);
+  // Bill by bill: the whole amount On Account, on the party line only.
+  assert.match(xml, /<LEDGERNAME>Test Party<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>1500\.00<\/AMOUNT><BILLALLOCATIONS\.LIST><BILLTYPE>On Account<\/BILLTYPE><AMOUNT>1500\.00<\/AMOUNT><\/BILLALLOCATIONS\.LIST><\/ALLLEDGERENTRIES\.LIST>/);
+  assert.equal((xml.match(/BILLALLOCATIONS\.LIST>/g) || []).length, 2);
+  assert.match(xml, /<PARTYLEDGERNAME>Test Income<\/PARTYLEDGERNAME>/);
+  for (const x of sent) T.assertReadOnly(x);
+});
+
+test('a line picked to a ledger under a bank group posts as Inter Bank Transfer', async () => {
+  const { tally } = ledgerTally();
+  const picks = { [P.creditKey(lines()[2])]: 'Test Holding' };
+  const p = await P.plan(otherSettings, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
+  const v = p.vouchers[2];
+  assert.equal(v.interBank, true); assert.equal(v.transactionType, 'Inter Bank Transfer'); assert.equal(v.ownType, 'e-Fund Transfer');
+  assert.equal(p.vouchers[0].transactionType, 'e-Fund Transfer');
+  assert.match(P.importEnvelope([v], ''), /<TRANSACTIONTYPE>Inter Bank Transfer<\/TRANSACTIONTYPE><TRANSFERMODE>NEFT<\/TRANSFERMODE><PAYMENTFAVOURING>Test Holding<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Holding<\/BANKPARTYNAME>/);
+});
+
+test('a ledger Tally does not have, or the bank ledger itself, is marked and never posted', async () => {
+  const { tally } = ledgerTally();
+  const picks = { [P.creditKey(lines()[0])]: 'No Such Ledger', [P.creditKey(lines()[1])]: 'Test Axis' };
+  const p = await P.plan(otherSettings, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: picks });
+  assert.match(p.vouchers[0].ledgerMissing, /no ledger called "No Such Ledger"/);
+  assert.match(p.vouchers[1].ledgerMissing, /bank ledger itself/);
+  const posted = [];
+  const r = await P.post(otherSettings, p, [p.vouchers[0].key], { send: async (_s, xml) => { posted.push(xml); return { created: 1 }; } });
+  assert.equal(posted.length, 0); assert.match(r.failed.message, /No Such Ledger/);
+});
+
+test('a line with no transaction type is marked on the second bank instead of stopping the preview', async () => {
+  const { tally } = ledgerTally();
+  const p = await P.plan({ ...otherSettings, otherTransactionType: '' }, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: { [P.creditKey(lines()[2])]: 'Test Holding' } });
+  assert.match(p.vouchers[0].noType, /No transaction type/);
+  assert.equal(p.vouchers[2].noType, undefined);
+});
+
+test('SBI keeps one ledger for every line: picks and ledger rules are not used', async () => {
+  const { tally } = ledgerTally();
+  const s = { port: 9007, sbiLedger: 'test bank', sbiVoucherType: 'bank receipt', sbiTargetLedger: 'Suspense A/c', sbiTransactionType: 'e-Fund Transfer', otherLedgerRules: [{ match: 'test income', ledger: 'Test Income' }] };
+  const p = await P.plan(s, 'sbi', '2026-12-10', lines(), {}, { tally, ledgerPicks: { [P.creditKey(lines()[0])]: 'Test Party' } });
+  assert.equal(p.perEntry, false); assert.deepEqual(p.ledgers, []);
+  assert.deepEqual([...new Set(p.vouchers.map((v) => v.targetLedger))], ['Suspense A/c']);
+  assert.ok(p.vouchers.every((v) => !v.billWise));
+  assert.doesNotMatch(P.importEnvelope(p.vouchers, ''), /BILLALLOCATIONS/);
+});
+
+test('ledger picks are cleaned: a line key and a ledger name only', () => {
+  const k = 'a'.repeat(24);
+  assert.deepEqual(P.cleanPicks({ [k]: ' Test  Party ', bad: 'X', ['b'.repeat(24)]: '' }), { [k]: 'Test Party' });
+});

@@ -117,6 +117,10 @@ function importSettings(settings, bank) {
     refRules: Tally.cleanRefRules(settings[`${p}RefRules`]),
     branchRules: Tally.cleanRefRules(settings[`${p}BranchRules`]),
     skipWords: Tally.cleanSkipWords(settings[`${p}SkipWords`]),
+    // The other bank's receipts can go to a ledger picked per entry or by search (karty, 16 Dec 2026); SBI's always go
+    // to the one ledger in Settings.
+    perEntry: p === 'other',
+    ledgerRules: p === 'other' ? Tally.cleanLedgerRules(settings.otherLedgerRules) : [],
     narrationAmount: settings.narrationAmount !== false
   };
 }
@@ -128,13 +132,36 @@ function missingSettings(cfg) {
   return out;
 }
 
+// Ledgers picked per entry in the posting preview (other bank only): { [statement line key]: ledger name }.
+function cleanPicks(picks) {
+  const out = {};
+  if (!picks || typeof picks !== 'object') return out;
+  for (const [k, v] of Object.entries(picks)) {
+    const ledger = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (/^[0-9a-f]{24}$/.test(k) && ledger) out[k] = ledger;
+  }
+  return out;
+}
+// The ledger a line is credited to: picked on the line, else the newest search rule that finds it, else Settings.
+// Without per-entry ledgers (SBI), always Settings.
+function ledgerFor(c, key, cfg) {
+  const fallback = (() => {
+    if (!cfg.perEntry) return { ledger: cfg.targetLedger, from: 'default', rule: '' };
+    const r = Tally.ledgerRuleFor(c, cfg.ledgerRules);
+    return r ? { ledger: r.ledger, from: 'search', rule: r.match } : { ledger: cfg.targetLedger, from: 'default', rule: '' };
+  })();
+  const pick = cfg.perEntry && cfg.picks ? cfg.picks[key] : '';
+  const now = pick ? { ledger: pick, from: 'pick', rule: '' } : fallback;
+  return { targetLedger: now.ledger, ledgerFrom: now.from, ledgerRule: now.rule, fallbackLedger: fallback.ledger, fallbackFrom: fallback.from, fallbackRule: fallback.rule };
+}
+
 // Pure: the vouchers that would be posted for these credits.
 function buildVouchers(credits, date, cfg) {
   const numbers = cfg.autoNumber ? [] : serials(cfg.lastSerial, credits.length);
   return credits.map((c, i) => ({
     key: creditKey(c), date, voucherType: cfg.voucherType, number: numbers[i] || '',
-    bankLedger: cfg.bankLedger, targetLedger: cfg.targetLedger, amount: c.amount,
-    ...((t) => ({ transactionType: t.type, typeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
+    bankLedger: cfg.bankLedger, amount: c.amount, ...ledgerFor(c, creditKey(c), cfg),
+    ...((t) => ({ transactionType: t.type, typeRule: t.rule, ownType: t.type, ownTypeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
     branchRule: Tally.branchRuleFor(c, cfg.branchRules),
     utr: c.utr, description: c.description, row: c.row
   }));
@@ -161,6 +188,8 @@ function voucherXml(v) {
     + '<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW><ISINVOICE>No</ISINVOICE>'
     + '<ALLLEDGERENTRIES.LIST>'
     + `<LEDGERNAME>${xmlEscape(v.targetLedger)}</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes</ISPARTYLEDGER><AMOUNT>${amt}</AMOUNT>`
+    // A ledger kept bill by bill in Tally gets the whole amount On Account (karty, 16 Dec 2026), as Tally asks on screen.
+    + (v.billWise ? `<BILLALLOCATIONS.LIST><BILLTYPE>On Account</BILLTYPE><AMOUNT>${amt}</AMOUNT></BILLALLOCATIONS.LIST>` : '')
     + '</ALLLEDGERENTRIES.LIST>'
     + '<ALLLEDGERENTRIES.LIST>'
     + `<LEDGERNAME>${xmlEscape(v.bankLedger)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-${amt}</AMOUNT>`
@@ -212,7 +241,7 @@ async function tallySetup(settings, cfg, { tally = Tally.ask } = {}) {
   const vt = types.find((t) => Tally.ledgerKey(t.name) === Tally.ledgerKey(cfg.voucherType));
   if (!vt) throw new Error(`Tally has no voucher type called "${cfg.voucherType}".`);
   if (vt.parent && !/receipt/i.test(vt.parent) && !/receipt/i.test(vt.name)) throw new Error(`The voucher type "${vt.name}" is not a Receipt type in Tally (it is under "${vt.parent}").`);
-  return { s, company, bankL, targetL, vt };
+  return { s, company, bankL, targetL, vt, ledgers };
 }
 // Are receipts from this bank ledger to this ledger posted as Tally saves them (Inter Bank Transfer by NEFT)? When the
 // pair is listed in Settings, or the ledger is under one of Tally's bank groups. Read only.
@@ -229,11 +258,12 @@ async function isBankLedger(s, ledger, { tally = Tally.ask } = {}) {
 
 // Before anything is posted: read Tally afresh, so only lines still not in Tally (and never posted before) are offered,
 // and check that the voucher type and both ledgers exist in Tally exactly as typed.
-async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '' } = {}) {
+async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {} } = {}) {
   const cfg = importSettings(settings, bank);
+  cfg.picks = cfg.perEntry ? cleanPicks(ledgerPicks) : {};
   const missing = missingSettings(cfg);
   if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
-  const { s, company, bankL, targetL, vt } = await tallySetup(settings, cfg, { tally });
+  const { s, company, bankL, targetL, vt, ledgers } = await tallySetup(settings, cfg, { tally });
 
   // Always one date per request to Tally: a wide range can be hundreds of vouchers.
   const credits = statementCredits.filter((c) => c.date === date);
@@ -259,13 +289,34 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // reconciliation until it is opened and saved again (Tally's own before and after of one such voucher, karty, 14 Dec
   // 2026). Their Suspense is a plain ledger, so the pair is listed in Settings; a ledger under a bank group counts too.
   const interBank = await postsInterBank(s, bankL, targetL, { tally });
-  const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
-  if (untyped) throw new Error(`${untyped} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`);
+  const untypedMsg = (n) => `${n} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`;
+  if (!cfg.perEntry) {
+    const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
+    if (untyped) throw new Error(untypedMsg(untyped));
+  }
+  // Per-entry ledgers (other bank): every ledger Tally has, whether it is kept bill by bill, and whether receipts from
+  // this bank to it post as Inter Bank Transfer (pair listed in Settings, or under a bank group). One read of the groups.
+  let choices = [];
+  if (cfg.perEntry) {
+    let groups = [];
+    try { groups = Tally.readGroups(await tally(s, Tally.groupsRequest(s.company))); } catch { groups = []; }
+    choices = ledgers.filter((l) => Tally.ledgerKey(l.name) !== Tally.ledgerKey(bankL.name))
+      .map((l) => ({ name: l.name, group: l.group || '', billWise: !!l.billWise, interBank: Tally.pairListed(s.interBankPairs, bankL.name, l.name) || Tally.isBankGroup(l.group, groups) }));
+  }
+  const choice = (name) => choices.find((l) => Tally.ledgerKey(l.name) === Tally.ledgerKey(name));
+  const withLedger = (v) => {
+    if (!cfg.perEntry) return { ...v, targetLedger: targetL.name, interBank };
+    const l = choice(v.targetLedger);
+    if (!l) return { ...v, interBank: false, ledgerMissing: Tally.ledgerKey(v.targetLedger) === Tally.ledgerKey(bankL.name) ? 'That is the bank ledger itself; pick the ledger the receipt is credited to.' : `Tally has no ledger called "${v.targetLedger}".` };
+    return { ...v, targetLedger: l.name, billWise: l.billWise, interBank: l.interBank };
+  };
   const vouchers = buildVouchers(toPost, date, { ...cfg, lastSerial, autoNumber, bankLedger: bankL.name, targetLedger: targetL.name, voucherType: vt.name })
     .map((v, i) => (toPost[i].status === 'hold' ? { ...v, hold: true, reason: toPost[i].reason } : v))
-    .map((v) => (interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: INTER_BANK.mode, bankParty: v.targetLedger } : v));
+    .map(withLedger)
+    .map((v) => (v.interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: INTER_BANK.mode, bankParty: v.targetLedger } : v))
+    .map((v) => (!v.interBank && !v.transactionType ? { ...v, noType: 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' } : v));
   return {
-    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank,
+    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, ledgers: choices,
     transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
@@ -281,6 +332,9 @@ async function post(settings, planned, keys, { send = Tally.postXml, onProgress 
     chosen.forEach((v, i) => { v.number = numbers[i]; });
   }
   const done = []; let failed = null;
+  // A line whose ledger Tally does not have, or with no transaction type, is never sent.
+  const bad = chosen.find((v) => v.ledgerMissing || v.noType);
+  if (bad) return { done, failed: { voucher: bad, message: bad.ledgerMissing || bad.noType }, notTried: chosen.length - 1 };
   // Never a number Tally already has for this voucher type (as read for the plan, just before posting).
   const taken = new Set((planned.takenNumbers || []).map((n) => String(n).trim().toUpperCase()));
   for (const [i, v] of chosen.entries()) {
@@ -308,4 +362,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { INTER_BANK, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { INTER_BANK, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

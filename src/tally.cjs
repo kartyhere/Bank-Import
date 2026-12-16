@@ -44,6 +44,8 @@ function cleanSettings(input = {}) {
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}BranchRules`, cleanRefRules(input[`${b}BranchRules`])])),
     ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}SkipWords`, cleanSkipWords(input[`${b}SkipWords`])])),
+    // The other bank only (karty, 16 Dec 2026): search texts that send lines to a ledger other than the default.
+    otherLedgerRules: cleanLedgerRules(input.otherLedgerRules),
     utrLabels: cleanUtrLabels(input.utrLabels),
     interBankPairs: cleanPairs(input.interBankPairs)
   };
@@ -92,6 +94,26 @@ function cleanRules(rules) {
     if (out.length >= 50) break;
   }
   return out;
+}
+// Ledger by search, the other bank only (karty, 16 Dec 2026: Axis receipts go to the ledger picked per entry, not only
+// suspense): [{ match: text found in the statement line, ledger: Tally ledger the receipt is credited to }], newest first,
+// kept so they apply again on later dates. A ledger picked on one line in the posting preview comes before these.
+function cleanLedgerRules(rules) {
+  if (!Array.isArray(rules)) return [];
+  const seen = new Set(); const out = [];
+  for (const r of rules) {
+    const match = String(r?.match ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const ledger = String(r?.ledger ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (match.length < 2 || !ledger || seen.has(match.toUpperCase())) continue;
+    seen.add(match.toUpperCase()); out.push({ match, ledger });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+// The first (newest) ledger rule whose text is in this statement line, or null.
+function ledgerRuleFor(credit, rules) {
+  const text = lineText(credit);
+  return (rules || []).find((r) => text.includes(r.match.replace(/\s+/g, ' ').toUpperCase())) || null;
 }
 // Reference / cheque number in the narration by search: texts found in statement lines, per bank (karty, 14 Dec 2026:
 // some descriptions say too little, and the reference column carries the transfer's reference).
@@ -231,7 +253,7 @@ function collectionRequest(id, type, fetch, company) {
 }
 function voucherTypesRequest(company) { return collectionRequest('BRCVoucherTypes', 'VoucherType', 'Name,Parent,NumberingMethod', company); }
 function companiesRequest() { return collectionRequest('BRCCompanyList', 'Company', 'Name', ''); }
-function ledgersRequest(company) { return collectionRequest('BRCLedgerList', 'Ledger', 'Name,Parent', company); }
+function ledgersRequest(company) { return collectionRequest('BRCLedgerList', 'Ledger', 'Name,Parent,IsBillWiseOn', company); }
 function groupsRequest(company) { return collectionRequest('BRCGroupList', 'Group', 'Name,Parent', company); }
 function dayBookRequest(day, company) {
   const vars = `<SVFROMDATE TYPE="Date">${isoToTally(day)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(day)}</SVTODATE><EXPLODEFLAG>Yes</EXPLODEFLAG>`;
@@ -501,7 +523,7 @@ function readLedgers(root) {
   const seen = new Map();
   for (const node of findAll(root, 'LEDGER')) {
     const name = nameOf(node);
-    if (name && !seen.has(ledgerKey(name))) seen.set(ledgerKey(name), { name, group: val(node, 'PARENT') });
+    if (name && !seen.has(ledgerKey(name))) seen.set(ledgerKey(name), { name, group: val(node, 'PARENT'), billWise: yes(val(node, 'ISBILLWISEON')) });
   }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -664,7 +686,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

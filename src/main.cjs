@@ -72,12 +72,19 @@ handle('day:list', () => days().list());
 // The don't-import list is applied again whenever a date is opened, so a word added or removed since the check counts
 // at once (no new read of Tally). Posting always matches afresh with the list as it is.
 const skipWordsFor = (s, b) => Tally.cleanSkipWords(s[`${b}SkipWords`]);
+// Lines waiting to be imported carry their key, so the page can show the ledger picked for them (other bank).
 function withSkip(day) {
   const s = loadSettings();
-  for (const [b, e] of Object.entries(day.banks || {})) if (e && e.result && Array.isArray(e.result.notEntered)) e.result = applySkip(e.result, skipWordsFor(s, b));
+  for (const [b, e] of Object.entries(day.banks || {})) {
+    if (!e || !e.result || !Array.isArray(e.result.notEntered)) continue;
+    e.result = applySkip(e.result, skipWordsFor(s, b));
+    for (const k of ['notEntered', 'toCheck']) e.result[k] = (e.result[k] || []).map((c) => ({ ...c, key: Post.creditKey(c) }));
+  }
   return day;
 }
 handle('day:open', (date) => withSkip(days().load(Days.checkDate(date))));
+// The ledger for one entry of the second bank, picked in the posting preview (no Tally read; checked again before posting).
+handle('day:pickLedger', (date, bank, key, ledger) => { days().setLedger(Days.checkDate(date), bank, key, ledger); return true; });
 
 handle('statement:open', async (date, bank) => {
   Days.checkDate(date);
@@ -117,7 +124,7 @@ handle('statement:check', async (date, bank) => {
     const fetched = await Tally.fetchReceipts(s0, ledger, [date], { tally: countingTally('check', 3) });
     const last = await lastFor(s0, b, fetched, date);
     progress('check', 3, 3, 'Done');
-    return days().setResult(date, b, { ...matchCredits([], fetched.receipts), noStatement: true, lastEntry: last, ledger: fetched.ledger, bank: bankName(s0, b), method: fetched.method, checkedAt: new Date().toISOString() });
+    return withSkip(days().setResult(date, b, { ...matchCredits([], fetched.receipts), noStatement: true, lastEntry: last, ledger: fetched.ledger, bank: bankName(s0, b), method: fetched.method, checkedAt: new Date().toISOString() }));
   }
   const credits = entry.statement.credits.filter((c) => c.date === date);
   if (!credits.length) throw new Error('This statement has no credit lines dated on the date you are entering, so there is nothing to check. Open the right statement, or change the date.');
@@ -130,7 +137,7 @@ handle('statement:check', async (date, bank) => {
   const result = { ...matchCredits(credits, fetched.receipts, { skipWords: skipWordsFor(s, b) }), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
   const saved = days().setResult(date, b, result);
   progress('check', 3, 3, 'Done');
-  return saved;
+  return withSkip(saved);
 });
 
 handle('result:save', async (date, bank) => {
@@ -159,20 +166,29 @@ function dayEntry(date, bank) {
 }
 const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
-  targetLedger: p.targetLedger, interBank: !!p.interBank, transactionType: p.transactionType, narrationAmount: p.narrationAmount,
+  targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount,
   held: p.held, cleared: p.cleared, skipped: p.skipped || 0, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
-  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '' }))
+  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '',
+    targetLedger: v.targetLedger, ledgerFrom: v.ledgerFrom || 'default', ledgerRule: v.ledgerRule || '', fallbackLedger: v.fallbackLedger || '', fallbackFrom: v.fallbackFrom || 'default', fallbackRule: v.fallbackRule || '',
+    billWise: !!v.billWise, lineInterBank: !!v.interBank, ownType: v.ownType || '', ownTypeRule: v.ownTypeRule || '', ledgerMissing: v.ledgerMissing || '', noType: v.noType || '' }))
 });
 
 handle('post:preview', async (date, bank) => {
   const entry = dayEntry(date, bank);
   const s = loadSettings();
-  const p = await Post.plan(s, Days.checkBank(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today() });
+  const p = await Post.plan(s, Days.checkBank(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {} });
   return publicPlan(p, s);
 });
 
-handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
+// Only one posting at a time: a second press while one runs would post the same lines again.
+let postingNow = false;
+handle('post:run', async (...args) => {
+  if (postingNow) throw new Error('Posting is already running. Wait for it to finish.');
+  postingNow = true;
+  try { return await postRun(...args); } finally { postingNow = false; }
+});
+async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLedgers) {
   const b = Days.checkBank(bank);
   const entry = dayEntry(date, b);
   if (!Array.isArray(keys) || !keys.length) throw new Error('Tick at least one entry to post.');
@@ -181,7 +197,7 @@ handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
     if (backupConfirmed !== true) throw new Error('Confirm that Tally has the backup company open before the first posting.');
     s = saveSettings({ backupConfirmed: true });
   }
-  const p = await Post.plan(s, b, date, entry.statement.credits, entry.posted || {}, { today: Days.today() });
+  const p = await Post.plan(s, b, date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {} });
   // Tally reserves no numbers for a preview: the plan above read the voucher type's last number again just now. If it
   // moved since the preview (someone entered a voucher of that type), nothing is posted and the preview comes back with
   // the new numbers to confirm again.
@@ -191,6 +207,14 @@ handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
   const wanted = keys.map(String);
   const gone = wanted.filter((k) => !p.vouchers.some((v) => v.key === k));
   if (gone.length) throw new Error(`${gone.length} of the ticked entries ${gone.length === 1 ? 'is' : 'are'} no longer waiting to be posted (Tally now has ${gone.length === 1 ? 'it' : 'them'}, or ${gone.length === 1 ? 'it was' : 'they were'} posted already). Nothing was posted. Open the preview again.`);
+  const chosen = p.vouchers.filter((v) => wanted.includes(v.key));
+  const bad = chosen.filter((v) => v.ledgerMissing || v.noType);
+  if (bad.length) throw new Error(`${bad.length} ticked entr${bad.length === 1 ? 'y has' : 'ies have'} no ledger Tally knows or no transaction type: ${bad[0].ledgerMissing || bad[0].noType} Nothing was posted.`);
+  // The ledger each ticked entry goes to must be the one the preview showed.
+  if (expectLedgers && typeof expectLedgers === 'object') {
+    const moved = chosen.filter((v) => Tally.ledgerKey(expectLedgers[v.key]) !== Tally.ledgerKey(v.targetLedger));
+    if (moved.length) throw new Error(`The ledger of ${moved.length} ticked entr${moved.length === 1 ? 'y' : 'ies'} is not the one shown (${moved[0].targetLedger} now). Nothing was posted. Open the preview again.`);
+  }
 
   const run = await Post.post(s, p, wanted, { onProgress: ({ done, total, posted }) => progress('post', done, total + 1, done < total ? `Posting ${done + 1} of ${total} · ${posted} posted` : `${posted} of ${total} posted · reading back from Tally…`) });
   if (run.done.length) {
@@ -214,9 +238,9 @@ handle('post:run', async (date, bank, keys, backupConfirmed, expectSerial) => {
   return {
     posted: run.done.length, failed: run.failed ? { number: run.failed.voucher.number, amount: run.failed.voucher.amount, utr: run.failed.voucher.utr, message: run.failed.message } : null,
     company: p.company, notTried: run.notTried, landed, landedCount: landed.filter((l) => l.landed).length, readError,
-    day: days().load(date)
+    day: withSkip(days().load(date))
   };
-});
+}
 
 // ---------- Bank reconciliation (read only) ----------
 // The statement opened for the reconciliation is kept per bank in <userData>/reco/<bank>.json, with the last result.

@@ -123,3 +123,9 @@ test('bank groups are found directly or through sub-groups', () => {
   assert.equal(T.isBankGroup('Loop', groups), false);
   T.assertReadOnly(T.groupsRequest('Test Co'));
 });
+
+test('ledgers are read with whether they are kept bill by bill', () => {
+  const xml = '<ENVELOPE><BODY><DATA><COLLECTION><LEDGER NAME="Test Party"><PARENT>Sundry Debtors</PARENT><ISBILLWISEON>Yes</ISBILLWISEON></LEDGER><LEDGER NAME="Suspense A/c"><PARENT>Suspense A/c</PARENT><ISBILLWISEON>No</ISBILLWISEON></LEDGER></COLLECTION></DATA></BODY></ENVELOPE>';
+  assert.deepEqual(T.readLedgers(T.parseXml(xml)).map((l) => [l.name, l.billWise]), [['Suspense A/c', false], ['Test Party', true]]);
+  assert.match(T.ledgersRequest('Test Co'), /IsBillWiseOn/);
+});

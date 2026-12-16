@@ -44,7 +44,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `fetchBankEntries` (one date) in `src/tally.cjs`; IPC `reco:*` in `src/main.cjs`, kept in
   `<userData>/reco/<bank>.json`. The check (karty, 14 Dec 2026): every statement row in Tally, and the statement's
   total for the period against Tally's total for the same dates; opening and closing balances are not used (the
-  ledger balance is no longer read). The sidebar has sections (`navDaily`, `navReco`), no list of dates.
+  ledger balance is no longer read). The sidebar has sections (`navDaily` = SBI, `navOther` = second bank, `navReco`), no
+  list of dates; `currentBank` in renderer.js replaces the old `#bank` select (0.17.0).
   Layout (karty, 12 Dec 2026): `#recoBar` + `#recoSplit` are one screen tall (`calc(100vh - 70px)`) so the summary
   scrolls away; tables scroll on their own (`overscroll-behavior: contain`) and a wheel handler on `#recoSplit` scrolls
   the page first until the hovered side is fully in view. `#recoFocus` toggles `.reco-focus` (hides the summary).
@@ -71,6 +72,14 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - 0.13.0 (karty, 14 Dec): per bank `${b}RefRules` (search texts, `cleanRefRules`, `refRuleFor`); `narrationFor(c,
   withAmount, withRef)` puts "Ref No. <ref>" after the description, before the amount, skipped when the description
   already has the ref. UI: `#applyRef`, `#refRules` in the filter bar; Ref No. cell flag "in narration".
+- 0.17.0 (karty, 16 Dec 2026) second bank ('other') only: a Cr ledger per line. `otherLedgerRules` ({match, ledger},
+  `cleanLedgerRules`, `ledgerRuleFor` in tally.cjs); picks per date per line in the day page `banks.other.ledgers`
+  (`setLedger` in days.cjs, IPC `day:pickLedger`, keyed by `creditKey`). `ledgerFor` in post.cjs: pick > rule > Settings;
+  `plan` returns `perEntry` and `ledgers` (every ledger but the bank's, with `billWise` from ISBILLWISEON and
+  `interBank`); a bill-wise ledger gets `<BILLALLOCATIONS.LIST>` On Account; unknown ledger → `ledgerMissing`, no type →
+  `noType`, never posted. `post:run` has a `postingNow` lock and checks `expectLedgers` against the fresh plan. UI:
+  `#ledgerTools` (`#searchLedger`, `#applyLedger`), `#ledgerRules`, Cr ledger column (`ledgerCell`), preview
+  `.ledger-pick` inputs with `#postLedgerList`; renderer `posting` flag keeps Post off mid-run.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

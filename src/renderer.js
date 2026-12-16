@@ -25,7 +25,9 @@
 
   let settings = null; let today = ''; let working = ''; let day = null; let tab = 'report';
   let reco = { statement: null, result: null };
-  const bank = () => $('bank').value;
+  // Each bank has its own section in the sidebar (karty, 16 Dec 2026): the page shows the bank picked there.
+  let currentBank = 'sbi';
+  const bank = () => currentBank;
   const entry = () => (day && day.banks[bank()]) || null;
 
   function say(text, kind = '') { const el = $('message'); el.textContent = text || ''; el.className = `message ${kind}`; }
@@ -95,7 +97,11 @@
   }
 
   // The sidebar shows the sections, not a list of dates: dates are moved with Change date and the arrows.
-  function showNav() { $('navDailyDate').textContent = working ? longDate(working) : ''; }
+  function showNav() {
+    const d = working ? longDate(working) : '';
+    $('navDailyDate').textContent = d; $('navOtherDate').textContent = d;
+    $('navOtherName').textContent = (settings && settings.otherName) || 'Other bank';
+  }
 
   // ---------- the page for the date ----------
   // The last entry in Tally by serial number for the bank's voucher type, with its details.
@@ -128,6 +134,7 @@
   }
   function showPage() {
     const e = entry();
+    $('bankTitle').textContent = bankLabel() === 'other bank' ? 'Other bank' : bankLabel();
     $('issue').hidden = true; $('tabs').hidden = true; $('fileInfo').textContent = ''; $('summary').innerHTML = '';
     showLastEntry('lastEntry', e && e.result ? e.result.lastEntry : null);
     $('filterBar').hidden = !(e && e.statement);
@@ -205,6 +212,18 @@
   }
   const refCell = (c) => `<td>${esc(c.ref)}${refOn(c) ? ' <span class="flag" title="Added to the narration when posted">in narration</span>' : ''}</td>`;
   const typeCell = (c) => { const t = typeOf(c); return `<td class="ttype ${t.rule ? 'by-rule' : t.type ? '' : 'none'}" title="${t.rule ? `Set by search: ${esc(t.rule)}` : 'Default from Settings'}">${t.type ? esc(t.type) : 'none set'}</td>`; };
+  // Ledger each line goes to, second bank only (karty, 16 Dec 2026): picked on the line when posting (that date only),
+  // else set by search (used on every date), else the ledger in Settings. SBI posts everything to its one ledger.
+  const perEntry = () => bank() === 'other';
+  const ledgerRulesOf = () => (settings && settings.otherLedgerRules) || [];
+  const defaultLedger = () => (settings && settings.otherTargetLedger) || '';
+  function ledgerOf(c) {
+    const e = entry(); const pick = e && e.ledgers && c.key ? e.ledgers[c.key] : '';
+    if (pick) return { ledger: pick, from: 'pick', rule: '' };
+    const r = ledgerRulesOf().find((x) => lineText(c).includes(norm(x.match)));
+    return r ? { ledger: r.ledger, from: 'search', rule: r.match } : { ledger: defaultLedger(), from: 'default', rule: '' };
+  }
+  const ledgerCell = (c) => { const l = ledgerOf(c); return `<td class="lcell ${l.from === 'default' ? '' : 'by-rule'}" title="${l.from === 'pick' ? 'Picked for this line when posting' : l.from === 'search' ? `Set by search: ${esc(l.rule)}` : 'Default from Settings'}">${l.ledger ? esc(l.ledger) : '<span class="warn">none set</span>'}${l.from === 'pick' ? ' <small>picked</small>' : ''}</td>`; };
   const highlight = (text) => {
     const t = String(text || ''); const q = search.trim();
     if (!q) return esc(t);
@@ -238,12 +257,36 @@
     $('branchRules').innerHTML = branchRulesOf().length
       ? `<span>Branch added to the narration for lines with (used on every date):</span>${branchRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"<button type="button" data-remove-branch="${i}" aria-label="Stop adding the branch for ${esc(m)}">×</button></span>`).join('')}`
       : '';
+    $('ledgerTools').hidden = !perEntry();
+    $('applyLedger').disabled = !(perEntry() && search.trim().length >= 2 && n && $('searchLedger').value.trim());
+    $('applyLedger').title = search.trim().length >= 2 ? `The ${n} matching line(s) go to this ledger when posted, on this date and later ones, unless a line is picked otherwise in the posting preview` : 'Search the statement first';
+    $('ledgerRules').innerHTML = perEntry() && ledgerRulesOf().length
+      ? `<span>Ledger set by search (newest first, used on every date):</span>${ledgerRulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b><button type="button" data-remove-ledger="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultLedger() ? esc(defaultLedger()) : '<span class="warn">no ledger set in Settings</span>'}</span>`
+      : '';
     $('rules').innerHTML = rulesOf().length
       ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b><button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
       : '';
   }
   $('search').addEventListener('input', () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); });
   $('searchType').addEventListener('input', showSearch);
+  $('searchLedger').addEventListener('input', showSearch);
+  $('applyLedger').addEventListener('click', () => busy(async () => {
+    const match = search.replace(/\s+/g, ' ').trim(); const ledger = $('searchLedger').value.replace(/\s+/g, ' ').trim();
+    if (!perEntry() || match.length < 2 || !ledger) return;
+    const rules = [{ match, ledger }, ...ledgerRulesOf().filter((r) => norm(r.match) !== norm(match))];
+    try {
+      settings = await api.saveSettings({ otherLedgerRules: rules });
+      $('searchLedger').value = '';
+      say(`Lines containing "${match}" will be posted to ${ledger}. The posting preview checks that Tally has this ledger.`, 'ok');
+      showPage();
+    } catch (err) { say(err.message, 'bad'); }
+  }).then(showSearch));
+  $('ledgerRules').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-remove-ledger]');
+    if (!b) return;
+    const rules = ledgerRulesOf().filter((_, i) => i !== Number(b.dataset.removeLedger));
+    busy(async () => { try { settings = await api.saveSettings({ otherLedgerRules: rules }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
+  });
   $('applyType').addEventListener('click', () => busy(async () => {
     const match = search.replace(/\s+/g, ' ').trim(); const type = $('searchType').value.replace(/\s+/g, ' ').trim();
     if (match.length < 2 || !type) return;
@@ -335,11 +378,10 @@
   }
 
   function showCredits(credits) {
-    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}</tr>`).join('');
-    $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`}</tbody></table>`;
+    const rows = credits.filter(matches).map((c) => `<tr class="${c.date !== working ? 'offdate' : ''}"><td>${dmy(c.date)}${c.date !== working ? ' <span class="flag">other date</span>' : ''}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}</tr>`).join('');
+    $('table').innerHTML = `<table><thead><tr><th>Txn date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR (last 6)</th><th class="num">Credit</th><th>Transaction type</th>${perEntry() ? '<th>Cr ledger</th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${perEntry() ? 8 : 7}" class="empty">${search.trim() ? 'No line matches the search.' : 'No credit lines in this statement.'}</td></tr>`}</tbody></table>`;
   }
 
-  $('bank').addEventListener('change', () => { say(''); showPage(); });
 
   // ---------- settings ----------
   const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger', ...['sbi', 'other'].flatMap((b) => ['VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'].map((f) => `${b}${f}`))];
@@ -352,12 +394,30 @@
     skipLists = { sbi: [...(s.sbiSkipWords || [])], other: [...(s.otherSkipWords || [])] }; showSkipWords();
     $('skipOtherOption').textContent = s.otherName || 'Other bank';
     showUtrLabels();
-    $('otherOption').textContent = s.otherName || 'Other bank';
+    $('navOtherName').textContent = s.otherName || 'Other bank';
     $('otherImportHead').textContent = s.otherName || 'Other bank';
+    lrEdit = [...(s.otherLedgerRules || [])]; showLrSet();
     $('recoOtherOption').textContent = s.otherName || 'Other bank';
     $('fixOtherOption').textContent = s.otherName || 'Other bank';
   }
-  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs, sbiSkipWords: skipLists.sbi, otherSkipWords: skipLists.other });
+  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs, sbiSkipWords: skipLists.sbi, otherSkipWords: skipLists.other, otherLedgerRules: lrEdit });
+  // Settings › second bank › Ledger by search: the same rules as the page's "Post these lines to this ledger", kept with Save.
+  let lrEdit = [];
+  function showLrSet() {
+    $('ledgerRulesSet').innerHTML = lrEdit.map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b><button type="button" data-remove-lr="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('');
+  }
+  $('lrAdd').addEventListener('click', () => {
+    const match = $('lrMatch').value.replace(/\s+/g, ' ').trim(); const ledger = $('lrLedger').value.replace(/\s+/g, ' ').trim();
+    if (match.length < 2 || !ledger) { sayIn('settingsMessage', 'Type the text (at least 2 letters) and the ledger.', 'bad'); return; }
+    lrEdit = [{ match, ledger }, ...lrEdit.filter((r) => norm(r.match) !== norm(match))];
+    $('lrMatch').value = ''; $('lrLedger').value = ''; sayIn('settingsMessage', 'Added. Press Save to keep it.');
+    showLrSet();
+  });
+  $('ledgerRulesSet').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-remove-lr]');
+    if (!b) return;
+    lrEdit = lrEdit.filter((_, i) => i !== Number(b.dataset.removeLr)); showLrSet();
+  });
   // Settings › Don't import: per bank, saved with Save.
   let skipLists = { sbi: [], other: [] };
   function showSkipWords() {
@@ -561,7 +621,7 @@
     finally { $('fixYes').disabled = false; }
   });
 
-  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); $('skipBank').value = bank(); showSkipWords(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); $('host').focus(); });
+  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); $('skipBank').value = bank(); showSkipWords(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); if (bank() === 'other') { $('otherSettings').scrollIntoView({ block: 'start' }); $('otherName').focus({ preventScroll: true }); } else $('host').focus(); });
   $('settings').addEventListener('close', () => { if (opener && opener.focus) opener.focus(); });
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {
@@ -625,6 +685,26 @@
 
   // ---------- post to Tally: preview first, nothing goes until Post is pressed ----------
   let plan = null; let postOpener = null;
+  // While a posting runs nothing on the dialog can start another one (a second Post could post the same lines twice).
+  let posting = false;
+  // Ledger picks are saved one after another; posting waits for the last one.
+  let pickChain = Promise.resolve();
+  const badVoucher = (v) => !!(v && (v.ledgerMissing || v.noType));
+  const voucherOf = (key) => (plan ? plan.vouchers.find((v) => v.key === key) : null);
+  function ledgerNote(v) {
+    if (v.ledgerMissing) return `<span class="warn">${esc(v.ledgerMissing)}</span>`;
+    const parts = [v.ledgerFrom === 'pick' ? 'Picked for this line' : v.ledgerFrom === 'search' ? `By search: ${esc(v.ledgerRule)}` : 'Default from Settings'];
+    if (v.billWise) parts.push('<span class="ledger-on-acct" title="This ledger keeps bills; the receipt goes On Account">On Account</span>');
+    if (v.lineInterBank) parts.push('Inter Bank Transfer by NEFT');
+    if (v.noType) parts.push('<span class="warn">no transaction type</span>');
+    return parts.join(' · ');
+  }
+  function lockTable(on) {
+    document.querySelectorAll('#postTable input').forEach((i) => {
+      const key = i.dataset.key || i.dataset.ledgerKey;
+      i.disabled = on || (!!i.dataset.key && badVoucher(voucherOf(key)));
+    });
+  }
   const ticked = () => [...document.querySelectorAll('#postTable input[data-key]:checked')].map((i) => i.dataset.key);
   // Serial numbers follow the ticked entries only, in table order (as the posting does), so they close up when a line
   // is unticked. Unticked lines show a dash.
@@ -658,24 +738,30 @@
     }
     $('postSelect').hidden = !plan || !plan.vouchers.length;
     $('postRun').textContent = n ? `Post ${n} voucher${n === 1 ? '' : 's'} to Tally` : 'Post';
-    $('postRun').disabled = !plan || !n || (!plan.backupConfirmed && !$('backupConfirmed').checked);
+    $('postRun').disabled = posting || !plan || !n || (!plan.backupConfirmed && !$('backupConfirmed').checked);
   }
   function showPlan(p) {
     plan = p;
     const ready = p.vouchers.filter((v) => !v.hold).length; const holds = p.vouchers.length - ready;
     $('postTitle').textContent = `Post receipts to Tally for ${dmy(p.date)}`;
-    $('postSetup').innerHTML = `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+    if (p.perEntry) { options('postLedgerList', p.ledgers.map((l) => l.name)); options('allLedgerList', p.ledgers.map((l) => l.name)); }
+    $('postSetup').innerHTML = p.perEntry
+      ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search; Inter Bank Transfer by NEFT for a line going to a bank account · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
+      : `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     showLastEntry('postLast', p.lastEntry);
     $('backupBox').hidden = !!p.backupConfirmed;
     $('postProgress').hidden = true;
     $('backupConfirmed').checked = false;
-    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold ? '' : 'checked'} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td><td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="ttype ${v.typeRule ? 'by-rule' : ''}">${esc(v.transactionType)}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
-    $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th><th>UTR</th><th>Instrument date</th><th>Transaction type</th><th>Narration</th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>'}</tbody></table>`;
+    const ledgerTd = (v) => (p.perEntry ? `<td class="ledger-cell"><input class="ledger-pick ${v.ledgerMissing ? 'bad' : ''}" data-ledger-key="${esc(v.key)}" list="postLedgerList" value="${esc(v.targetLedger)}" autocomplete="off" spellcheck="false" aria-label="Cr ledger for the ${esc(money(v.amount))} entry"><small class="ledger-note" data-note-key="${esc(v.key)}">${ledgerNote(v)}</small></td>` : '');
+    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold || badVoucher(v) ? '' : 'checked'} ${badVoucher(v) ? 'disabled' : ''} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td>${ledgerTd(v)}<td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="ttype ${v.typeRule ? 'by-rule' : ''}" data-type-key="${esc(v.key)}">${v.transactionType ? esc(v.transactionType) : '<span class="warn">none set</span>'}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
+    $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th>${p.perEntry ? '<th>Cr ledger</th>' : ''}<th>UTR</th><th>Instrument date</th><th>Transaction type</th><th>Narration</th></tr></thead><tbody>${rows || `<tr><td colspan="${p.perEntry ? 9 : 8}" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>`}</tbody></table>`;
     const notes = [];
     if (p.cleared) notes.push(`${p.cleared} already in Tally (cleared) and left out`);
     if (p.held) notes.push(`${p.held} "To check" line(s) listed unticked; tick one only after you have checked it`);
     if (p.skipped) notes.push(`${p.skipped} on the don't-import list and left out`);
     if (p.postedBefore) notes.push(`${p.postedBefore} posted from this app before and left out`);
+    const bad = p.vouchers.filter(badVoucher).length;
+    if (bad) notes.push(`${bad} line(s) can't be ticked until the Cr ledger or transaction type is fixed`);
     const serialNote = p.autoNumber
       ? `Tally numbers "${p.voucherType}" vouchers itself (${p.numbering || 'automatic'}), so no serial number is sent; the numbers Tally gives show after posting.`
       : p.serialFrom === 'Tally'
@@ -685,21 +771,66 @@
     sayIn('postMessage', '');
     postCount();
   }
-  $('postTable').addEventListener('change', postCount);
+  // A ledger typed on a line: one Tally has (any case) is used and kept for this line on this date; an empty box goes back
+  // to the ledger by search or Settings; a name Tally doesn't have leaves the line unticked and is not kept.
+  function pickLedger(inp) {
+    const v = voucherOf(inp.dataset.ledgerKey);
+    if (!v || posting) return;
+    const typed = inp.value.replace(/\s+/g, ' ').trim();
+    const name = typed || v.fallbackLedger;
+    const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toUpperCase() === String(b || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const l = plan.ledgers.find((x) => same(x.name, name));
+    const box = document.querySelector(`#postTable input[data-key="${CSS.escape(v.key)}"]`);
+    const wasBad = badVoucher(v);
+    if (!l) {
+      v.ledgerMissing = same(name, plan.bankLedger) ? 'That is the bank ledger itself; pick the ledger the receipt is credited to.' : `Tally has no ledger called "${name}".`;
+    } else {
+      const picked = !!typed && !same(l.name, v.fallbackLedger);
+      Object.assign(v, {
+        targetLedger: l.name, billWise: l.billWise, lineInterBank: l.interBank, ledgerMissing: '',
+        ledgerFrom: picked ? 'pick' : v.fallbackFrom, ledgerRule: picked ? '' : v.fallbackRule,
+        transactionType: l.interBank ? 'Inter Bank Transfer' : v.ownType, typeRule: l.interBank ? false : v.ownTypeRule,
+        noType: !l.interBank && !v.ownType ? 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' : ''
+      });
+      inp.value = l.name;
+      const keep = picked ? l.name : '';
+      const key = v.key; const date = working; const b = bank();
+      pickChain = pickChain.then(() => api.pickLedger(date, b, key, keep)).then(() => {
+        const e = day && day.banks[b];
+        if (e) { e.ledgers = e.ledgers || {}; if (keep) e.ledgers[key] = keep; else delete e.ledgers[key]; }
+      }).catch((err) => sayIn('postMessage', `The ledger for that line was not kept: ${err.message}`, 'bad'));
+    }
+    inp.classList.toggle('bad', !!v.ledgerMissing);
+    const note = document.querySelector(`#postTable [data-note-key="${CSS.escape(v.key)}"]`);
+    if (note) note.innerHTML = ledgerNote(v);
+    const tcell = document.querySelector(`#postTable [data-type-key="${CSS.escape(v.key)}"]`);
+    if (tcell) { tcell.innerHTML = v.transactionType ? esc(v.transactionType) : '<span class="warn">none set</span>'; tcell.classList.toggle('by-rule', !!v.typeRule); }
+    if (box) {
+      const isBad = badVoucher(v);
+      box.disabled = isBad;
+      if (isBad) box.checked = false; else if (wasBad && !v.hold) box.checked = true;
+    }
+    postCount();
+  }
+  $('postTable').addEventListener('change', (ev) => {
+    const inp = ev.target.closest('input[data-ledger-key]');
+    if (inp) pickLedger(inp); else postCount();
+  });
   // Select all ticks every ready line; "To check" lines stay as they are, to be ticked one by one after checking.
   $('postSelectAll').addEventListener('click', () => {
     if (!plan) return;
     const hold = new Set(plan.vouchers.filter((v) => v.hold).map((v) => v.key));
-    document.querySelectorAll('#postTable input[data-key]').forEach((b) => { if (!hold.has(b.dataset.key)) b.checked = true; });
+    document.querySelectorAll('#postTable input[data-key]').forEach((b) => { if (!hold.has(b.dataset.key) && !b.disabled) b.checked = true; });
     postCount();
   });
   $('postSelectNone').addEventListener('click', () => {
+    if (posting) return;
     document.querySelectorAll('#postTable input[data-key]').forEach((b) => { b.checked = false; });
     postCount();
   });
   $('backupConfirmed').addEventListener('change', postCount);
   $('postClose').addEventListener('click', () => $('postDialog').close());
-  $('postDialog').addEventListener('close', () => { plan = null; if (postOpener && postOpener.focus) postOpener.focus(); });
+  $('postDialog').addEventListener('close', () => { plan = null; if (working && day) showPage(); if (postOpener && postOpener.focus) postOpener.focus(); });
   $('postTally').addEventListener('click', async () => {
     const p = await busy(async () => {
       say('Reading Tally again before posting…');
@@ -718,7 +849,10 @@
     if (!plan || !keys.length) return;
     if (!plan.backupConfirmed && !$('backupConfirmed').checked) return;
     const chosen = plan.vouchers.filter((v) => keys.includes(v.key));
+    if (chosen.some(badVoucher)) return;
     const total = chosen.reduce((t, v) => t + v.amount, 0);
+    const byLedger = new Map();
+    for (const v of chosen) { const l = byLedger.get(v.targetLedger) || { n: 0, amount: 0, billWise: v.billWise }; l.n += 1; l.amount += v.amount; byLedger.set(v.targetLedger, l); }
     const byType = new Map();
     for (const v of chosen) { const t = byType.get(v.transactionType) || { n: 0, amount: 0 }; t.n += 1; t.amount += v.amount; byType.set(v.transactionType, t); }
     const holds = chosen.filter((v) => v.hold).length;
@@ -729,7 +863,7 @@
     $('confirmBody').innerHTML = `<div class="confirm-grid">${card('c-blue', 'Entries', String(chosen.length), `${dmy(plan.date)} · ${plan.voucherType}`)}${card('c-green', 'Total amount', money(total), plan.autoNumber ? 'Serial numbers by Tally' : `Serial ${first}${chosen.length > 1 ? ` to ${last}` : ''}`)}${card('c-purple', 'Tally company', plan.company, `${plural(byType.size, 'transaction type', 'transaction types')}`)}</div>`
       + `<table class="confirm-list"><thead><tr><th>Goes to</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
       + `<tr><td>Dr ${esc(plan.bankLedger)} (bank)</td><td class="num">${chosen.length}</td><td class="num">${money(total)}</td></tr>`
-      + `<tr><td>Cr ${esc(plan.targetLedger)}</td><td class="num">${chosen.length}</td><td class="num">${money(total)}</td></tr>`
+      + [...byLedger.entries()].map(([l, x]) => `<tr><td>Cr ${esc(l)}${x.billWise ? ' (On Account)' : ''}</td><td class="num">${x.n}</td><td class="num">${money(x.amount)}</td></tr>`).join('')
       + `</tbody></table><table class="confirm-list"><thead><tr><th>Bank allocation: transaction type</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead><tbody>`
       + [...byType.entries()].map(([t, x]) => `<tr><td>${esc(t)}</td><td class="num">${x.n}</td><td class="num">${money(x.amount)}</td></tr>`).join('')
       + '</tbody></table>'
@@ -744,22 +878,29 @@
     e.preventDefault();
     $('confirmDialog').close();
     const keys = ticked();
-    if (!plan || !keys.length) return;
+    if (!plan || !keys.length || posting) return;
+    posting = true; lockTable(true);
+    $('postSelectAll').disabled = true; $('postSelectNone').disabled = true; $('backupConfirmed').disabled = true;
+    await pickChain;
+    const expectLedgers = Object.fromEntries(plan.vouchers.filter((v) => keys.includes(v.key)).map((v) => [v.key, v.targetLedger]));
+    const ledgerByKey = new Map(plan.vouchers.map((v) => [v.key, v]));
+    const perEntryPlan = !!plan.perEntry;
     setProgress('postProgress', { done: 0, total: keys.length + 1, label: `Posting 1 of ${keys.length} · 0 posted` });
     $('postRun').disabled = true;
     sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
     try {
-      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''));
+      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''), expectLedgers);
       if (r.moved) {
-        showPlan(r.plan);
+        posting = false; showPlan(r.plan);
         sayIn('postMessage', `Nothing was posted. The last "${r.plan.voucherType}" number in Tally changed from ${r.was} to ${r.plan.lastSerial} since the preview, so the serial numbers below are new. Check them and press Post again.`, 'bad');
         return;
       }
       day = r.day;
       settings = await api.getSettings();
-      const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td><td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');
+      const crCell = (l) => { const v = ledgerByKey.get(l.key); return perEntryPlan ? `<td>${v ? esc(v.targetLedger) : '–'}${v && v.billWise ? ' <small>On Account</small>' : ''}</td>` : ''; };
+      const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td>${crCell(l)}<td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');
       $('postTitle').textContent = `Posted to Tally for ${dmy(working)}`;
-      $('postTable').innerHTML = `<table><thead><tr><th>Serial no.</th><th class="num">Amount</th><th>UTR</th><th>Narration</th><th>Read back from Tally</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Nothing was posted.</td></tr>'}</tbody></table>`;
+      $('postTable').innerHTML = `<table><thead><tr><th>Serial no.</th><th class="num">Amount</th>${perEntryPlan ? '<th>Cr ledger</th>' : ''}<th>UTR</th><th>Narration</th><th>Read back from Tally</th></tr></thead><tbody>${rows || `<tr><td colspan="${perEntryPlan ? 6 : 5}" class="empty">Nothing was posted.</td></tr>`}</tbody></table>`;
       const parts = [`Posted ${r.posted} into "${r.company}"; ${r.landedCount} found in Tally on read-back.`];
       if (r.failed) parts.push(`Tally refused serial ${r.failed.number} (${money(r.failed.amount)}): ${r.failed.message}${r.notTried ? ` ${r.notTried} after it were not tried.` : ''}`);
       if (r.readError) parts.push(`Could not read back from Tally: ${r.readError}`);
@@ -771,7 +912,11 @@
       tab = 'entered';
       showNav();
       showPage();
-    } catch (err) { sayIn('postMessage', err.message, 'bad'); postCount(); }
+    } catch (err) { sayIn('postMessage', err.message, 'bad'); } finally {
+      posting = false; lockTable(false);
+      $('postSelectAll').disabled = false; $('postSelectNone').disabled = false; $('backupConfirmed').disabled = false;
+      postCount();
+    }
   });
 
   const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -791,12 +936,13 @@
     const list = tab === 'report' || tab === 'tallyOnly' ? result[tab] : result[tab].filter(matches);
     const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
     const bankHead = '<th>Date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR</th><th class="num">Credit</th>';
+    const ledgerHead = perEntry() ? '<th>Cr ledger</th>' : '';
     let head; let body;
     if (tab === 'report') {
       head = '<th>Tally voucher</th><th>Party</th><th>UTR</th><th class="num">Tally amount</th><th class="num">Statement amount</th><th class="num">Difference</th><th>Result</th>';
       body = list.map((x) => `<tr class="${x.ok ? '' : 'offdate'}"><td>${esc(vch(x))}</td><td>${esc(x.parties.join('; '))}</td><td>${x.tallyUtr ? esc(x.tallyUtr) : '<span class="warn">none</span>'}</td><td class="num">${money(x.tallyAmount)}</td><td class="num">${x.statementAmount == null ? '–' : money(x.statementAmount)}</td><td class="num">${x.difference == null ? '–' : money(x.difference)}</td><td>${esc(x.result)}</td></tr>`);
-    } else if (tab === 'notEntered') { head = `${bankHead}<th>Transaction type</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.hint)}</td></tr>`); }
-    else if (tab === 'toCheck') { head = `${bankHead}<th>Transaction type</th><th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
+    } else if (tab === 'notEntered') { head = `${bankHead}<th>Transaction type</th>${ledgerHead}<th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}<td>${esc(c.hint)}</td></tr>`); }
+    else if (tab === 'toCheck') { head = `${bankHead}<th>Transaction type</th>${ledgerHead}<th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
     else if (tab === 'skipped') { head = `${bankHead}<th>Word on the list</th><th>Would have been</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(c.skipWord)}</td><td>${c.from === 'toCheck' ? 'To check' : 'Not entered (to import)'}</td></tr>`); }
     else if (tab === 'otherDates') { head = `${bankHead}<th>Issue</th>`; body = list.map((c) => `<tr class="offdate">${bankCells(c)}<td>Not dated ${esc(dmy(working))}; not checked with Tally</td></tr>`); }
     else if (tab === 'entered') { head = `${bankHead}<th>Tally voucher</th><th>Party</th><th>Import</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(vch(c.tally))}</td><td>${esc((c.tally.parties || []).join('; '))}</td><td><span class="cleared">Cleared, not imported</span></td></tr>`); }
@@ -806,17 +952,23 @@
   }
 
   // ---------- sections: Daily check and Bank reconciliation ----------
-  function showView(v) {
+  function showView(v, b = currentBank) {
     $('dailyView').hidden = v !== 'daily';
     $('recoView').hidden = v !== 'reco';
-    [['navDaily', 'daily'], ['navReco', 'reco']].forEach(([id, name]) => {
-      const b = $(id); const on = name === v;
-      b.classList.toggle('current', on);
-      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (v === 'daily' && b !== currentBank) {
+      currentBank = b; search = ''; tab = 'report';
+      $('search').value = ''; $('searchLedger').value = ''; $('searchType').value = '';
+      say(''); if (working) showPage();
+    }
+    [['navDaily', 'daily', 'sbi'], ['navOther', 'daily', 'other'], ['navReco', 'reco', '']].forEach(([id, name, nb]) => {
+      const el = $(id); const on = name === v && (!nb || nb === currentBank);
+      el.classList.toggle('current', on);
+      if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
     });
     if (v === 'reco') openReco();
   }
-  $('navDaily').addEventListener('click', () => showView('daily'));
+  $('navDaily').addEventListener('click', () => showView('daily', 'sbi'));
+  $('navOther').addEventListener('click', () => showView('daily', 'other'));
   $('navReco').addEventListener('click', () => showView('reco'));
 
   // ---------- bank reconciliation (read only toward Tally) ----------
