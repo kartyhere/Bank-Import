@@ -181,6 +181,7 @@
           <label class="field">Ledger the entries go to<input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></label>
           <label class="field">Transaction type (bank allocation)<input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></label>
         </div>
+        <label class="check"><input id="sbiInterBank" type="checkbox" data-ib-bank="sbi"> Post as Inter Bank Transfer by NEFT, the way Tally saves receipts to this ledger, so they show in Tally's bank reconciliation</label>
       </section>
       <section class="bank-set" id="otherSettings" aria-labelledby="otherImportHead">
         <h3 id="otherImportHead">Other bank</h3>
@@ -192,6 +193,7 @@
           <label class="field">Default ledger (lines not set by search)<input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank default ledger" autocomplete="off"></label>
           <label class="field">Transaction type (bank allocation)<input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></label>
         </div>
+        <label class="check"><input id="otherInterBank" type="checkbox" data-ib-bank="other"> Post lines to the default ledger as Inter Bank Transfer by NEFT, the way Tally saves them, so they show in Tally's bank reconciliation</label>
         <h4>Ledger by search</h4>
         <p class="hint">A line containing the text goes to its ledger; the newest matching rule wins, and any other line goes to the default ledger. A ledger kept bill by bill in Tally gets the receipt On Account. One line can still be changed in the posting preview.</p>
         <div id="ledgerRulesSet" class="rules" aria-label="Ledgers by search"></div>
@@ -253,7 +255,7 @@
     <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
     <div id="diagResult" class="diag-result" hidden></div>
     <h3>Fix receipts posted earlier <span class="hint inline">(changes vouchers in Tally)</span></h3>
-    <p class="hint">Receipts this app posted before a pair was added under Post as Inter Bank Transfer stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
+    <p class="hint">Receipts this app posted before a pair was added under Post as Inter Bank Transfer (or before its tick under the bank above) stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
     <div class="utr-add">
       <label class="field">Bank<select id="fixBank"><option value="sbi">SBI</option><option value="other" id="fixOtherOption">Other bank</option></select></label>
       <label class="field">Date of the receipts in Tally<input id="fixDate" type="date"></label>

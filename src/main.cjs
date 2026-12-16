@@ -296,7 +296,8 @@ handle('diag:vouchers', async (day, voucherType) => {
 // only; fixing changes only the ticked vouchers, after the person confirms on screen, one voucher per request.
 const publicFix = (p) => ({
   day: p.day, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger, targetLedger: p.targetLedger,
-  fixable: p.fixable.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, transactionType: r.now.transactionType })),
+  targetLedgers: p.targetLedgers || [p.targetLedger],
+  fixable: p.fixable.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, transactionType: r.now.transactionType, ledger: r.targetLedger || p.targetLedger })),
   byHand: p.byHand.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, why: r.why })), right: p.right.length
 });
 handle('fix:read', async (day, bank) => publicFix(await Fix.plan(loadSettings(), Days.checkBank(bank), String(day || ''))));

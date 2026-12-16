@@ -1,3 +1,13 @@
+# 0.17.2 — Axis Bank receipts go into Tally's bank reconciliation, like SBI
+- Axis Bank receipts posted to a suspense-style ledger missed Tally's bank reconciliation, as SBI's did before its
+  pair was added (karty, 16 Dec 2026). Each bank's section in Settings now has its own tick, Post as Inter Bank Transfer
+  by NEFT: it adds or removes the pair "that bank's Tally ledger → its (default) ledger" in the shared list under Post
+  as Inter Bank Transfer, and shows ticked when the pair is already there. Lines picked or searched to another ledger
+  of that list, or to a ledger under a bank group, post that way too, as before.
+- Fix receipts posted earlier, with the second bank picked, now covers receipts to every ledger listed with that bank
+  account (not only the default ledger), and shows each receipt's Cr ledger. A receipt whose ledger line has bill
+  details (On Account) is listed to re-save by hand instead of being changed.
+
 # 0.17.1 — Fix: the app stopped responding on Post to Tally for Axis Bank; Axis posts ledger by ledger
 - With a large Tally company, the second bank's posting preview, and the posting itself, froze the app for a long time
   (karty, 16 Dec 2026). For every ledger in the company the app searched the whole group list, several times over, to

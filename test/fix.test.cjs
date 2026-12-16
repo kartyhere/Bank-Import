@@ -13,13 +13,13 @@ const voucher = (num, allocXml, { amountCr = '40.28', extraLine = '', type = 'Ba
   + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-40.28</AMOUNT>${allocXml}</ALLLEDGERENTRIES.LIST>${extraLine}</VOUCHER>`;
 const saved = alloc('Inter Bank Transfer', '<TRANSFERMODE>NEFT</TRANSFERMODE><PAYMENTFAVOURING>Test Suspense</PAYMENTFAVOURING><BANKPARTYNAME>Test Suspense</BANKPARTYNAME>');
 
-function fakeTally(day, { suspenseGroup = 'Holding Banks' } = {}) {
+function fakeTally(day, { suspenseGroup = 'Holding Banks', moreLedgers = '' } = {}) {
   const sent = [];
   const state = { day };
   const tally = async (_s, xml) => {
     sent.push(xml); T.assertReadOnly(xml);
     if (/BRCCompanyList/.test(xml)) return T.parseXml(envelope('<COMPANY NAME="Test Co (Backup)"></COMPANY>'));
-    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope(`<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Suspense"><PARENT>${suspenseGroup}</PARENT></LEDGER>`));
+    if (/BRCLedgerList/.test(xml)) return T.parseXml(envelope(`<LEDGER NAME="Test Bank"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Test Suspense"><PARENT>${suspenseGroup}</PARENT></LEDGER>${moreLedgers}`));
     if (/BRCGroupList/.test(xml)) return T.parseXml(envelope('<GROUP NAME="Holding Banks"><PARENT>Bank Accounts</PARENT></GROUP><GROUP NAME="Suspense A/c"><PARENT>Primary</PARENT></GROUP>'));
     if (/BRCVoucherTypes/.test(xml)) return T.parseXml(envelope('<VOUCHERTYPE NAME="Bank Receipt"><PARENT>Receipt</PARENT><NUMBERINGMETHOD>Automatic</NUMBERINGMETHOD></VOUCHERTYPE>'));
     if (/BRCFullVouchers/.test(xml)) return T.parseXml(envelope(state.day()));
@@ -95,10 +95,34 @@ test('a refused fix stops there and says what Tally said', async () => {
 
 test('nothing to fix unless the pair is listed or the ledger is a bank ledger', async () => {
   const { tally } = fakeTally(() => '', { suspenseGroup: 'Suspense A/c' });
-  await assert.rejects(F.plan(settings, 'sbi', '2026-12-12', { tally }), /Add the pair there first/);
+  await assert.rejects(F.plan(settings, 'sbi', '2026-12-12', { tally }), /Tick Post as Inter Bank Transfer under this bank in Settings, or add the pair, first/);
   // Listed as a pair in Settings, the same plain ledger is offered for fixing.
   const day = () => voucher('R1', alloc('e-Fund Transfer'));
   const t2 = fakeTally(day, { suspenseGroup: 'Suspense A/c' });
   const p = await F.plan({ ...settings, interBankPairs: [{ bank: 'Test Bank', ledger: 'Test Suspense' }] }, 'sbi', '2026-12-12', { tally: t2.tally });
   assert.deepEqual(p.fixable.map((r) => r.number), ['R1']);
+});
+
+test('the second bank fixes receipts to every ledger listed with its bank account, each with its own ledger', async () => {
+  const other = { company: 'Test Co (Backup)', otherName: 'Axis Test', otherLedger: 'Test Bank', otherVoucherType: 'Bank Receipt', otherTargetLedger: 'Test Default', otherTransactionType: 'e-Fund Transfer' };
+  const toDefault = voucher('A2', alloc('e-Fund Transfer')).replace('<LEDGERNAME>Test Suspense</LEDGERNAME>', '<LEDGERNAME>Test Default</LEDGERNAME>');
+  const billed = voucher('A3', alloc('e-Fund Transfer')).replace('<AMOUNT>40.28</AMOUNT></ALLLEDGERENTRIES.LIST>', '<AMOUNT>40.28</AMOUNT><BILLALLOCATIONS.LIST><BILLTYPE>On Account</BILLTYPE><AMOUNT>40.28</AMOUNT></BILLALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>');
+  const day = () => voucher('A1', alloc('e-Fund Transfer')) + toDefault + billed;
+  const more = '<LEDGER NAME="Test Default"><PARENT>Suspense A/c</PARENT></LEDGER>';
+  // Nothing listed for this bank: refused, nothing read.
+  const t0 = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
+  await assert.rejects(F.plan(other, 'other', '2026-12-12', { tally: t0.tally }), /Tick Post as Inter Bank Transfer under this bank/);
+  // A pair for another ledger of this bank: only receipts to that ledger are offered, not those to the default one.
+  const t1 = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
+  const p = await F.plan({ ...other, interBankPairs: [{ bank: 'test bank', ledger: 'test suspense' }, { bank: 'Some Other Bank', ledger: 'Test Default' }] }, 'other', '2026-12-12', { tally: t1.tally });
+  assert.deepEqual(p.targetLedgers, ['Test Suspense']);
+  assert.deepEqual(p.fixable.map((r) => [r.number, r.targetLedger]), [['A1', 'Test Suspense']]);
+  assert.deepEqual(p.byHand.map((r) => [r.number, r.why]), [['A3', 'its ledger line has bill details']]);
+  const xml = require('../src/post.cjs').importEnvelope([F.fixedVoucher(p, p.fixable[0])], p.company);
+  assert.match(xml, /<PAYMENTFAVOURING>Test Suspense<\/PAYMENTFAVOURING><BANKPARTYNAME>Test Suspense<\/BANKPARTYNAME>/);
+  // The default ledger ticked (its pair listed) as well: both ledgers are covered.
+  const t2 = fakeTally(day, { suspenseGroup: 'Suspense A/c', moreLedgers: more });
+  const p2 = await F.plan({ ...other, interBankPairs: [{ bank: 'Test Bank', ledger: 'Test Default' }, { bank: 'Test Bank', ledger: 'Test Suspense' }] }, 'other', '2026-12-12', { tally: t2.tally });
+  assert.deepEqual(p2.targetLedgers, ['Test Default', 'Test Suspense']);
+  assert.deepEqual(p2.fixable.map((r) => [r.number, r.targetLedger]), [['A1', 'Test Suspense'], ['A2', 'Test Default']]);
 });

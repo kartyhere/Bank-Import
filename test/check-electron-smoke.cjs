@@ -468,6 +468,9 @@ tally.listen(0, '127.0.0.1', () => {
         const setUi = await js(`[document.getElementById('otherImportHead').textContent, document.getElementById('ledgerRulesSet').textContent, !!document.querySelector('#sbiSettings #sbiTargetLedger'), !!document.querySelector('#otherSettings #otherTargetLedger')].join('|')`);
         if (setUi !== 'Axis Test Bank|"test one" → Test Customer×|true|true') return fail(`settings per bank ${setUi}`);
         if (process.env.SHOT_BANKSET) fs.writeFileSync(process.env.SHOT_BANKSET, (await wc.capturePage()).toPNG());
+        // Each bank's own Inter Bank tick is the pair "bank ledger → default ledger" in the shared list.
+        const ibTick = await js(`(() => { const t = document.getElementById('otherInterBank'); const was = t.checked; t.click(); const on = document.getElementById('interBankPairs').textContent; t.click(); return [was, /Axis Test → Test Receipts/.test(on), /Axis Test → Test Receipts/.test(document.getElementById('interBankPairs').textContent), t.checked].join('|'); })()`);
+        if (ibTick !== 'false|true|false|false') return fail(`bank inter bank tick ${ibTick}`);
         await js(`(() => { document.getElementById('lrMatch').value = 'test two'; document.getElementById('lrLedger').value = 'Test Holding'; document.getElementById('lrAdd').click(); document.getElementById('settingsForm').requestSubmit(); })()`); await wait(600);
         const lrSaved = await js(`window.brc.getSettings().then((s) => s.otherLedgerRules.map((r) => r.match + '=' + r.ledger).join(','))`);
         if (lrSaved !== 'test two=Test Holding,test one=Test Customer') return fail(`settings ledger rules ${lrSaved}`);

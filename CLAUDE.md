@@ -84,6 +84,8 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `bankGroupChecker(groups)` (indexed, memoised) and Maps; `post.test.cjs` times a 20,000-ledger plan.
   Second bank posts in `ledgerBatches` order (default ledger, then rule ledgers in rule order, then picks); `plan`
   orders and numbers the preview the same way; `post` waits GAP_MS between vouchers and BATCH_GAP_MS between ledgers.
+  0.17.2: `#sbiInterBank`/`#otherInterBank` ticks are views of `interBankPairs` (bank ledger → target ledger);
+  `fix.cjs` second bank covers every ledger paired with its bank (`targetLedgers`), bill-allocated lines go to byHand.
 - Last entry by serial number: `lastEntry`/`publicLast` in `src/post.cjs`, used by the check, the plan and the read-back
   after posting; one date per Tally request, up to `LOOK_BACK_DAYS` back. Never from the bank ledger (karty, 12 Dec 2026).
   The check smoke reads from the computer's today back to 10/12/2026, so it needs today within 31 days of that date.

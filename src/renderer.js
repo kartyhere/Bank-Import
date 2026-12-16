@@ -455,7 +455,24 @@
   // Settings › Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
   let ibPairs = [];
   const ibKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  // Each bank's own tick in Settings is the pair "its bank ledger → its (default) ledger" in the list below.
+  const ibOf = (b) => ({ bank: $(`${b}Ledger`).value.replace(/\s+/g, ' ').trim(), ledger: $(`${b}TargetLedger`).value.replace(/\s+/g, ' ').trim() });
+  const ibHas = (x) => ibPairs.some((p) => ibKey(p.bank) === ibKey(x.bank) && ibKey(p.ledger) === ibKey(x.ledger));
+  function showIbTicks() {
+    for (const b of ['sbi', 'other']) { const x = ibOf(b); const box = $(`${b}InterBank`); box.checked = !!(x.bank && x.ledger && ibHas(x)); box.disabled = !(x.bank && x.ledger); }
+  }
+  for (const b of ['sbi', 'other']) {
+    $(`${b}InterBank`).addEventListener('change', (e) => {
+      const x = ibOf(b);
+      if (!x.bank || !x.ledger) { e.target.checked = false; return; }
+      if (e.target.checked && !ibHas(x)) ibPairs.push(x);
+      if (!e.target.checked) ibPairs = ibPairs.filter((p) => !(ibKey(p.bank) === ibKey(x.bank) && ibKey(p.ledger) === ibKey(x.ledger)));
+      showPairs(); sayIn('settingsMessage', 'Press Save to keep the change.');
+    });
+    for (const f of ['Ledger', 'TargetLedger']) $(`${b}${f}`).addEventListener('input', showIbTicks);
+  }
   function showPairs() {
+    showIbTicks();
     $('interBankPairs').innerHTML = ibPairs.length
       ? ibPairs.map((p, i) => `<span class="rule">${esc(p.bank)} → ${esc(p.ledger)}<button type="button" data-remove-pair="${i}" aria-label="Remove ${esc(p.bank)} to ${esc(p.ledger)}">×</button></span>`).join('')
       : '<span>None yet.</span>';
@@ -580,17 +597,17 @@
     try {
       const p = await api.fixRead($('fixDate').value, $('fixBank').value);
       fixPlan = p;
-      const rows = p.fixable.map((r) => `<tr><td><input type="checkbox" checked data-number="${esc(r.number)}" aria-label="Fix receipt ${esc(r.number)}"></td><td>${esc(r.number)}</td><td class="num">${money(r.amount)}</td><td>${esc(r.transactionType || 'none')}</td><td class="desc">${esc(r.narration)}</td></tr>`).join('');
-      const hand = p.byHand.map((r) => `<tr><td></td><td>${esc(r.number || 'no number')}</td><td class="num">${money(r.amount)}</td><td colspan="2" class="desc">Re-save by hand in Tally: ${esc(r.why)}. ${esc(r.narration)}</td></tr>`).join('');
+      const rows = p.fixable.map((r) => `<tr><td><input type="checkbox" checked data-number="${esc(r.number)}" aria-label="Fix receipt ${esc(r.number)}"></td><td>${esc(r.number)}</td><td class="num">${money(r.amount)}</td><td>${esc(r.ledger || p.targetLedger)}</td><td>${esc(r.transactionType || 'none')}</td><td class="desc">${esc(r.narration)}</td></tr>`).join('');
+      const hand = p.byHand.map((r) => `<tr><td></td><td>${esc(r.number || 'no number')}</td><td class="num">${money(r.amount)}</td><td></td><td colspan="2" class="desc">Re-save by hand in Tally: ${esc(r.why)}. ${esc(r.narration)}</td></tr>`).join('');
       if (rows || hand) {
-        $('fixList').innerHTML = `<table><thead><tr><th></th><th>Voucher</th><th class="num">Amount</th><th>Transaction type now</th><th>Narration</th></tr></thead><tbody>${rows}${hand}</tbody></table>`;
+        $('fixList').innerHTML = `<table><thead><tr><th></th><th>Voucher</th><th class="num">Amount</th><th>Cr ledger</th><th>Transaction type now</th><th>Narration</th></tr></thead><tbody>${rows}${hand}</tbody></table>`;
         $('fixList').hidden = false;
       }
       $('fixActions').hidden = !p.fixable.length;
       const right = p.right ? ` ${p.right} receipt(s) on that date already have Tally's bank details.` : '';
       $('fixMessage').textContent = p.fixable.length || p.byHand.length
         ? `${p.fixable.length} "${p.voucherType}" receipt(s) to fix in ${p.company} on ${dmy(p.day)}${p.byHand.length ? `, and ${p.byHand.length} to re-save by hand` : ''}.${right}`
-        : `No "${p.voucherType}" receipt from ${p.bankLedger} to ${p.targetLedger} on ${dmy(p.day)} needs fixing.${right}`;
+        : `No "${p.voucherType}" receipt from ${p.bankLedger} to ${(p.targetLedgers || [p.targetLedger]).join(', ')} on ${dmy(p.day)} needs fixing.${right}`;
     } catch (err) { $('fixMessage').textContent = err.message; }
   });
   $('fixAll').addEventListener('click', () => { document.querySelectorAll('#fixList input[type=checkbox]').forEach((b) => { b.checked = true; }); fixHide(); });

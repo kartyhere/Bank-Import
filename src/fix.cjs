@@ -18,8 +18,12 @@ function inspect(node, v, cfg, vt) {
   if (v.cancelled || v.optional) return null;
   const lines = [...kids(node, 'ALLLEDGERENTRIES.LIST'), ...kids(node, 'LEDGERENTRIES.LIST')].filter((e) => val(e, 'LEDGERNAME'));
   const bankLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(cfg.bankLedger));
-  const targetLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(cfg.targetLedger));
-  if (!bankLines.length || !targetLines.length) return null;
+  // The ledger the receipt went to: the one in Settings, or (second bank) any ledger listed with this bank under Post
+  // as Inter Bank Transfer, as each line there can go to its own ledger.
+  const targets = cfg.targetLedgers || [cfg.targetLedger];
+  const targetName = targets.find((t) => lines.some((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(t)));
+  if (!bankLines.length || !targetName) return null;
+  const targetLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(targetName));
   const allocs = bankLines.flatMap((e) => kids(e, 'BANKALLOCATIONS.LIST'));
   const a = allocs[0];
   const now = {
@@ -27,11 +31,11 @@ function inspect(node, v, cfg, vt) {
     favouring: a ? val(a, 'PAYMENTFAVOURING') : '', bankParty: a ? val(a, 'BANKPARTYNAME') : ''
   };
   const done = ledgerKey(now.transactionType) === ledgerKey(Post.INTER_BANK.type)
-    && ledgerKey(now.bankParty) === ledgerKey(cfg.targetLedger) && ledgerKey(now.favouring) === ledgerKey(cfg.targetLedger);
+    && ledgerKey(now.bankParty) === ledgerKey(targetName) && ledgerKey(now.favouring) === ledgerKey(targetName);
   const amount = paiseOf(val(bankLines[0], 'AMOUNT'));
   if (done) return { number: v.number, date: v.date, amount, right: true };
   const base = {
-    number: v.number, date: v.date, amount, narration: v.narration, now,
+    number: v.number, date: v.date, amount, narration: v.narration, now, targetLedger: targetName,
     instrumentDate: (a && tallyToIso(val(a, 'INSTRUMENTDATE'))) || v.date, allocationName: a ? val(a, 'NAME') : ''
   };
   // Only the plain shape this app posts is put right: one bank line, one line to the other ledger, one bank detail,
@@ -41,6 +45,7 @@ function inspect(node, v, cfg, vt) {
   else if (lines.length !== 2 || bankLines.length !== 1 || targetLines.length !== 1) why = 'it has more ledger lines than this app posts';
   else if (allocs.length > 1) why = 'its bank line has more than one set of bank details';
   else if (paiseOf(val(targetLines[0], 'AMOUNT')) !== amount || !amount) why = 'its two amounts differ';
+  else if (kids(targetLines[0], 'BILLALLOCATIONS.LIST').length) why = 'its ledger line has bill details';
   return why ? { ...base, fixable: false, why } : { ...base, fixable: true };
 }
 
@@ -50,16 +55,26 @@ async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
   const cfg = Post.importSettings(settings, bank);
   const missing = Post.missingSettings(cfg);
   if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
-  const { s, company, bankL, targetL, vt } = await Post.tallySetup(settings, cfg, { tally });
-  if (!(await Post.postsInterBank(s, bankL, targetL, { tally }))) {
-    throw new Error(`"${bankL.name}" with "${targetL.name}" is not in Settings › Post as Inter Bank Transfer, and "${targetL.name}" is not under a bank group in Tally. Add the pair there first.`);
+  const { s, company, bankL, targetL, vt, ledgers } = await Post.tallySetup(settings, cfg, { tally });
+  const targetLedgers = [];
+  if (await Post.postsInterBank(s, bankL, targetL, { tally })) targetLedgers.push(targetL.name);
+  if (cfg.perEntry) {
+    // Second bank: every other ledger listed with this bank account, as Tally has it.
+    const byKey = new Map((ledgers || []).map((l) => [ledgerKey(l.name), l.name]));
+    for (const pr of s.interBankPairs || []) {
+      const name = byKey.get(ledgerKey(pr.ledger));
+      if (ledgerKey(pr.bank) === ledgerKey(bankL.name) && name && !targetLedgers.some((t) => ledgerKey(t) === ledgerKey(name))) targetLedgers.push(name);
+    }
+  }
+  if (!targetLedgers.length) {
+    throw new Error(`"${bankL.name}" with "${targetL.name}" is not in Settings › Post as Inter Bank Transfer, and "${targetL.name}" is not under a bank group in Tally. Tick Post as Inter Bank Transfer under this bank in Settings, or add the pair, first.`);
   }
   const got = await Tally.fetchFullVouchers(s, day, { tally });
-  const setup = { bankLedger: bankL.name, targetLedger: targetL.name };
+  const setup = { bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers };
   const found = got.all.filter(({ v }) => !v.date || v.date === day)
     .map(({ v, node }) => inspect(node, { ...v, date: v.date || day }, setup, vt.name)).filter(Boolean);
   return {
-    day, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, method: got.method,
+    day, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, targetLedgers, method: got.method,
     fixable: found.filter((r) => !r.right && r.fixable), byHand: found.filter((r) => !r.right && !r.fixable),
     right: found.filter((r) => r.right).map(({ number, amount }) => ({ number, amount }))
   };
@@ -69,9 +84,9 @@ async function plan(settings, bank, day, { tally = Tally.ask } = {}) {
 function fixedVoucher(p, r) {
   return {
     alter: true, voucherType: p.voucherType, number: r.number, date: r.date, amount: r.amount, narration: r.narration,
-    bankLedger: p.bankLedger, targetLedger: p.targetLedger, instrumentDate: r.instrumentDate,
+    bankLedger: p.bankLedger, targetLedger: r.targetLedger || p.targetLedger, instrumentDate: r.instrumentDate,
     allocationName: r.allocationName || undefined, key: `${r.date}|${r.number}`,
-    transactionType: Post.INTER_BANK.type, transferMode: Post.INTER_BANK.mode, bankParty: p.targetLedger
+    transactionType: Post.INTER_BANK.type, transferMode: Post.INTER_BANK.mode, bankParty: r.targetLedger || p.targetLedger
   };
 }
 
