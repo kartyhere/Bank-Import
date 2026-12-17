@@ -251,9 +251,8 @@ tally.listen(0, '127.0.0.1', () => {
       if (!/Posted 1 into "Test Co \(Backup\)"; 1 found in Tally on read-back/.test(done) || !/\| 1$/.test(done)) return fail(`post shows ${done}`);
       const writes = requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b));
       if (writes.length !== 1 || !/<VOUCHERNUMBER>RCT\/0046<\/VOUCHERNUMBER>/.test(writes[0]) || !/600000222222/.test(writes[0]) || !/Rs\. 2,000\.00/.test(writes[0])) return fail('wrong import sent');
-      // The check for numbers already taken is the one year-wide read: it is filtered by voucher type and number.
-      if (requests.some((b) => !/BRCTakenNumbers/.test(b) && /SVFROMDATE[^>]*>(\d+)<\/SVFROMDATE><SVTODATE[^>]*>(?!\1)/.test(b))) return fail('asked Tally for a date range');
-      if (!requests.some((b) => /BRCTakenNumbers/.test(b))) return fail('did not check which serial numbers are free');
+      if (requests.some((b) => /SVFROMDATE[^>]*>(\d+)<\/SVFROMDATE><SVTODATE[^>]*>(?!\1)/.test(b))) return fail('asked Tally for a date range');
+      if (requests.some((b) => /BRCTakenNumbers/.test(b))) return fail('asked Tally for the whole year');
       const after = await js(`window.brc.getSettings()`);
       if (after.sbiLastSerial !== 'RCT/0046' || after.backupConfirmed !== true) return fail(`settings after post ${after.sbiLastSerial} ${after.backupConfirmed}`);
       const again = await js(`window.brc.previewPost('2026-12-10', 'sbi')`);

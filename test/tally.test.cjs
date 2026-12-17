@@ -8,17 +8,6 @@ const voucherXml = (no, type, narration, lines, extra = '') => `<VOUCHER VCHTYPE
   + '</VOUCHER>';
 const envelope = (body) => `<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>${body}</COLLECTION></DATA></BODY></ENVELOPE>`;
 
-test('the check for numbers already taken is read-only, covers the financial year and names each number', () => {
-  const xml = T.takenNumbersRequest('2026-12-10', 'Test Co', 'Bank Receipt', ['RCT/0043', 'RCT/0044', 'RCT/0043']);
-  assert.equal(T.assertReadOnly(xml), xml);
-  assert.match(xml, /<SVFROMDATE TYPE="Date">20260401<\/SVFROMDATE><SVTODATE TYPE="Date">20270331<\/SVTODATE>/);
-  assert.match(xml, /\$VoucherNumber = "RCT\/0043" OR \$VoucherNumber = "RCT\/0044"<\/SYSTEM>/);
-  assert.deepEqual(T.financialYear('2027-02-01'), { from: '2026-04-01', to: '2027-03-31' });
-  assert.deepEqual(T.financialYear('2027-04-01'), { from: '2027-04-01', to: '2028-03-31' });
-  assert.throws(() => T.takenNumbersRequest('2026-12-10', '', 'Bank Receipt', []), /Between 1 and 400/);
-  assert.throws(() => T.takenNumbersRequest('2026-12-10', '', 'Bank Receipt', ['A"1']));
-});
-
 test('every request is read-only', () => {
   for (const xml of [T.companiesRequest(), T.ledgersRequest('Test Co'), T.dayBookRequest('2026-12-10', ''), T.ledgerVouchersRequest('2026-12-10', '', 'Test Bank')]) {
     assert.equal(T.assertReadOnly(xml), xml);
@@ -141,12 +130,3 @@ test('ledgers are read with whether they are kept bill by bill', () => {
   assert.match(T.ledgersRequest('Test Co'), /IsBillWiseOn/);
 });
 
-test('a long day checks its numbers 100 at a time', async () => {
-  const asked = [];
-  const numbers = Array.from({ length: 250 }, (_, i) => `RCT/${1000 + i}`);
-  const got = await T.fetchTakenNumbers({ port: 9007 }, 'Bank Receipt', '2026-12-10', numbers, { tally: async (_s, xml) => { asked.push(xml); return T.parseXml(envelope(asked.length === 3 ? '<VOUCHER VCHTYPE="Bank Receipt"><DATE>20261120</DATE><VOUCHERNUMBER>RCT/1240</VOUCHERNUMBER></VOUCHER>' : '')); } });
-  assert.equal(asked.length, 3);
-  assert.equal((asked[0].match(/\$VoucherNumber =/g) || []).length, 100);
-  assert.equal((asked[2].match(/\$VoucherNumber =/g) || []).length, 50);
-  assert.deepEqual(got, [{ voucher: 'RCT/1240', date: '2026-11-20' }]);
-});

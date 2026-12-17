@@ -174,43 +174,12 @@ test('serial numbers are read from Tally one date at a time', async () => {
   assert.equal(p.serialDate, '2026-12-09');
   assert.equal(p.vouchers[0].number, 'RCT/0051');
   // Every voucher request names one date only.
-  // The one exception is the check for numbers already taken: filtered by voucher type and number, it covers the year.
-  const takenReqs = sent.filter((x) => /BRCTakenNumbers/.test(x));
-  assert.equal(takenReqs.length, 1);
-  assert.match(takenReqs[0], /<SVFROMDATE[^>]*>20260401</); assert.match(takenReqs[0], /<SVTODATE[^>]*>20270331</);
-  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x) && !/BRCTakenNumbers/.test(x))) {
+  // Never a request for more than one date (0.17.4's year-wide number check crashed Tally, 17 Dec 2026).
+  assert.equal(sent.filter((x) => /BRCTakenNumbers/.test(x)).length, 0);
+  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x))) {
     const from = /<SVFROMDATE[^>]*>(\d+)</.exec(xml)[1]; const to = /<SVTODATE[^>]*>(\d+)</.exec(xml)[1];
     assert.equal(from, to);
   }
-});
-
-test('numbers a hand entry on another date already has are skipped, and posting refuses them', async () => {
-  const hand = (no, day) => `<VOUCHER VCHTYPE="Bank Receipt"><DATE>${day}</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><NARRATION>by hand</NARRATION></VOUCHER>`;
-  const asked = [];
-  const tally = async (_s, xml) => {
-    if (/BRCTakenNumbers/.test(xml)) {
-      asked.push(xml);
-      // RCT/0043 and RCT/0045 were entered by hand on an older date, so the latest date never shows them.
-      return T.parseXml(envelope([hand('RCT/0043', '20261120'), hand('RCT/0045', '20261121'), hand('RCT/0045', '20261121').replace('Bank Receipt', 'Journal')].filter((v) => asked.length === 1 || !/0043|0045/.test(v)).join('')));
-    }
-    return fakeTally().tally(_s, xml);
-  };
-  const p = await P.plan(settings, 'sbi', '2026-12-10', [credit(), credit({ row: 26, description: 'NEFT 600000555555', amount: 3000, utr: '555555' })], {}, { tally });
-  assert.match(asked[0], /\$VoucherNumber = "RCT\/0043"/); assert.match(asked[0], /\$VoucherTypeName = "Bank Receipt"/);
-  assert.equal(p.lastSerial, 'RCT/0045');
-  assert.deepEqual(p.vouchers.map((v) => v.number), ['RCT/0046', 'RCT/0047']);
-  assert.deepEqual(p.numberClash, [{ voucher: 'RCT/0043', date: '2026-11-20' }, { voucher: 'RCT/0045', date: '2026-11-21' }]);
-  assert.equal(asked.length, 2); // the second check, from RCT/0046 on, finds nothing taken
-  // The guard in post: a number Tally has is never sent, even if the plan were stale.
-  const sends = [];
-  const r = await P.post(settings, { ...p, lastSerial: 'RCT/0042' }, p.vouchers.map((v) => v.key), { send: async (_s, xml) => { sends.push(xml); return { created: 1, errors: 0, messages: [] }; }, wait: async () => {} });
-  assert.equal(r.done.length, 0); assert.equal(sends.length, 0);
-  assert.match(r.failed.message, /already has a "Bank Receipt" voucher numbered RCT\/0043/);
-});
-
-test('if Tally cannot say which numbers are free, nothing is planned', async () => {
-  const tally = async (_s, xml) => { if (/BRCTakenNumbers/.test(xml)) throw new Error('Tally did not answer'); return fakeTally().tally(_s, xml); };
-  await assert.rejects(P.plan(settings, 'sbi', '2026-12-10', [credit()], {}, { tally }), /Could not check in Tally which "Bank Receipt" numbers are free \(Tally did not answer\)\. Nothing was posted/);
 });
 
 test('with automatic numbering no serial is sent', async () => {
@@ -292,7 +261,8 @@ test('lastEntry: the voucher type\'s last number, any ledger, one date at a time
   };
   // Today is 12/12; the date being entered is 09/12, entered after 11/12.
   const le = await P.lastEntry({}, 'Bank Receipt', '2026-12-09', { tally, today: '2026-12-12', pasted: 'RCT/0042' });
-  assert.deepEqual(asked, ['20261212', '20261211', '20261209']);
+  // The last SURE_DAYS dates are all read, one date per request, even after one has receipts.
+  assert.deepEqual(asked, ['20261212', '20261211', '20261210', '20261209', '20261208', '20261207', '20261206', '20261205', '20261204', '20261203']);
   assert.equal(le.found, true); assert.equal(le.day, '2026-12-11');
   assert.equal(le.receipt.voucher, 'RCT/0063');
   const pub = P.publicLast(le);
@@ -301,7 +271,8 @@ test('lastEntry: the voucher type\'s last number, any ledger, one date at a time
   // Entering the latest date: the other ledger's voucher of the same type still counts.
   asked.length = 0;
   const top = await P.lastEntry({}, 'Bank Receipt', '2026-12-11', { tally, today: '2026-12-11' });
-  assert.deepEqual(asked, ['20261211']); assert.equal(top.receipt.voucher, 'RCT/0061');
+  // A higher number on an earlier date (entered by hand) counts: the next number follows it.
+  assert.equal(asked.length, P.SURE_DAYS); assert.equal(top.day, '2026-12-11'); assert.equal(top.receipt.voucher, 'RCT/0063');
   // None at all: up to LOOK_BACK_DAYS back, one date per request.
   asked.length = 0;
   const none = await P.lastEntry({}, 'Bank Receipt', '2026-10-01', { tally, today: '2026-10-01' });
@@ -613,4 +584,20 @@ test('one plan reads the ledger and group lists from Tally once', async () => {
   const xml = T.ledgersRequest('');
   await assert.rejects(once({}, xml), /no answer/);
   assert.equal(await once({}, xml), 'ok'); assert.equal(await once({}, xml), 'ok'); assert.equal(n, 2);
+});
+
+test('a receipt entered by hand on an earlier date with a higher number is followed, with one-date reads only', async () => {
+  const hand = (no, day) => `<VOUCHER VCHTYPE="Bank Receipt"><DATE>${day}</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><NARRATION>x</NARRATION></VOUCHER>`;
+  const sent = [];
+  const tally = async (_s, xml) => {
+    sent.push(xml);
+    // 14/12 posted by the app up to RCT/0100; 13/12 entered by hand afterwards as RCT/0101.
+    if (/<ID>BRCTypeVouchers/.test(xml) && /20261214</.test(xml)) return T.parseXml(envelope(hand('RCT/0100', '20261214')));
+    if (/<ID>BRCTypeVouchers/.test(xml) && /20261213</.test(xml)) return T.parseXml(envelope(hand('RCT/0101', '20261213')));
+    return fakeTally().tally(_s, xml);
+  };
+  const p = await P.plan(settings, 'sbi', '2026-12-15', [credit({ date: '2026-12-15' })], {}, { tally, today: '2026-12-15' });
+  assert.equal(p.lastSerial, 'RCT/0101'); assert.equal(p.serialDate, '2026-12-13');
+  assert.equal(p.vouchers[0].number, 'RCT/0102');
+  for (const xml of sent.filter((x) => /SVFROMDATE/.test(x))) assert.equal(/<SVFROMDATE[^>]*>(\d+)</.exec(xml)[1], /<SVTODATE[^>]*>(\d+)</.exec(xml)[1]);
 });

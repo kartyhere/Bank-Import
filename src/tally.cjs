@@ -295,39 +295,6 @@ function typeVouchersRequest(day, company, voucherType) {
     + `<SYSTEM TYPE="Formulae" NAME="BRCOfType">$VoucherTypeName = ${tdlString(voucherType)}</SYSTEM>`
     + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
 }
-// Which of these voucher numbers Tally already has for the voucher type, anywhere in the financial year (April to
-// March) of the date. The one read that spans more than a day, on purpose: a hand-entered receipt can carry the next
-// number on any date, and only a whole-year look finds it (karty, 16 Dec 2026: two receipts with one number). Tally
-// itself keeps only vouchers of that type with one of those numbers and sends back just their number and date, so the
-// answer is a handful of vouchers at most, never the year's vouchers.
-const TAKEN_CHUNK = 100;
-function financialYear(day) {
-  const [y, m] = String(day).split('-').map(Number);
-  const start = m >= 4 ? y : y - 1;
-  return { from: `${start}-04-01`, to: `${start + 1}-03-31` };
-}
-function takenNumbersRequest(day, company, voucherType, numbers) {
-  const list = [...new Set((numbers || []).map((n) => String(n).trim()).filter(Boolean))];
-  if (!list.length || list.length > 400) throw new Error('Between 1 and 400 voucher numbers can be checked at once.');
-  const fy = financialYear(day);
-  const vars = `<SVFROMDATE TYPE="Date">${isoToTally(fy.from)}</SVFROMDATE><SVTODATE TYPE="Date">${isoToTally(fy.to)}</SVTODATE>`;
-  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCTakenNumbers</ID></HEADER>`
-    + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
-    + `<COLLECTION NAME="BRCTakenNumbers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>Date,VoucherNumber,VoucherTypeName</FETCH><FILTER>BRCOfType,BRCOneOfNumbers</FILTER></COLLECTION>`
-    + `<SYSTEM TYPE="Formulae" NAME="BRCOfType">$VoucherTypeName = ${tdlString(voucherType)}</SYSTEM>`
-    + `<SYSTEM TYPE="Formulae" NAME="BRCOneOfNumbers">${list.map((n) => `$VoucherNumber = ${tdlString(n)}`).join(' OR ')}</SYSTEM>`
-    + `</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>`;
-}
-async function fetchTakenNumbers(settings, voucherType, day, numbers, { tally = ask } = {}) {
-  const s = cleanSettings(settings);
-  const want = new Set((numbers || []).map((n) => ledgerKey(n)));
-  // Up to 100 numbers a request, one request after another: a long day (hundreds of lines) is a few short asks.
-  const list = [...new Set((numbers || []).map((n) => String(n).trim()).filter(Boolean))];
-  const got = [];
-  for (let i = 0; i < list.length; i += TAKEN_CHUNK) got.push(...readVouchers(await tally(s, takenNumbersRequest(day, s.company, voucherType, list.slice(i, i + TAKEN_CHUNK)))));
-  return got.filter((v) => v.number && want.has(ledgerKey(v.number)) && ledgerKey(v.type) === ledgerKey(voucherType))
-    .map((v) => ({ voucher: v.number, date: v.date || '' }));
-}
 // One date's vouchers of the voucher type that carry a number. Cancelled ones count: they keep their number in Tally.
 // If the quick request fails, the Day Book for that one date is read instead.
 // Every field of a voucher as Tally exports it, as "path = value" lines, to compare a voucher that was imported
@@ -730,7 +697,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
   return { ledger: exact.name, [key]: receipts, method: [...methods].join(', '), quickError };
 }
 
-module.exports = { financialYear, takenNumbersRequest, fetchTakenNumbers,
+module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
   DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, bankGroupChecker, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,

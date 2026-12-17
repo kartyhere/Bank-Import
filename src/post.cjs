@@ -23,6 +23,10 @@ const indian = (p) => (Math.round(p) / 100).toLocaleString('en-IN', { minimumFra
 const tallyDate = (iso) => iso.replace(/-/g, '');
 const shiftDay = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const LOOK_BACK_DAYS = 31;
+// The last number is the highest among every receipt of the type on the last SURE_DAYS dates (one date per request),
+// not only on the latest date: 0.17.4 asked Tally for the whole financial year at once instead, and Tally crashed on it
+// (karty, 17 Dec 2026).
+const SURE_DAYS = 10;
 
 // A statement line's identity, so a line once posted is never posted again, even if Tally's read-back misses it.
 function creditKey(c) {
@@ -65,7 +69,10 @@ async function lastEntry(settings, voucherType, date, { tally = Tally.ask, paste
     const d = shiftDay(start, -back);
     read.push(d);
     const got = await Tally.fetchTypeVouchers(settings, voucherType, d, { tally });
-    if (got.length) { found.push(...got); day = d; break; }
+    if (got.length) { found.push(...got); if (!day) day = d; }
+    // Keep reading the last few dates even after one has receipts: a receipt entered by hand on an earlier date can
+    // carry a higher number (karty, 16 Dec 2026). Then stop at the first date with receipts.
+    if (day && back >= SURE_DAYS - 1) break;
   }
   if (day && date < day && !read.includes(date)) { read.push(date); found.push(...(await Tally.fetchTypeVouchers(settings, voucherType, date, { tally }))); }
   const base = { voucherType, from: shiftDay(start, -LOOK_BACK_DAYS), to: start, pasted: String(pasted || '').trim(), numbers: found.map((r) => r.voucher), daysRead: read.length };
@@ -298,25 +305,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   if (!autoNumber && toPost.length && !nextSerial(lastSerial)) {
     throw new Error(`Tally has no "${vt.name}" voucher with a number from ${shiftDay(last.to, -LOOK_BACK_DAYS)} to ${last.to} to follow, so paste the last serial number used in Settings (it must end in digits).`);
   }
-  // The last number above is read from the latest dates only, so a receipt entered by hand on another date can already
-  // carry the next numbers. Before any number is offered, Tally is asked which of the next ones the voucher type
-  // already has anywhere in the financial year; numbering then goes on after the highest of them, so a posted receipt
-  // never takes a number Tally has (karty, 16 Dec 2026).
-  let takenNumbers = []; const numberClash = [];
-  if (!autoNumber && toPost.length) {
-    for (let round = 0; round < 5; round += 1) {
-      const ahead = serials(lastSerial, toPost.length + 20);
-      let got;
-      try { got = await Tally.fetchTakenNumbers(s, vt.name, date, ahead, { tally }); }
-      catch (e) { throw new Error(`Could not check in Tally which "${vt.name}" numbers are free (${e.message}). Nothing was posted.`); }
-      if (!got.length) break;
-      numberClash.push(...got);
-      takenNumbers = [...takenNumbers, ...got.map((g) => g.voucher)];
-      const top = Math.max(...got.map((g) => ahead.findIndex((n) => Tally.ledgerKey(n) === Tally.ledgerKey(g.voucher))));
-      lastSerial = ahead[top]; serialFrom = 'Tally'; serialDate = (got.find((g) => Tally.ledgerKey(g.voucher) === Tally.ledgerKey(ahead[top])) || {}).date || serialDate;
-      if (round === 4) throw new Error(`Tally already has "${vt.name}" numbers up to ${lastSerial} and more after it. Check the numbering in Tally. Nothing was posted.`);
-    }
-  }
+  const takenNumbers = []; const numberClash = [];
   // Tally turns the line into an Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and
   // bank party, when the voucher is saved on its screen. Posted any other way, the line stays out of Tally's bank
   // reconciliation until it is opened and saved again (Tally's own before and after of one such voucher, karty, 14 Dec
@@ -433,4 +422,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { readOnce, INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { readOnce, INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, SURE_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

@@ -1,3 +1,11 @@
+# 0.17.6 — Tally no longer freezes when the posting preview opens
+- From 0.17.4, opening the posting preview (Post to Tally) asked Tally in one request which receipt numbers it already
+  had anywhere in the financial year. On a real company Tally stopped responding on it (karty, 17 Dec 2026). That
+  request is gone: every read of Tally is one date again.
+- To keep clear of numbers entered by hand on earlier dates, the last number is now the highest receipt number of the
+  voucher type over the last 10 dates (one date per request, from today back), not only on the latest date with
+  receipts. A hand entry dated more than 10 days back with a higher number is still not seen.
+
 # 0.17.5 — Long lists draw quickly, and a long day can be posted
 - The page drew every row of a list at once. A statement of 2,000 lines held the page for about 0.3 to 0.4 seconds on
   the test computer each time it was drawn (opening it, searching, switching tabs or sections), longer on a slower
