@@ -119,3 +119,5 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   (pair, bank-group ledger or everyLine) > Settings default. Never let Inter Bank replace a type the person chose: it
   posted karty's Cash lines as transfers (17 Dec 2026). `postRun` checks `expectTypes` like `expectLedgers`.
   `SURE_DAYS` is 5.
+- 0.17.8: the read-back fetch includes `AllLedgerEntries.BankAllocations.TransactionType`; `Post.landed` gives
+  `sentTransType`, `tallyTransType` and `typeDiffers`, shown in the posted list.

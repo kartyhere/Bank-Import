@@ -1,3 +1,9 @@
+# 0.17.8 — After posting, each line shows the transaction type Tally kept
+- The posted list now has a Transaction type column with the type sent for each voucher. The read-back from Tally
+  (still one date) also asks for the type Tally kept on the bank line; when it differs from the one sent, the line
+  says "Tally kept …" and the message above the list says so (karty, 17 Dec 2026: Cheque lines went in as fund
+  transfers). Includes everything in 0.17.7.
+
 # 0.17.7 — Your transaction type wins, and each line's type can be changed before posting
 - Lines given a transaction type by search on the page (for example Cash) went in as Inter Bank Transfer whenever the
   bank was ticked for Inter Bank or the line's ledger is a bank account: the Inter Bank rule replaced the type set by

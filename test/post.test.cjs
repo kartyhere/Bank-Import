@@ -224,6 +224,18 @@ test('read-back finds posted vouchers by number, or by narration when Tally numb
   assert.deepEqual(l.map((x) => [x.landed, x.tallyVoucher]), [[true, 'RCT/0043'], [true, '88'], [false, '']]);
 });
 
+test('read-back says when Tally kept another transaction type than the one sent', () => {
+  const done = [{ key: 'a', number: 'RCT/0043', amount: 150000, narration: 'N1', transactionType: 'Cheque' }, { key: 'b', number: 'RCT/0044', amount: 3000, narration: 'N2', transactionType: 'Cash' }, { key: 'c', number: 'RCT/0045', amount: 4000, narration: 'N3', transactionType: 'Cash' }];
+  const voucher = (no, amount, type) => `<VOUCHER VCHTYPE="Bank Receipt"><DATE>20261210</DATE><VOUCHERNUMBER>${no}</VOUCHERNUMBER><NARRATION>N</NARRATION>`
+    + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Bank</LEDGERNAME><AMOUNT>-${amount}</AMOUNT>${type ? `<BANKALLOCATIONS.LIST><TRANSACTIONTYPE>${type}</TRANSACTIONTYPE></BANKALLOCATIONS.LIST>` : ''}</ALLLEDGERENTRIES.LIST>`
+    + `<ALLLEDGERENTRIES.LIST><LEDGERNAME>Suspense A/c</LEDGERNAME><AMOUNT>${amount}</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>`;
+  const xml = envelope(voucher('RCT/0043', '1500.00', 'e-Fund Transfer') + voucher('RCT/0044', '30.00', 'Cash') + voucher('RCT/0045', '40.00', ''));
+  const receipts = T.receiptsFrom(T.readVouchers(T.parseXml(xml)), 'Test Bank', '2026-12-10');
+  const l = P.landed(done, receipts);
+  assert.deepEqual(l.map((x) => [x.sentTransType, x.tallyTransType, x.typeDiffers]), [['Cheque', 'e-Fund Transfer', true], ['Cash', 'Cash', false], ['Cash', '', false]]);
+  assert.match(T.ledgerVouchersRequest('2026-12-10', 'Co', 'Test Bank'), /AllLedgerEntries\.BankAllocations\.TransactionType/);
+});
+
 test('transaction type by search: newest matching rule, else the default', () => {
   const rules = T.cleanRules([{ match: ' cheque  deposit ', type: 'Cheque' }, { match: 'UPI', type: 'e-Fund Transfer' }, { match: 'upi', type: 'dup' }, { match: '', type: 'x' }, 'junk']);
   assert.deepEqual(rules, [{ match: 'cheque deposit', type: 'Cheque' }, { match: 'UPI', type: 'e-Fund Transfer' }]);

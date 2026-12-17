@@ -1003,13 +1003,15 @@
       day = r.day;
       settings = await api.getSettings();
       const crCell = (l) => { const v = ledgerByKey.get(l.key); return perEntryPlan ? `<td>${v ? esc(v.targetLedger) : '–'}${v && v.billWise ? ' <small>On Account</small>' : ''}</td>` : ''; };
-      const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td>${crCell(l)}<td>${l.utr ? esc(l.utr) : '–'}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');
+      const rows = r.landed.map((l) => `<tr><td>${esc(l.number || l.tallyVoucher || '–')}</td><td class="num">${money(l.amount)}</td>${crCell(l)}<td>${l.utr ? esc(l.utr) : '–'}</td><td>${esc(l.sentTransType || '–')}${l.typeDiffers ? `<br><span class="notlanded">Tally kept ${esc(l.tallyTransType)}</span>` : ''}</td><td class="desc">${esc(l.narration)}</td><td>${l.landed ? `<span class="landed">In Tally${l.tallyVoucher ? ` as ${esc(l.tallyType)} ${esc(l.tallyVoucher)}` : ''}</span>` : '<span class="notlanded">Not found in Tally on read-back</span>'}</td></tr>`).join('');
       $('postTitle').textContent = `Posted to Tally for ${dmy(working)}`;
-      $('postTable').innerHTML = `<table><thead><tr><th>Serial no.</th><th class="num">Amount</th>${perEntryPlan ? '<th>Cr ledger</th>' : ''}<th>UTR</th><th>Narration</th><th>Read back from Tally</th></tr></thead><tbody>${rows || `<tr><td colspan="${perEntryPlan ? 6 : 5}" class="empty">Nothing was posted.</td></tr>`}</tbody></table>`;
+      $('postTable').innerHTML = `<table><thead><tr><th>Serial no.</th><th class="num">Amount</th>${perEntryPlan ? '<th>Cr ledger</th>' : ''}<th>UTR</th><th>Transaction type</th><th>Narration</th><th>Read back from Tally</th></tr></thead><tbody>${rows || `<tr><td colspan="${perEntryPlan ? 7 : 6}" class="empty">Nothing was posted.</td></tr>`}</tbody></table>`;
       const parts = [`Posted ${r.posted} into "${r.company}"; ${r.landedCount} found in Tally on read-back.`];
       if (r.failed) parts.push(`Tally refused serial ${r.failed.number} (${money(r.failed.amount)}): ${r.failed.message}${r.notTried ? ` ${r.notTried} after it were not tried.` : ''}`);
       if (r.readError) parts.push(`Could not read back from Tally: ${r.readError}`);
-      sayIn('postMessage', parts.join(' '), r.failed || r.readError || r.landedCount < r.posted ? 'bad' : 'ok');
+      const differs = r.landed.filter((l) => l.typeDiffers);
+      if (differs.length) parts.push(`${differs.length} went in with a different transaction type in Tally than the one sent (for example ${differs[0].number || differs[0].tallyVoucher}: sent ${differs[0].sentTransType}, Tally kept ${differs[0].tallyTransType}).`);
+      sayIn('postMessage', parts.join(' '), r.failed || r.readError || differs.length || r.landedCount < r.posted ? 'bad' : 'ok');
       $('postNotes').textContent = plan.autoNumber ? 'Tally numbered these vouchers itself.' : `The last serial number in Settings is now ${settings[`${bank()}LastSerial`]}.`;
       $('backupBox').hidden = true;
       $('postRun').textContent = 'Post'; $('postRun').disabled = true;

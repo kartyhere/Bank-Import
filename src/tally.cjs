@@ -272,7 +272,7 @@ function ledgerVouchersRequest(day, company, ledger) {
   const fetch = ['Date', 'VoucherNumber', 'VoucherTypeName', 'Narration', 'IsCancelled', 'IsOptional',
     'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount',
     'AllLedgerEntries.BankAllocations.InstrumentNumber', 'AllLedgerEntries.BankAllocations.InstrumentDate',
-    'AllLedgerEntries.BankAllocations.BankersDate'].join(',');
+    'AllLedgerEntries.BankAllocations.BankersDate', 'AllLedgerEntries.BankAllocations.TransactionType'].join(',');
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCLedgerVouchers</ID></HEADER>`
     + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
     + `<COLLECTION NAME="BRCLedgerVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${fetch}</FETCH><FILTER>BRCInDates,BRCHasLedger</FILTER></COLLECTION>`
@@ -572,7 +572,8 @@ function readVouchers(root) {
       // transacted. A voucher saved on Tally's screen gets PAYMENTMODE "Transacted"; one imported
       // without it does not show there until it is opened and saved again.
       const paymentModes = allocs.map((b) => val(b, 'PAYMENTMODE')).filter(Boolean);
-      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates, allocations: allocs.length, paymentModes };
+      const transactionTypes = allocs.map((b) => val(b, 'TRANSACTIONTYPE')).filter(Boolean);
+      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates, allocations: allocs.length, paymentModes, transactionTypes };
     }).filter((e) => e.ledger);
     return {
       date: tallyToIso(val(v, 'DATE')),
@@ -623,7 +624,9 @@ function receiptsFrom(vouchers, ledger, day) {
     const others = v.entries.filter((e) => ledgerKey(e.ledger) !== target).map((e) => e.ledger);
     out.push({
       date: v.date || day, voucher: v.number, type: v.type, narration: v.narration, amount: net,
-      instruments: own.flatMap((e) => e.instruments || []), parties: [...new Set(others)]
+      instruments: own.flatMap((e) => e.instruments || []), parties: [...new Set(others)],
+      // The transaction type Tally keeps on the bank line, to check after posting that it is the one sent.
+      transactionType: [...new Set(own.flatMap((e) => e.transactionTypes || []))].join(', ')
     });
   }
   return out;

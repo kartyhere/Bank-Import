@@ -435,7 +435,10 @@ function landed(done, receipts) {
       && (v.number ? Tally.ledgerKey(r.voucher) === Tally.ledgerKey(v.number) : Tally.ledgerKey(r.narration) === Tally.ledgerKey(v.narration)));
     if (i >= 0) used.add(i);
     const r = i >= 0 ? receipts[i] : null;
-    return { key: v.key, number: v.number, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, landed: !!r, tallyVoucher: r ? r.voucher : '', tallyType: r ? r.type : '' };
+    // The type sent, and the type Tally kept on the bank line (empty when this Tally does not send it back).
+    const kept = r ? r.transactionType || '' : '';
+    return { key: v.key, number: v.number, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, landed: !!r, tallyVoucher: r ? r.voucher : '', tallyType: r ? r.type : '',
+      sentTransType: v.transactionType || '', tallyTransType: kept, typeDiffers: !!(r && kept && v.transactionType && kept.toUpperCase() !== String(v.transactionType).toUpperCase()) };
   });
 }
 
