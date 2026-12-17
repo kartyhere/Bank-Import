@@ -26,7 +26,7 @@ const LOOK_BACK_DAYS = 31;
 // The last number is the highest among every receipt of the type on the last SURE_DAYS dates (one date per request),
 // not only on the latest date: 0.17.4 asked Tally for the whole financial year at once instead, and Tally crashed on it
 // (karty, 17 Dec 2026).
-const SURE_DAYS = 10;
+const SURE_DAYS = 5;
 
 // A statement line's identity, so a line once posted is never posted again, even if Tally's read-back misses it.
 function creditKey(c) {
@@ -143,6 +143,13 @@ function missingSettings(cfg) {
 }
 
 // Ledgers picked per entry in the posting preview (other bank only): { [statement line key]: ledger name }.
+// The transaction type picked for one line in the posting preview: kept only when it is one of Tally's types.
+function cleanTypePicks(picks) {
+  const out = {};
+  if (!picks || typeof picks !== 'object') return out;
+  for (const [k, v] of Object.entries(picks)) if (/^[0-9a-f]{24}$/.test(k) && TRANSACTION_TYPES.includes(v)) out[k] = v;
+  return out;
+}
 function cleanPicks(picks) {
   const out = {};
   if (!picks || typeof picks !== 'object') return out;
@@ -278,10 +285,11 @@ function readOnce(tally) {
     return kept.get(xml);
   };
 }
-async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {} } = {}) {
+async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {}, typePicks = {} } = {}) {
   tally = readOnce(tally);
   const cfg = importSettings(settings, bank);
   cfg.picks = cfg.perEntry ? cleanPicks(ledgerPicks) : {};
+  const typePick = cleanTypePicks(typePicks);
   const missing = missingSettings(cfg);
   if (missing.length) throw new Error(`Fill in Settings first: ${missing.join(', ')}.`);
   const { s, company, bankL, targetL, vt, ledgers } = await tallySetup(settings, cfg, { tally });
@@ -311,11 +319,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // reconciliation until it is opened and saved again (Tally's own before and after of one such voucher, karty, 14 Dec
   // 2026). Their Suspense is a plain ledger, so the pair is listed in Settings; a ledger under a bank group counts too.
   const interBank = await postsInterBank(s, bankL, targetL, { tally });
-  const untypedMsg = (n) => `${n} line(s) have no transaction type. Set a default transaction type in Settings, or set one for those lines with the search on the page.`;
-  if (!cfg.perEntry) {
-    const untyped = interBank ? 0 : toPost.filter((c) => !Tally.typeFor(c, cfg.typeRules, cfg.transactionType).type).length;
-    if (untyped) throw new Error(untypedMsg(untyped));
-  }
+  // A line with no transaction type shows as such in the preview, where one can be picked for it; it is never sent.
   // Per-entry ledgers (other bank): every ledger Tally has, whether it is kept bill by bill, and whether receipts from
   // this bank to it post as Inter Bank Transfer (pair listed in Settings, or under a bank group). One read of the groups.
   let choices = [];
@@ -350,9 +354,22 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     ordered = ledgerBatches(built, { otherLedgerRules: cfg.ledgerRules, targetLedger: targetL.name }).flatMap((g) => g.vouchers);
     if (!autoNumber) { const numbers = serials(lastSerial, ordered.length); ordered = ordered.map((v, i) => ({ ...v, number: numbers[i] })); }
   }
-  const vouchers = ordered
-    .map((v) => (v.interBank ? { ...v, transactionType: INTER_BANK.type, typeRule: false, transferMode: cfg.perEntry ? transferModeFor(`${v.description || ''} ${v.narration || ''}`) : INTER_BANK.mode, bankParty: v.targetLedger } : v))
-    .map((v) => (!v.interBank && !v.transactionType ? { ...v, noType: 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' } : v));
+  // Which transaction type each line goes in with. The person's own choice wins: a type picked for the line in the
+  // preview, then a type set by search on the page; only then Inter Bank Transfer for a line going to a bank account (or
+  // with the bank's Inter Bank tick), then the default in Settings. Lines set to Cash by search went in as Inter Bank
+  // Transfer and had to be deleted in Tally by hand (karty, 17 Dec 2026).
+  const vouchers = ordered.map((v) => {
+    const auto = v.typeRule ? v.ownType : v.interBank ? INTER_BANK.type : v.ownType;
+    const autoFrom = v.typeRule ? 'search' : v.interBank ? 'interBank' : 'default';
+    const pick = typePick[v.key];
+    const type = pick || auto;
+    const ib = type === INTER_BANK.type;
+    const out = { ...v, transactionType: type, typeFrom: pick ? 'pick' : autoFrom, typeRule: !pick && autoFrom === 'search' ? v.typeRule : false,
+      autoType: auto, autoFrom, ledgerInterBank: !!v.interBank, interBank: ib, transferMode: undefined, bankParty: undefined, noType: '' };
+    if (ib) Object.assign(out, { transferMode: cfg.perEntry ? transferModeFor(`${v.description || ''} ${v.narration || ''}`) : INTER_BANK.mode, bankParty: v.targetLedger });
+    if (!type) out.noType = 'No transaction type: pick one for this line, set a default for this bank in Settings, or set one with the search on the page.';
+    return out;
+  });
   return {
     date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
     transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, takenNumbers, numberClash, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
@@ -422,4 +439,4 @@ function landed(done, receipts) {
   });
 }
 
-module.exports = { readOnce, INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, SURE_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };
+module.exports = { readOnce, cleanTypePicks, INTER_BANK, transferModeFor, ledgerBatches, cleanPicks, ledgerFor, tallySetup, isBankLedger, postsInterBank, rupees, indian, xmlEscape, lastEntry, publicLast, landed, TRANSACTION_TYPES, LOOK_BACK_DAYS, SURE_DAYS, creditKey, nextSerial, serials, latestSerial, tallyNumbers, narrationFor, importSettings, missingSettings, buildVouchers, voucherXml, importEnvelope, plan, post };

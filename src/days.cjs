@@ -104,7 +104,21 @@ function store(dir) {
     if (name) b.ledgers[key] = name; else delete b.ledgers[key];
     return save(day);
   }
-  return { load, save, list, summary, setStatement, setResult, addPosted, setLedger };
+  // The transaction type picked for one statement line in the posting preview (either bank); '' goes back to the search
+  // rule, Inter Bank or Settings. Kept on the date's page, so the preview shows it again until the line is posted.
+  function setType(date, bank, key, type, allowed = []) {
+    const bk = checkBank(bank);
+    if (!/^[0-9a-f]{24}$/.test(String(key || ''))) throw new Error('Unknown entry.');
+    const t = String(type ?? '').trim();
+    if (t && !allowed.includes(t)) throw new Error('Unknown transaction type.');
+    const day = load(date);
+    const b = day.banks[bk];
+    if (!b) throw new Error('Open the statement for this date first.');
+    b.types = b.types || {};
+    if (t) b.types[key] = t; else delete b.types[key];
+    return save(day);
+  }
+  return { load, save, list, summary, setStatement, setResult, addPosted, setLedger, setType };
 }
 
 module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANKS };

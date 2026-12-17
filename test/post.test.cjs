@@ -116,7 +116,9 @@ test('the plan offers only lines not in Tally, not on hold and not posted before
 
 test('the plan stops when Settings or Tally do not match', async () => {
   const { tally } = fakeTally();
-  await assert.rejects(P.plan({ ...settings, sbiTransactionType: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /transaction type/);
+  // No transaction type anywhere: the preview still opens, the line says so and is never sent.
+  const untyped = await P.plan({ ...settings, sbiTransactionType: '' }, 'sbi', '2026-12-10', [credit()], {}, { tally });
+  assert.match(untyped.vouchers[0].noType, /No transaction type/);
   await assert.rejects(P.plan({ ...settings, sbiLastSerial: 'ABC' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /ends? in digits/);
   await assert.rejects(P.plan({ ...settings, sbiTargetLedger: 'Nope' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /no ledger called "Nope"/);
   await assert.rejects(P.plan({ ...settings, sbiVoucherType: 'Contra' }, 'sbi', '2026-12-10', [credit()], {}, { tally }), /no voucher type/);
@@ -237,7 +239,14 @@ test('the plan uses each line\'s transaction type and stops when a line has none
   const p = await P.plan({ ...settings, sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally });
   assert.deepEqual(p.vouchers.map((v) => v.transactionType), ['e-Fund Transfer', 'Cheque']);
   assert.match(P.importEnvelope([p.vouchers[1]], ''), /<TRANSACTIONTYPE>Cheque<\/TRANSACTIONTYPE>/);
-  await assert.rejects(P.plan({ ...settings, sbiTransactionType: '', sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally }), /1 line\(s\) have no transaction type/);
+  const q = await P.plan({ ...settings, sbiTransactionType: '', sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally });
+  assert.match(q.vouchers[0].noType, /No transaction type/); assert.equal(q.vouchers[1].noType, '');
+  const sent = [];
+  const r = await P.post(settings, q, q.vouchers.map((v) => v.key), { send: async (_s, xml) => { sent.push(xml); return { created: 1 }; }, wait: async () => {} });
+  assert.equal(sent.length, 0); assert.match(r.failed.message, /No transaction type/);
+  // A type picked for the line in the preview gives it one.
+  const k = await P.plan({ ...settings, sbiTransactionType: '', sbiTypeRules: rules }, 'sbi', '2026-12-10', credits, {}, { tally, typePicks: { [q.vouchers[0].key]: 'Cash' } });
+  assert.deepEqual(k.vouchers.map((v) => [v.transactionType, v.typeFrom, v.noType]), [['Cash', 'pick', ''], ['Cheque', 'search', '']]);
 });
 
 test('lastEntry: the voucher type\'s last number, any ledger, one date at a time from today back', async () => {
@@ -262,7 +271,8 @@ test('lastEntry: the voucher type\'s last number, any ledger, one date at a time
   // Today is 12/12; the date being entered is 09/12, entered after 11/12.
   const le = await P.lastEntry({}, 'Bank Receipt', '2026-12-09', { tally, today: '2026-12-12', pasted: 'RCT/0042' });
   // The last SURE_DAYS dates are all read, one date per request, even after one has receipts.
-  assert.deepEqual(asked, ['20261212', '20261211', '20261210', '20261209', '20261208', '20261207', '20261206', '20261205', '20261204', '20261203']);
+  assert.equal(P.SURE_DAYS, 5);
+  assert.deepEqual(asked, ['20261212', '20261211', '20261210', '20261209', '20261208']);
   assert.equal(le.found, true); assert.equal(le.day, '2026-12-11');
   assert.equal(le.receipt.voucher, 'RCT/0063');
   const pub = P.publicLast(le);
@@ -339,6 +349,19 @@ test('a bank account and ledger pair in Settings posts as Inter Bank Transfer, t
   // Another bank account with the same ledger is not listed.
   const q = await P.plan({ ...settings, sbiLastSerial: '', interBankPairs: [{ bank: 'Other Bank', ledger: 'Suspense A/c' }] }, 'sbi', '2026-12-10', [credit()], {}, { tally });
   assert.equal(q.interBank, false);
+  // A line set to Cash by search stays Cash, with no transfer details (karty, 17 Dec 2026: "To check" lines set to Cash
+  // went in as Inter Bank Transfer and had to be deleted by hand). A type picked on the line wins over both.
+  const two = [credit(), credit({ row: 26, description: 'BY CASH DEPOSIT 600000444444', amount: 3000, utr: '444444' }), credit({ row: 27, description: 'NEFT 600000555555', amount: 4000, utr: '555555' })];
+  const s2 = { ...settings, sbiLastSerial: '', interBankPairs: pairs, sbiTypeRules: [{ match: 'cash deposit', type: 'Cash' }] };
+  const c = await P.plan(s2, 'sbi', '2026-12-10', two, {}, { tally, typePicks: { [P.creditKey(two[2])]: 'Cheque', [P.creditKey(two[0])]: 'Not A Type' } });
+  assert.deepEqual(c.vouchers.map((v) => [v.transactionType, v.typeFrom, !!v.transferMode, !!v.bankParty, v.ledgerInterBank]),
+    [['Inter Bank Transfer', 'interBank', true, true, true], ['Cash', 'search', false, false, true], ['Cheque', 'pick', false, false, true]]);
+  const cashXml = P.importEnvelope([c.vouchers[1]], '');
+  assert.match(cashXml, /<TRANSACTIONTYPE>Cash<\/TRANSACTIONTYPE>/); assert.doesNotMatch(cashXml, /TRANSFERMODE|BANKPARTYNAME|Inter Bank/);
+  // A pick back to Inter Bank Transfer gets the transfer details again.
+  const d = await P.plan(s2, 'sbi', '2026-12-10', two, {}, { tally, typePicks: { [P.creditKey(two[1])]: 'Inter Bank Transfer' } });
+  assert.deepEqual([d.vouchers[1].transactionType, d.vouchers[1].transferMode, d.vouchers[1].bankParty], ['Inter Bank Transfer', 'NEFT', 'Suspense A/c']);
+  assert.deepEqual(P.cleanTypePicks({ [P.creditKey(two[0])]: 'Cash', bad: 'Cash', [P.creditKey(two[1])]: 'Nope' }), { [P.creditKey(two[0])]: 'Cash' });
 });
 
 test('pairs are cleaned: both names needed, no repeats, at most 20', () => {
@@ -503,6 +526,10 @@ test('with the second bank ticked, every line goes in as Inter Bank Transfer, RT
   // Without the tick, a line to a plain ledger keeps its own transaction type.
   const q = await P.plan(otherSettings, 'other', '2026-12-10', ls, {}, { tally, ledgerPicks: picks });
   assert.equal(q.allInterBank, false); assert.equal(q.vouchers.find((v) => v.key === P.creditKey(ls[0])).transactionType, 'e-Fund Transfer');
+  // With the tick, a type set by search or picked on the line still wins over Inter Bank Transfer.
+  const t = await P.plan({ ...s, otherTypeRules: [{ match: 'test income', type: 'Cash' }] }, 'other', '2026-12-10', ls, {}, { tally, ledgerPicks: picks, typePicks: { [P.creditKey(ls[2])]: 'Cheque' } });
+  assert.deepEqual([0, 1, 2].map((i) => { const v = t.vouchers.find((x) => x.key === P.creditKey(ls[i])); return [v.transactionType, v.typeFrom, v.transferMode || '']; }),
+    [['Inter Bank Transfer', 'interBank', 'NEFT'], ['Cash', 'search', ''], ['Cheque', 'pick', '']]);
 });
 
 test('a line picked to a ledger under a bank group posts as Inter Bank Transfer', async () => {
@@ -532,7 +559,7 @@ test('a line with no transaction type is marked on the second bank instead of st
   const { tally } = ledgerTally();
   const p = await P.plan({ ...otherSettings, otherTransactionType: '' }, 'other', '2026-12-10', lines(), {}, { tally, ledgerPicks: { [P.creditKey(lines()[2])]: 'Test Holding' } });
   assert.match(p.vouchers[0].noType, /No transaction type/);
-  assert.equal(p.vouchers[2].noType, undefined);
+  assert.equal(p.vouchers[2].noType, '');
 });
 
 test('SBI keeps one ledger for every line: picks and ledger rules are not used', async () => {

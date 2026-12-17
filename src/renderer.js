@@ -726,15 +726,69 @@
   let pickChain = Promise.resolve();
   const badVoucher = (v) => !!(v && (v.ledgerMissing || v.noType));
   const voucherOf = (key) => (plan ? plan.vouchers.find((v) => v.key === key) : null);
+  // Transaction type of a line: a type picked on the line wins, then one set by search on the page, then Inter Bank
+  // Transfer for a line going to a bank account (or with the bank's Inter Bank tick), then the default in Settings.
+  const IB = 'Inter Bank Transfer';
+  const NO_TYPE = 'No transaction type: pick one for this line, set a default for this bank in Settings, or set one with the search on the page.';
+  function applyType(v, pick) {
+    const type = pick || v.autoType || '';
+    Object.assign(v, { transactionType: type, typeFrom: pick ? 'pick' : v.autoFrom, typeRule: !pick && v.autoFrom === 'search' ? v.ownTypeRule : '',
+      lineInterBank: type === IB, noType: type ? '' : NO_TYPE });
+  }
+  function typeNote(v) {
+    const from = v.typeFrom === 'pick' ? 'Picked for this line' : v.typeFrom === 'search' ? `By search: ${esc(v.ownTypeRule || '')}` : v.typeFrom === 'interBank' ? 'Inter Bank: the ledger is a bank account or ticked in Settings' : 'Default from Settings';
+    const parts = [from];
+    if (v.lineInterBank) parts.push(`by ${esc(plan && plan.perEntry ? v.lineMode || 'NEFT' : 'NEFT')}`);
+    if (v.ledgerInterBank && !v.lineInterBank && v.transactionType) parts.push('<span class="warn">not Inter Bank, so Tally\'s bank reconciliation may list it only after it is opened and saved in Tally</span>');
+    if (v.noType) parts.push('<span class="warn">pick a type to post this line</span>');
+    return parts.join(' · ');
+  }
+  function typeTd(v) {
+    const types = (plan && plan.transactionTypes) || [];
+    const pick = v.typeFrom === 'pick' ? v.transactionType : '';
+    const opts = [`<option value="">Auto: ${esc(v.autoType || 'none set')}</option>`, ...types.map((t) => `<option value="${esc(t)}" ${t === pick ? 'selected' : ''}>${esc(t)}</option>`)].join('');
+    return `<td class="ttype ${v.typeFrom === 'pick' ? 'picked' : v.typeRule ? 'by-rule' : v.transactionType ? '' : 'none'}" data-type-key="${esc(v.key)}" data-type="${esc(v.transactionType || '')}"><select class="type-pick" data-type-pick="${esc(v.key)}" aria-label="Transaction type for the ${esc(money(v.amount))} entry">${opts}</select><small class="type-note">${typeNote(v)}</small></td>`;
+  }
+  function showType(v) {
+    const td = document.querySelector(`#postTable [data-type-key="${CSS.escape(v.key)}"]`);
+    if (!td) return;
+    td.dataset.type = v.transactionType || '';
+    td.classList.toggle('picked', v.typeFrom === 'pick'); td.classList.toggle('by-rule', v.typeFrom !== 'pick' && !!v.typeRule); td.classList.toggle('none', !v.transactionType);
+    const sel = td.querySelector('select');
+    if (sel) { sel.options[0].textContent = `Auto: ${v.autoType || 'none set'}`; sel.value = v.typeFrom === 'pick' ? v.transactionType : ''; }
+    td.querySelector('.type-note').innerHTML = typeNote(v);
+    const note = document.querySelector(`#postTable [data-note-key="${CSS.escape(v.key)}"]`);
+    if (note) note.innerHTML = ledgerNote(v);
+  }
+  // Ticks follow a line becoming postable or not.
+  function reTick(v, wasBad) {
+    const box = document.querySelector(`#postTable input[data-key="${CSS.escape(v.key)}"]`);
+    if (!box) return;
+    const isBad = badVoucher(v);
+    box.disabled = isBad;
+    if (isBad) box.checked = false; else if (wasBad && !v.hold) box.checked = true;
+  }
+  // A type picked on a line (or Auto) is kept for that line on this date, one save after another.
+  function pickType(v, type) {
+    if (!v || posting) return;
+    const wasBad = badVoucher(v);
+    applyType(v, type);
+    showType(v); reTick(v, wasBad);
+    const key = v.key; const date = working; const b = bank();
+    pickChain = pickChain.then(() => api.pickType(date, b, key, type || '')).then(() => {
+      const e = day && day.banks[b];
+      if (e) { e.types = e.types || {}; if (type) e.types[key] = type; else delete e.types[key]; }
+    }).catch((err) => sayIn('postMessage', `The transaction type for that line was not kept: ${err.message}`, 'bad'));
+  }
   function ledgerNote(v) {
     if (v.ledgerMissing) return `<span class="warn">${esc(v.ledgerMissing)}</span>`;
     const parts = [v.ledgerFrom === 'pick' ? 'Picked for this line' : v.ledgerFrom === 'search' ? `By search: ${esc(v.ledgerRule)}` : 'Default from Settings'];
     if (v.billWise) parts.push('<span class="ledger-on-acct" title="This ledger keeps bills; the receipt goes On Account">On Account</span>');
-    if (v.lineInterBank) parts.push(`Inter Bank Transfer by ${esc(v.lineMode || 'NEFT')}`);
-    if (v.noType) parts.push('<span class="warn">no transaction type</span>');
+    if (v.ledgerInterBank) parts.push('bank account');
     return parts.join(' · ');
   }
   function lockTable(on) {
+    document.querySelectorAll('#postTable select, #postTypeAll, #postTypeApply').forEach((x) => { x.disabled = on; });
     document.querySelectorAll('#postTable input').forEach((i) => {
       const key = i.dataset.key || i.dataset.ledgerKey;
       i.disabled = on || (!!i.dataset.key && badVoucher(voucherOf(key)));
@@ -782,14 +836,15 @@
     // The ledger list is filled only when it changed: refilling a list of thousands of ledgers makes every box that uses it update.
     if (p.perEntry) { const names = p.ledgers.map((l) => l.name); const key = names.join('\n'); if (key !== ledgerListKey) { ledgerListKey = key; options('postLedgerList', names); } }
     $('postSetup').innerHTML = p.perEntry
-      ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · ${p.allInterBank ? 'Every line goes in as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT) with its Cr ledger as bank party, as Tally saves it' : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search; Inter Bank Transfer for a line going to a bank account`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
-      : `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · ${p.interBank ? `Transaction type: ${esc(p.transactionType)} by NEFT for every line, as Tally saves it` : `Transaction type: ${p.transactionType ? esc(p.transactionType) : 'none set'} by default, or as set by search`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
+      ? `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr the ledger on each line (default ${esc(p.targetLedger)}; change it in the Cr ledger box) · Ledgers kept bill by bill get the receipt On Account · Transaction type: as picked on the line, else as set by search, else ${p.allInterBank ? 'Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT) with its Cr ledger as bank party' : `Inter Bank Transfer for a line going to a bank account, else ${p.transactionType ? esc(p.transactionType) : 'none set'}`} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`
+      : `<strong>Posting into Tally company: ${esc(p.company)}</strong><br>Voucher type: ${esc(p.voucherType)} · Dr ${esc(p.bankLedger)} · Cr ${esc(p.targetLedger)} · Transaction type: as picked on the line, else as set by search, else ${p.interBank ? 'Inter Bank Transfer by NEFT' : p.transactionType ? esc(p.transactionType) : 'none set'} · Amount in narration: ${p.narrationAmount ? 'yes' : 'no'} · ${ready} ready${holds ? `, ${holds} to check (unticked)` : ''}`;
     showLastEntry('postLast', p.lastEntry);
+    $('postTypeAll').innerHTML = ['<option value="-">Transaction type…</option>', '<option value="">Auto</option>', ...(p.transactionTypes || []).map((t) => `<option value="${esc(t)}">${esc(t)}</option>`)].join('');
     $('backupBox').hidden = !!p.backupConfirmed;
     $('postProgress').hidden = true;
     $('backupConfirmed').checked = false;
     const ledgerTd = (v) => (p.perEntry ? `<td class="ledger-cell"><input class="ledger-pick ${v.ledgerMissing ? 'bad' : ''}" data-ledger-key="${esc(v.key)}" list="postLedgerList" value="${esc(v.targetLedger)}" autocomplete="off" spellcheck="false" aria-label="Cr ledger for the ${esc(money(v.amount))} entry"><small class="ledger-note" data-note-key="${esc(v.key)}">${ledgerNote(v)}</small></td>` : '');
-    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold || badVoucher(v) ? '' : 'checked'} ${badVoucher(v) ? 'disabled' : ''} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td>${ledgerTd(v)}<td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td><td class="ttype ${v.typeRule ? 'by-rule' : ''}" data-type-key="${esc(v.key)}">${v.transactionType ? esc(v.transactionType) : '<span class="warn">none set</span>'}</td><td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
+    const rows = p.vouchers.map((v) => `<tr class="${v.hold ? 'offdate' : ''}"><td><input type="checkbox" ${v.hold || badVoucher(v) ? '' : 'checked'} ${badVoucher(v) ? 'disabled' : ''} data-key="${esc(v.key)}" aria-label="Post the ${esc(money(v.amount))} entry"></td><td>${v.number ? esc(v.number) : '<span class="hint">by Tally</span>'}</td><td>${dmy(v.date)}</td><td class="num">${money(v.amount)}</td>${ledgerTd(v)}<td>${v.utr ? esc(v.utr) : '<span class="warn">none</span>'}</td><td>${dmy(v.instrumentDate)}</td>${typeTd(v)}<td class="desc">${esc(v.narration)}${v.hold ? `<br><span class="flag">To check</span> ${esc(v.reason)}. Tick only after checking it against the statement.` : ''}</td></tr>`).join('');
     $('postTable').innerHTML = `<table><thead><tr><th></th><th>Serial no.</th><th>Date</th><th class="num">Amount</th>${p.perEntry ? '<th>Cr ledger</th>' : ''}<th>UTR</th><th>Instrument date</th><th>Transaction type</th><th>Narration</th></tr></thead><tbody>${rows || `<tr><td colspan="${p.perEntry ? 9 : 8}" class="empty">Nothing left to post: every line is already in Tally or was posted before.</td></tr>`}</tbody></table>`;
     const notes = [];
     if (p.cleared) notes.push(`${p.cleared} already in Tally (cleared) and left out`);
@@ -798,6 +853,7 @@
     if (p.postedBefore) notes.push(`${p.postedBefore} posted from this app before and left out`);
     const bad = p.vouchers.filter(badVoucher).length;
     if (bad) notes.push(`${bad} line(s) can't be ticked until the Cr ledger or transaction type is fixed`);
+    notes.push('Each line\'s transaction type can be changed in its box, or for all ticked lines with Set for ticked; what you pick there wins over search and Inter Bank');
     const serialNote = p.autoNumber
       ? `Tally numbers "${p.voucherType}" vouchers itself (${p.numbering || 'automatic'}), so no serial number is sent; the numbers Tally gives show after posting.`
       : p.serialFrom === 'Tally'
@@ -827,11 +883,11 @@
     } else {
       const picked = !!typed && !same(l.name, v.fallbackLedger);
       Object.assign(v, {
-        targetLedger: l.name, billWise: l.billWise, lineInterBank: l.interBank, ledgerMissing: '',
+        targetLedger: l.name, billWise: l.billWise, ledgerInterBank: !!l.interBank, ledgerMissing: '',
         ledgerFrom: picked ? 'pick' : v.fallbackFrom, ledgerRule: picked ? '' : v.fallbackRule,
-        transactionType: l.interBank ? 'Inter Bank Transfer' : v.ownType, typeRule: l.interBank ? false : v.ownTypeRule,
-        noType: !l.interBank && !v.ownType ? 'No transaction type: set a default for this bank in Settings, or one for this line with the search on the page.' : ''
+        autoType: v.ownTypeRule ? v.ownType : l.interBank ? IB : v.ownType, autoFrom: v.ownTypeRule ? 'search' : l.interBank ? 'interBank' : 'default'
       });
+      applyType(v, v.typeFrom === 'pick' ? v.transactionType : '');
       inp.value = l.name;
       const keep = picked ? l.name : '';
       const key = v.key; const date = working; const b = bank();
@@ -843,18 +899,25 @@
     inp.classList.toggle('bad', !!v.ledgerMissing);
     const note = document.querySelector(`#postTable [data-note-key="${CSS.escape(v.key)}"]`);
     if (note) note.innerHTML = ledgerNote(v);
-    const tcell = document.querySelector(`#postTable [data-type-key="${CSS.escape(v.key)}"]`);
-    if (tcell) { tcell.innerHTML = v.transactionType ? esc(v.transactionType) : '<span class="warn">none set</span>'; tcell.classList.toggle('by-rule', !!v.typeRule); }
-    if (box) {
-      const isBad = badVoucher(v);
-      box.disabled = isBad;
-      if (isBad) box.checked = false; else if (wasBad && !v.hold) box.checked = true;
-    }
+    showType(v);
+    if (box) reTick(v, wasBad);
     postCount();
   }
   $('postTable').addEventListener('change', (ev) => {
     const inp = ev.target.closest('input[data-ledger-key]');
-    if (inp) pickLedger(inp); else postCount();
+    const sel = ev.target.closest('select[data-type-pick]');
+    if (inp) pickLedger(inp); else if (sel) { pickType(voucherOf(sel.dataset.typePick), sel.value); postCount(); } else postCount();
+  });
+  // One transaction type for every ticked line at once ("Auto" goes back to search, Inter Bank or Settings).
+  $('postTypeApply').addEventListener('click', () => {
+    if (!plan || posting) return;
+    const sel = $('postTypeAll');
+    if (sel.value === '-') { sayIn('postMessage', 'Pick a transaction type first, then press Set for ticked.', 'bad'); return; }
+    const keys = ticked();
+    if (!keys.length) { sayIn('postMessage', 'Tick the lines first, then set their transaction type.', 'bad'); return; }
+    for (const k of keys) pickType(voucherOf(k), sel.value);
+    sayIn('postMessage', `${keys.length} ticked line(s) set to ${sel.value || 'Auto'}.`, 'ok');
+    postCount();
   });
   // Select all ticks every ready line; "To check" lines stay as they are, to be ticked one by one after checking.
   $('postSelectAll').addEventListener('click', () => {
@@ -908,7 +971,8 @@
       + [...byType.entries()].map(([t, x]) => `<tr><td>${esc(t)}</td><td class="num">${x.n}</td><td class="num">${money(x.amount)}</td></tr>`).join('')
       + '</tbody></table>'
       + (plan.lastEntry && plan.lastEntry.found ? `<p class="hint">Last entry in Tally by serial number: ${esc(plan.lastEntry.voucher)}, ${esc(dmy(plan.lastEntry.date))}, ${esc(money(plan.lastEntry.amount))}.</p>` : '')
-      + (holds ? `<p class="confirm-warn">${plural(holds, '"To check" line is', '"To check" lines are')} ticked and will be posted too.</p>` : '');
+      + (holds ? `<p class="confirm-warn">${plural(holds, '"To check" line is', '"To check" lines are')} ticked and will be posted too.</p>` : '')
+      + ((n) => (n ? `<p class="confirm-warn">${plural(n, 'line goes', 'lines go')} to a bank account with a type other than Inter Bank Transfer: Tally's bank reconciliation may list ${n === 1 ? 'it' : 'them'} only after ${n === 1 ? 'it is' : 'they are'} opened and saved in Tally.</p>` : ''))(chosen.filter((v) => v.ledgerInterBank && !v.lineInterBank).length);
     $('confirmYes').textContent = `Yes, post ${plural(chosen.length, 'entry', 'entries')}`;
     $('confirmDialog').showModal();
     $('confirmBack').focus();
@@ -920,16 +984,17 @@
     const keys = ticked();
     if (!plan || !keys.length || posting) return;
     posting = true; lockTable(true);
-    $('postSelectAll').disabled = true; $('postSelectNone').disabled = true; $('backupConfirmed').disabled = true;
+    $('postSelectAll').disabled = true; $('postSelectNone').disabled = true; $('backupConfirmed').disabled = true; $('postTypeAll').disabled = true; $('postTypeApply').disabled = true;
     await pickChain;
     const expectLedgers = Object.fromEntries(plan.vouchers.filter((v) => keys.includes(v.key)).map((v) => [v.key, v.targetLedger]));
+    const expectTypes = Object.fromEntries(plan.vouchers.filter((v) => keys.includes(v.key)).map((v) => [v.key, v.transactionType || '']));
     const ledgerByKey = new Map(plan.vouchers.map((v) => [v.key, v]));
     const perEntryPlan = !!plan.perEntry;
     setProgress('postProgress', { done: 0, total: keys.length + 1, label: `Posting 1 of ${keys.length} · 0 posted` });
     $('postRun').disabled = true;
     sayIn('postMessage', `Posting ${keys.length} voucher(s) to Tally…`);
     try {
-      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''), expectLedgers);
+      const r = await api.post(working, bank(), keys, $('backupConfirmed').checked, plan.autoNumber ? null : String(plan.lastSerial || ''), expectLedgers, expectTypes);
       if (r.moved) {
         posting = false; showPlan(r.plan);
         sayIn('postMessage', `Nothing was posted. The last "${r.plan.voucherType}" number in Tally changed from ${r.was} to ${r.plan.lastSerial} since the preview, so the serial numbers below are new. Check them and press Post again.`, 'bad');

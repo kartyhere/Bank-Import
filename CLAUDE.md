@@ -115,3 +115,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - 0.17.6: the 0.17.4 year-wide `BRCTakenNumbers` request froze karty's Tally (17 Dec 2026) and was removed with
   `fetchTakenNumbers`. Never ask Tally for more than one date again, however tightly filtered. `lastEntry` now reads
   the last `SURE_DAYS` (10) dates one per request and takes the highest number in the pattern among them.
+- 0.17.7: transaction type order per line is pick (`typePicks`, kept as `day.banks[b].types`) > search rule > Inter Bank
+  (pair, bank-group ledger or everyLine) > Settings default. Never let Inter Bank replace a type the person chose: it
+  posted karty's Cash lines as transfers (17 Dec 2026). `postRun` checks `expectTypes` like `expectLedgers`.
+  `SURE_DAYS` is 5.

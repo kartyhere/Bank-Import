@@ -431,16 +431,27 @@ tally.listen(0, '127.0.0.1', () => {
         await wait(300);
         const notes2 = await js(`document.getElementById('postNotes').textContent`);
         if (!/Lines go ledger by ledger: the default ledger first/.test(notes2)) return fail(`second bank notes ${notes2}`);
-        const pv2 = await js(`[...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input[data-key]').checked ? 'x' : 'o') + (r.querySelector('input[data-key]').disabled ? 'd' : '') + ':' + r.querySelector('.ledger-pick').value + ':' + r.querySelector('.ledger-note').textContent + ':' + r.querySelector('[data-type-key]').textContent).join(' / ') + ' | ' + /Cr the ledger on each line/.test(document.getElementById('postSetup').textContent)`);
+        const pv2 = await js(`[...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input[data-key]').checked ? 'x' : 'o') + (r.querySelector('input[data-key]').disabled ? 'd' : '') + ':' + r.querySelector('.ledger-pick').value + ':' + r.querySelector('.ledger-note').textContent + ':' + r.querySelector('[data-type-key]').getAttribute('data-type')).join(' / ') + ' | ' + /Cr the ledger on each line/.test(document.getElementById('postSetup').textContent)`);
         // Listed in posting order: the default ledger's lines first, then the search ledger's.
         if (pv2 !== 'x:Test Receipts:Default from Settings:e-Fund Transfer / o:Test Receipts:Default from Settings:e-Fund Transfer / x:Test Customer:By search: test one · On Account:e-Fund Transfer | true') return fail(`second bank preview ${pv2}`);
         if (process.env.SHOT_LEDGER) fs.writeFileSync(process.env.SHOT_LEDGER, (await wc.capturePage()).toPNG());
-        const pick = (i, name) => js(`(() => { const p = document.querySelectorAll('#postTable .ledger-pick')[${i}]; p.value = ${JSON.stringify(name)}; p.dispatchEvent(new Event('change', { bubbles: true })); const r = p.closest('tr'); return [r.querySelector('input[data-key]').checked, r.querySelector('input[data-key]').disabled, p.value, r.querySelector('.ledger-note').textContent, r.querySelector('[data-type-key]').textContent].join('|'); })()`);
+        const pick = (i, name) => js(`(() => { const p = document.querySelectorAll('#postTable .ledger-pick')[${i}]; p.value = ${JSON.stringify(name)}; p.dispatchEvent(new Event('change', { bubbles: true })); const r = p.closest('tr'); return [r.querySelector('input[data-key]').checked, r.querySelector('input[data-key]').disabled, p.value, r.querySelector('.ledger-note').textContent, r.querySelector('[data-type-key]').getAttribute('data-type')].join('|'); })()`);
         const unknown = await pick(0, 'No Such Ledger');
         if (unknown !== 'false|true|No Such Ledger|Tally has no ledger called "No Such Ledger".|e-Fund Transfer') return fail(`unknown ledger ${unknown}`);
         const holding = await pick(0, 'test holding');
-        if (holding !== 'true|false|Test Holding|Picked for this line · Inter Bank Transfer by NEFT|Inter Bank Transfer') return fail(`picked ledger ${holding}`);
+        if (holding !== 'true|false|Test Holding|Picked for this line · bank account|Inter Bank Transfer') return fail(`picked ledger ${holding}`);
+        // Transaction type: Set for ticked changes every ticked line; a line's own box wins over Inter Bank and is kept.
+        const types = () => js(`[...document.querySelectorAll('#postTable [data-type-key]')].map((t) => t.getAttribute('data-type') + (t.querySelector('select').value ? '*' : '')).join(',')`);
+        await js(`(() => { document.getElementById('postTypeAll').value = 'Cheque'; document.getElementById('postTypeApply').click(); })()`);
+        const bulk = await types();
+        if (bulk !== 'Cheque*,e-Fund Transfer,Cheque*') return fail(`set for ticked ${bulk}`);
+        const typePick = (i, t) => js(`(() => { const s = document.querySelectorAll('#postTable select[data-type-pick]')[${i}]; s.value = ${JSON.stringify(t)}; s.dispatchEvent(new Event('change', { bubbles: true })); return s.closest('td').querySelector('.type-note').textContent; })()`);
+        await typePick(2, '');
+        const cashNote = await typePick(0, 'Cash');
+        if (!/^Picked for this line · not Inter Bank/.test(cashNote) || await types() !== 'Cash*,e-Fund Transfer,e-Fund Transfer') return fail(`type pick ${cashNote} ${await types()}`);
         await wait(400);
+        const keptType = await js(`window.brc.openDay('2026-12-10').then((d) => JSON.stringify(Object.values(d.banks.other.types || {})))`);
+        if (keptType !== '["Cash"]') return fail(`type kept ${keptType}`);
         const keptPick = await js(`window.brc.openDay('2026-12-10').then((d) => Object.values(d.banks.other.ledgers || {}).join(',') + ' ' + Object.keys(d.banks.sbi.ledgers || {}).length)`);
         if (keptPick !== 'Test Holding 0') return fail(`pick kept ${keptPick}`);
         // Post only the bill-wise line, through the confirm.
@@ -460,6 +471,8 @@ tally.listen(0, '127.0.0.1', () => {
         const k = again2.vouchers.find((v) => !v.hold).key;
         const refused = await js(`window.brc.post('2026-12-10', 'other', [${JSON.stringify(k)}], true, ${JSON.stringify(again2.lastSerial)}, { ${JSON.stringify(k)}: 'Test Receipts' }).then(() => 'posted', (e) => e.message)`);
         if (!/is not the one shown \(Test Holding now\)\. Nothing was posted/.test(refused) || requests.filter((b) => /Import Data/.test(b)).length !== writes0 + 1) return fail(`ledger guard ${refused}`);
+        const refusedType = await js(`window.brc.post('2026-12-10', 'other', [${JSON.stringify(k)}], true, ${JSON.stringify(again2.lastSerial)}, { ${JSON.stringify(k)}: 'Test Holding' }, { ${JSON.stringify(k)}: 'Inter Bank Transfer' }).then(() => 'posted', (e) => e.message)`);
+        if (!/transaction type of 1 ticked entry is not the one shown \(Cash now\)\. Nothing was posted/.test(refusedType) || requests.filter((b) => /Import Data/.test(b)).length !== writes0 + 1) return fail(`type guard ${refusedType}`);
         await js(`document.getElementById('postDialog').close()`);
         // The page's table is one screen tall and scrolls inside.
         const tableH = await js(`document.getElementById('table').getBoundingClientRect().height`);

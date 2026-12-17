@@ -192,6 +192,12 @@ dialog .issue p { margin: 0 0 6px; }
 .ttype { white-space: nowrap; }
 .ttype.by-rule { color: var(--accent); }
 .ttype.none { color: var(--warn); }
+.ttype select.type-pick { font: inherit; font-size: 12px; min-width: 190px; max-width: 210px; }
+.ttype.picked select.type-pick, .ttype.by-rule select.type-pick { color: var(--accent); }
+.ttype.none select.type-pick { color: var(--warn); }
+.type-note { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; white-space: normal; max-width: 220px; }
+.type-note .warn { color: var(--bad); }
+#postTypeAll { font: inherit; font-size: 12px; }
 mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 /* ---------- progress and the confirmation pop-up ---------- */

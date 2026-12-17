@@ -1,3 +1,15 @@
+# 0.17.7 — Your transaction type wins, and each line's type can be changed before posting
+- Lines given a transaction type by search on the page (for example Cash) went in as Inter Bank Transfer whenever the
+  bank was ticked for Inter Bank or the line's ledger is a bank account: the Inter Bank rule replaced the type set by
+  search (karty, 17 Dec 2026, "To check" lines set to Cash that had to be deleted in Tally by hand). Now the order is:
+  a type picked on the line in the Post to Tally window, then a type set by search, then Inter Bank Transfer, then
+  the default in Settings. Only a line that ends up as Inter Bank Transfer gets the transfer mode and bank party.
+- The Post to Tally window has a transaction type box on every line ("Auto" shows what the line would get on its own)
+  and a "Set for ticked" box for all ticked lines at once. A pick is kept for that line on that date until it is posted,
+  and posting refuses if a ticked line's type is not the one the window showed.
+- A line with no transaction type no longer stops the preview: it shows unticked until a type is picked for it.
+- The last receipt number is now looked for over the last 5 dates, not 10 (one date per request).
+
 # 0.17.6 — Tally no longer freezes when the posting preview opens
 - From 0.17.4, opening the posting preview (Post to Tally) asked Tally in one request which receipt numbers it already
   had anywhere in the financial year. On a real company Tally stopped responding on it (karty, 17 Dec 2026). That
