@@ -4,13 +4,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const BANKS = ['sbi', 'other'];
+// Bank account ids (settings.banks): the first two are 'sbi' and 'other'; accounts added later are 'bank1', 'bank2'...
+const BANK_ID = /^[a-z][a-z0-9]{1,15}$/;
 const isIso = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 function checkDate(date) {
   if (!isIso(date)) throw new Error('Pick a valid date.');
   return date;
 }
-const checkBank = (bank) => (BANKS.includes(bank) ? bank : 'sbi');
+function checkBank(bank) {
+  if (!BANK_ID.test(String(bank || ''))) throw new Error('Pick a bank account.');
+  return bank;
+}
 
 // Today's date on this computer, as YYYY-MM-DD in local time.
 function today(now = new Date()) {
@@ -91,14 +95,14 @@ function store(dir) {
     for (const v of vouchers) b.posted[v.key] = { number: v.number, amount: v.amount, utr: v.utr, postedAt: v.postedAt };
     return save(day);
   }
-  // The ledger picked for one statement line in the posting preview (other bank only); '' goes back to the search rule
-  // or Settings. Kept on the date's page, so the preview shows it again until the line is posted.
+  // The ledger picked for one statement line in the posting preview (any bank); '' goes back to the search rule or
+  // Settings. Kept on the date's page, so the preview shows it again until the line is posted.
   function setLedger(date, bank, key, ledger) {
-    if (checkBank(bank) !== 'other') throw new Error('Only the second bank\'s entries can go to another ledger.');
+    const bk = checkBank(bank);
     if (!/^[0-9a-f]{24}$/.test(String(key || ''))) throw new Error('Unknown entry.');
     const name = String(ledger ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
     const day = load(date);
-    const b = day.banks.other;
+    const b = day.banks[bk];
     if (!b) throw new Error('Open the statement for this date first.');
     b.ledgers = b.ledgers || {};
     if (name) b.ledgers[key] = name; else delete b.ledgers[key];
@@ -121,4 +125,4 @@ function store(dir) {
   return { load, save, list, summary, setStatement, setResult, addPosted, setLedger, setType };
 }
 
-module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANKS };
+module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANK_ID };

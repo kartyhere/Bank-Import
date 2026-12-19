@@ -3,18 +3,20 @@
   const $ = (id) => document.getElementById(id);
   const api = window.brc;
 
-  // ---------- theme: Day (default) or Night, remembered on this computer ----------
-  const THEMES = ['day', 'night'];
+  // ---------- theme: dark (default) or light, remembered on this computer ----------
+  // Before 0.18.0 the choice was Day or Night: Day is light, Night is dark.
+  const THEMES = ['dark', 'light'];
   function setTheme(t, save) {
-    const theme = THEMES.includes(t) ? t : 'day';
+    const theme = t === 'day' ? 'light' : t === 'night' ? 'dark' : THEMES.includes(t) ? t : 'dark';
     document.documentElement.dataset.theme = theme;
-    document.querySelectorAll('[data-theme-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === theme)));
+    $('themeIcon').textContent = theme === 'dark' ? '☀' : '☾';
+    $('themeToggle').setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
     if (save) { try { localStorage.setItem('brc-theme', theme); } catch { /* not saved; the theme still applies */ } }
   }
-  let savedTheme = 'day';
-  try { savedTheme = localStorage.getItem('brc-theme') || 'day'; } catch { /* default */ }
+  let savedTheme = 'dark';
+  try { savedTheme = localStorage.getItem('brc-theme') || 'dark'; } catch { /* default */ }
   setTheme(savedTheme, false);
-  document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themePick, true)));
+  $('themeToggle').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rupeeFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money = (p) => `₹${rupeeFormat.format((Number(p) || 0) / 100)}`;
@@ -41,8 +43,11 @@
 
   let settings = null; let today = ''; let working = ''; let day = null; let tab = 'report';
   let reco = { statement: null, result: null };
-  // Each bank has its own section in the sidebar (karty, 16 Dec 2026): the page shows the bank picked there.
+  // Each bank account has its own section in the sidebar (karty, 16 Dec 2026; any number of accounts from 19 Dec 2026):
+  // the page shows the bank picked there.
   let currentBank = 'sbi';
+  const banks = () => (settings && settings.banks) || [];
+  const bankById = (id) => banks().find((b) => b.id === id) || null;
   const bank = () => currentBank;
   const entry = () => (day && day.banks[bank()]) || null;
 
@@ -63,10 +68,30 @@
     const e = entry();
     $('openStatement').disabled = !working;
     $('check').disabled = !working || !!(e && e.statement && (!e.dateCheck || e.dateCheck.onDate === 0));
+    $('goSort').disabled = !(e && e.statement);
     $('save').disabled = !e || !e.result || !e.statement;
-    $('postTally').disabled = !e || !e.result || !(e.result.totals.notEntered.count + e.result.totals.toCheck.count);
+    const toPost = e && e.result && e.result.totals ? e.result.totals.notEntered.count + e.result.totals.toCheck.count : 0;
+    $('postTally').disabled = !e || !e.result || !toPost;
     $('recoRun').disabled = !reco.statement;
     $('recoSave').disabled = !reco.result;
+    showSteps(e, toPost);
+  }
+  // The steps strip: what is done, which step is next, and what waits. A new person follows the numbers.
+  function showSteps(e, toPost) {
+    const st = !!(e && e.statement); const checked = !!(e && e.result && !e.result.noStatement);
+    const posted = !!(e && e.posted && Object.keys(e.posted).length);
+    const state = {
+      1: st ? ['done', 'Done'] : ['next', 'Start here'],
+      2: checked ? ['done', 'Done'] : st ? ['next', 'Next'] : ['wait', 'After step 1'],
+      3: checked ? (toPost ? ['open', 'Optional'] : ['done', 'Nothing to sort']) : ['wait', 'After step 2'],
+      4: checked ? (toPost ? ['next', `${toPost} to post`] : posted ? ['done', 'All posted'] : ['done', 'Nothing to post']) : ['wait', 'After step 2'],
+      5: checked ? ['open', 'Optional'] : ['wait', 'After step 2']
+    };
+    document.querySelectorAll('.step').forEach((el) => {
+      const [kind, text] = state[el.dataset.step];
+      el.dataset.state = kind;
+      el.querySelector('.step-state').textContent = text;
+    });
   }
 
   // ---------- the date being entered ----------
@@ -115,9 +140,18 @@
   // The sidebar shows the sections, not a list of dates: dates are moved with Change date and the arrows.
   function showNav() {
     const d = working ? longDate(working) : '';
-    $('navDailyDate').textContent = d; $('navOtherDate').textContent = d;
-    $('navOtherName').textContent = (settings && settings.otherName) || 'Other bank';
+    if (!bankById(currentBank) && banks().length) currentBank = banks()[0].id;
+    const onDaily = !$('dailyView').hidden;
+    $('bankNav').innerHTML = banks().map((b, i) => {
+      const on = onDaily && b.id === currentBank;
+      const ready = settings[`${b.id}Ledger`] && settings[`${b.id}VoucherType`] && settings[`${b.id}TargetLedger`];
+      return `<button class="nav-button${on ? ' current' : ''}" type="button" id="nav-${esc(b.id)}" data-bank="${esc(b.id)}"${on ? ' aria-current="page"' : ''}><span class="nav-no" aria-hidden="true">${i + 1}</span><span class="nav-text">${esc(b.name)}<small>${ready ? esc(d) : 'Settings to fill in'}</small></span>${ready ? '' : '<span class="badge warn" title="Some settings are missing">!</span>'}</button>`;
+    }).join('');
+    $('addBankNav').hidden = banks().length >= 12;
+    const opts = banks().map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
+    for (const id of ['recoBank', 'fixBank']) { const sel = $(id); const was = sel.value; sel.innerHTML = opts; if (bankById(was)) sel.value = was; }
   }
+  $('bankNav').addEventListener('click', (e) => { const b = e.target.closest('[data-bank]'); if (b) showView('daily', b.dataset.bank); });
 
   // ---------- the page for the date ----------
   // The last entry in Tally by serial number for the bank's voucher type, with its details.
@@ -150,13 +184,14 @@
   }
   function showPage() {
     const e = entry();
-    $('bankTitle').textContent = bankLabel() === 'other bank' ? 'Other bank' : bankLabel();
+    $('bankTitle').textContent = bankLabel();
+    showSetupNote();
     $('issue').hidden = true; $('tabs').hidden = true; $('fileInfo').textContent = ''; $('summary').innerHTML = '';
     showLastEntry('lastEntry', e && e.result ? e.result.lastEntry : null);
     $('filterBar').hidden = !(e && e.statement);
     if (!e || !e.statement) {
       if (e && e.result) showTallyOnly(e.result);
-      else $('table').innerHTML = `<p class="empty">No ${esc(bankLabel())} statement for ${esc(longDate(working))} yet. Upload it with "1. Upload statement", or press "2. Check with Tally" to see the receipts already in Tally for this date.</p>`;
+      else $('table').innerHTML = `<div class="empty empty-panel"><strong>No ${esc(bankLabel())} statement for ${esc(longDate(working))} yet.</strong><span>Start with step 01, Upload statement. Or press step 02, Check with Tally, to see the receipts already in Tally for this date.</span></div>`;
       refreshButtons();
       return;
     }
@@ -230,9 +265,9 @@
   const typeCell = (c) => { const t = typeOf(c); return `<td class="ttype ${t.rule ? 'by-rule' : t.type ? '' : 'none'}" title="${t.rule ? `Set by search: ${esc(t.rule)}` : 'Default from Settings'}">${t.type ? esc(t.type) : 'none set'}</td>`; };
   // Ledger each line goes to, second bank only (karty, 16 Dec 2026): picked on the line when posting (that date only),
   // else set by search (used on every date), else the ledger in Settings. SBI posts everything to its one ledger.
-  const perEntry = () => bank() === 'other';
-  const ledgerRulesOf = () => (settings && settings.otherLedgerRules) || [];
-  const defaultLedger = () => (settings && settings.otherTargetLedger) || '';
+  const perEntry = () => true;
+  const ledgerRulesOf = () => (settings && settings[`${bank()}LedgerRules`]) || [];
+  const defaultLedger = () => (settings && settings[`${bank()}TargetLedger`]) || '';
   function ledgerOf(c) {
     const e = entry(); const pick = e && e.ledgers && c.key ? e.ledgers[c.key] : '';
     if (pick) return { ledger: pick, from: 'pick', rule: '' };
@@ -246,6 +281,13 @@
     const i = norm(t).indexOf(norm(q));
     return i < 0 || t !== t.replace(/\s+/g, ' ').trim() ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(t.slice(i, i + q.length))}</mark>${esc(t.slice(i + q.length))}`;
   };
+  // How many of the date's lines a rule catches, so a word that catches every line stands out (karty, 19 Dec 2026: a
+  // keyword found in every line put the Ref No. in every narration).
+  function hitText(match, lines, need = () => true) {
+    const n = lines.filter((c) => need(c) && lineText(c).includes(norm(match))).length;
+    const all = lines.length > 2 && n === lines.length;
+    return ` <small class="hits${all ? ' all' : n ? '' : ' none'}" title="Lines on this date this rule catches">${all ? `every line (${n})` : `${n} line${n === 1 ? '' : 's'}`}</small>`;
+  }
   function showSearch() {
     const e = entry();
     if (!e || !e.statement) return;
@@ -268,19 +310,33 @@
       ? `<span>Not imported, from the don't-import list:</span>${hitWords.map((w) => `<span class="rule">"${esc(w)}"<button type="button" data-remove-skip="${esc(w)}" aria-label="Take ${esc(w)} off the don't-import list">×</button></span>`).join('')}${hitWords.length ? '' : '<span>no line on this date.</span>'}${others > 0 ? `<span>${others} more on the list (Settings).</span>` : ''}`
       : '';
     $('refRules').innerHTML = refRulesOf().length
-      ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
+      ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"${hitText(m, lines, (c) => String(c.ref || '').trim())}<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
       : '';
     $('branchRules').innerHTML = branchRulesOf().length
-      ? `<span>Branch added to the narration for lines with (used on every date):</span>${branchRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"<button type="button" data-remove-branch="${i}" aria-label="Stop adding the branch for ${esc(m)}">×</button></span>`).join('')}`
+      ? `<span>Branch added to the narration for lines with (used on every date):</span>${branchRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"${hitText(m, lines, (c) => String(c.branch || '').trim())}<button type="button" data-remove-branch="${i}" aria-label="Stop adding the branch for ${esc(m)}">×</button></span>`).join('')}`
       : '';
-    $('ledgerTools').hidden = !perEntry();
+    // Step 3's boxes light up once the search finds lines, so it is clear what to fill in next.
+    const live = search.trim().length >= 2 && n > 0;
+    $('sortActions').classList.toggle('live', live);
+    $('filterBar').classList.toggle('searching', search.trim().length > 0);
+    $('sortHint').textContent = !search.trim()
+      ? 'Type at least 2 letters. The table below shows only the lines that match, and the boxes under B light up.'
+      : search.trim().length < 2 ? 'Type one more letter.'
+        : n ? `${n} line(s) match. Now fill in a box under B and press its button: the rule is kept for ${bankLabel()} and used on every date.`
+          : 'No line on this date matches. Try fewer letters, or part of another word.';
+    const ruleN = ledgerRulesOf().length + rulesOf().length + refRulesOf().length + branchRulesOf().length + skipWordsOf().length;
+    $('rulesCount').textContent = ruleN ? String(ruleN) : '0';
+    const tooWide = document.querySelectorAll('#rulesBox .hits.all').length;
+    if (tooWide) $('rulesBox').open = true;
+    $('rulesBox').classList.toggle('wide-rule', !!tooWide);
+    if (tooWide) $('rulesCount').textContent = `${ruleN} · ${tooWide} catch${tooWide === 1 ? 'es' : ''} every line`;
     $('applyLedger').disabled = !(perEntry() && search.trim().length >= 2 && n && $('searchLedger').value.trim());
     $('applyLedger').title = search.trim().length >= 2 ? `The ${n} matching line(s) go to this ledger when posted, on this date and later ones, unless a line is picked otherwise in the posting preview` : 'Search the statement first';
     $('ledgerRules').innerHTML = perEntry() && ledgerRulesOf().length
-      ? `<span>Ledger set by search (newest first, used on every date):</span>${ledgerRulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b><button type="button" data-remove-ledger="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultLedger() ? esc(defaultLedger()) : '<span class="warn">no ledger set in Settings</span>'}</span>`
+      ? `<span>Ledger set by search (newest first, used on every date):</span>${ledgerRulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b>${hitText(r.match, lines)}<button type="button" data-remove-ledger="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultLedger() ? esc(defaultLedger()) : '<span class="warn">no ledger set in Settings</span>'}</span>`
       : '';
     $('rules').innerHTML = rulesOf().length
-      ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b><button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
+      ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b>${hitText(r.match, lines)}<button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
       : '';
   }
   $('table').addEventListener('scroll', () => moreRows($('table')), { passive: true });
@@ -292,7 +348,7 @@
     if (!perEntry() || match.length < 2 || !ledger) return;
     const rules = [{ match, ledger }, ...ledgerRulesOf().filter((r) => norm(r.match) !== norm(match))];
     try {
-      settings = await api.saveSettings({ otherLedgerRules: rules });
+      settings = await api.saveSettings({ [`${bank()}LedgerRules`]: rules });
       $('searchLedger').value = '';
       say(`Lines containing "${match}" will be posted to ${ledger}. The posting preview checks that Tally has this ledger.`, 'ok');
       showPage();
@@ -302,7 +358,7 @@
     const b = ev.target.closest('button[data-remove-ledger]');
     if (!b) return;
     const rules = ledgerRulesOf().filter((_, i) => i !== Number(b.dataset.removeLedger));
-    busy(async () => { try { settings = await api.saveSettings({ otherLedgerRules: rules }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
+    busy(async () => { try { settings = await api.saveSettings({ [`${bank()}LedgerRules`]: rules }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
   });
   $('applyType').addEventListener('click', () => busy(async () => {
     const match = search.replace(/\s+/g, ' ').trim(); const type = $('searchType').value.replace(/\s+/g, ' ').trim();
@@ -383,7 +439,21 @@
     }
     $('summary').innerHTML = html;
   }
-  const bankLabel = () => (bank() === 'other' ? (settings && settings.otherName) || 'other bank' : 'SBI');
+  const bankLabel = () => (bankById(bank()) || { name: 'Bank' }).name;
+  // What a bank account still needs in Settings before it can be checked or posted.
+  function missingFor(id) {
+    const s = settings || {}; const out = [];
+    if (!s[`${id}Ledger`]) out.push('Tally bank ledger');
+    if (!s[`${id}VoucherType`]) out.push('voucher type');
+    if (!s[`${id}TargetLedger`]) out.push('default ledger');
+    return out;
+  }
+  function showSetupNote() {
+    const miss = missingFor(bank());
+    $('setupNote').hidden = !miss.length;
+    $('setupNote').innerHTML = miss.length ? `<strong>${esc(bankLabel())} needs its settings first.</strong> Missing: ${esc(miss.join(', '))}. <button type="button" class="link" id="setupOpen">Open its settings</button>` : '';
+  }
+  $('setupNote').addEventListener('click', (e) => { if (e.target.closest('#setupOpen')) openSettings(bank()); });
 
   function showIssue(dc) {
     if (!dc || dc.ok) { $('issue').hidden = true; return; }
@@ -400,93 +470,164 @@
   }
 
 
-  // ---------- settings ----------
-  const fields = ['host', 'port', 'company', 'sbiLedger', 'otherName', 'otherLedger', ...['sbi', 'other'].flatMap((b) => ['VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'].map((f) => `${b}${f}`))];
+  // ---------- settings: Tally, then one section per bank account (karty, 19 Dec 2026) ----------
+  // Each bank section is made from the template, with ids `${id}Ledger`, `${id}VoucherType`... Its rule lists are kept
+  // here until Save, like every other change in Settings.
+  const BANK_FIELDS = ['Ledger', 'VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'];
+  const RULE_KINDS = [
+    { key: 'LedgerRules', title: 'Send to ledger', value: 'Ledger', list: 'allLedgerList', ph: 'Exactly as in Tally' },
+    { key: 'TypeRules', title: 'Set transaction type', value: 'Transaction type', list: 'transactionTypes', ph: 'For example Cash' },
+    { key: 'RefRules', title: 'Add Ref/Cheque no. to the narration' },
+    { key: 'BranchRules', title: 'Add branch to the narration' },
+    { key: 'SkipWords', title: 'Don\'t import' }
+  ];
+  let ruleEdit = {}; let setBanks = []; let setPanel = 'tally';
+  const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const bankSet = (id) => document.querySelector(`#bankSets [data-bank-set="${CSS.escape(id)}"]`);
+  function buildBankSets(list) {
+    const box = $('bankSets'); box.innerHTML = '';
+    for (const b of list) {
+      const node = $('bankSetTemplate').content.firstElementChild.cloneNode(true);
+      node.dataset.panel = `bank:${b.id}`; node.dataset.bankSet = b.id; node.id = `${b.id}Settings`;
+      node.querySelector('.bank-set-head').textContent = b.name;
+      node.querySelector('.bank-set-head').id = `${b.id}SetHead`;
+      node.setAttribute('aria-labelledby', `${b.id}SetHead`);
+      node.querySelectorAll('[data-f]').forEach((inp) => { inp.id = `${b.id}${inp.dataset.f}`; });
+      box.appendChild(node);
+    }
+  }
+  function showSetNav() {
+    const item = (panel, no, label, small = '', cls = '') => `<button type="button" class="nav-button ${cls}${panel === setPanel ? ' current' : ''}" data-set-panel="${esc(panel)}"${panel === setPanel ? ' aria-current="true"' : ''}><span class="nav-no" aria-hidden="true">${esc(no)}</span><span class="nav-text">${esc(label)}${small ? `<small>${esc(small)}</small>` : ''}</span></button>`;
+    $('setNav').innerHTML = `<p class="eyebrow">Connection</p>${item('tally', 'T', 'Tally', 'Computer, port, company')}`
+      + `<p class="eyebrow">Bank accounts</p>${setBanks.map((b, i) => { const nameBox = $(`${b.id}Name`); return item(`bank:${b.id}`, String(i + 1), (nameBox && clean(nameBox.value)) || b.name, 'Its own settings and rules'); }).join('')}`
+      + (setBanks.length < 12 ? item('addBank', '+', 'Add bank account', '', 'add') : '')
+      + `<p class="eyebrow">Every bank account</p>${item('pairs', 'I', 'Inter Bank Transfer')}${item('utr', 'U', 'UTR search')}`
+      + `<p class="eyebrow">Tools</p>${item('diag', 'C', 'Compare two vouchers')}${item('fix', 'F', 'Fix receipts posted earlier')}`;
+  }
+  function showPanel(panel) {
+    setPanel = panel;
+    document.querySelectorAll('#settings .set-panel').forEach((p) => { p.hidden = p.dataset.panel !== panel; });
+    showSetNav();
+    const shown = document.querySelector(`#settings .set-panel[data-panel="${CSS.escape(panel)}"]`);
+    if (shown) shown.scrollTop = 0;
+  }
+  $('setNav').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-set-panel]'); if (!b) return;
+    if (b.dataset.setPanel === 'addBank') { askNewBank(); return; }
+    showPanel(b.dataset.setPanel);
+  });
   function fill(s) {
     settings = s;
-    fields.forEach((f) => { $(f).value = s[f] ?? ''; });
-    $('narrationAmount').checked = s.narrationAmount !== false;
+    ['host', 'port', 'company'].forEach((f) => { $(f).value = s[f] ?? ''; });
+    setBanks = (s.banks || []).map((b) => ({ ...b }));
+    buildBankSets(setBanks);
+    ruleEdit = {};
+    for (const b of setBanks) {
+      $(`${b.id}Name`).value = b.name;
+      BANK_FIELDS.forEach((f) => { $(`${b.id}${f}`).value = s[`${b.id}${f}`] ?? ''; });
+      $(`${b.id}NarrationAmount`).checked = s[`${b.id}NarrationAmount`] !== false;
+      ruleEdit[b.id] = Object.fromEntries(RULE_KINDS.map((k) => [k.key, [...(s[`${b.id}${k.key}`] || [])]]));
+      showRuleValue(b.id); showRuleLists(b.id);
+    }
     utrLabels = [...(s.utrLabels || [])];
     ibPairs = [...(s.interBankPairs || [])]; showPairs();
-    skipLists = { sbi: [...(s.sbiSkipWords || [])], other: [...(s.otherSkipWords || [])] }; showSkipWords();
-    $('skipOtherOption').textContent = s.otherName || 'Other bank';
     showUtrLabels();
-    $('navOtherName').textContent = s.otherName || 'Other bank';
-    $('otherImportHead').textContent = s.otherName || 'Other bank';
-    lrEdit = [...(s.otherLedgerRules || [])]; showLrSet();
-    $('recoOtherOption').textContent = s.otherName || 'Other bank';
-    $('fixOtherOption').textContent = s.otherName || 'Other bank';
+    if (setPanel.startsWith('bank:') && !setBanks.some((b) => `bank:${b.id}` === setPanel)) setPanel = 'tally';
+    showPanel(setPanel);
   }
-  const formValues = () => ({ ...Object.fromEntries(fields.map((f) => [f, f === 'port' ? Number($(f).value) : $(f).value])), narrationAmount: $('narrationAmount').checked, utrLabels, interBankPairs: ibPairs, sbiSkipWords: skipLists.sbi, otherSkipWords: skipLists.other, otherLedgerRules: lrEdit });
-  // Settings › second bank › Ledger by search: the same rules as the page's "Post these lines to this ledger", kept with Save.
-  let lrEdit = [];
-  function showLrSet() {
-    $('ledgerRulesSet').innerHTML = lrEdit.map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b><button type="button" data-remove-lr="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('');
+  const formValues = () => {
+    const out = { host: $('host').value, port: Number($('port').value), company: $('company').value, utrLabels, interBankPairs: ibPairs };
+    out.banks = setBanks.map((b) => ({ id: b.id, name: clean($(`${b.id}Name`).value) || b.name }));
+    for (const b of setBanks) {
+      BANK_FIELDS.forEach((f) => { out[`${b.id}${f}`] = $(`${b.id}${f}`).value; });
+      out[`${b.id}NarrationAmount`] = $(`${b.id}NarrationAmount`).checked;
+      for (const k of RULE_KINDS) out[`${b.id}${k.key}`] = ruleEdit[b.id][k.key];
+    }
+    return out;
+  };
+  // The rule form: "Send to ledger" and "Set transaction type" need a value; the others only the text.
+  function showRuleValue(id) {
+    const node = bankSet(id); if (!node) return;
+    const k = RULE_KINDS.find((x) => x.key === node.querySelector('[data-r="kind"]').value);
+    const label = node.querySelector('[data-r-value]'); const inp = label.querySelector('input');
+    label.hidden = !k.value;
+    if (k.value) { label.firstChild.textContent = k.value; inp.setAttribute('list', k.list); inp.placeholder = k.ph; }
+    node.querySelector('[data-r="match"]').placeholder = k.key === 'SkipWords' ? 'Cheque numbers or words, separated by commas' : 'For example: a payer\'s name, NEFT or CASH DEPOSIT';
   }
-  $('lrAdd').addEventListener('click', () => {
-    const match = $('lrMatch').value.replace(/\s+/g, ' ').trim(); const ledger = $('lrLedger').value.replace(/\s+/g, ' ').trim();
-    if (match.length < 2 || !ledger) { sayIn('settingsMessage', 'Type the text (at least 2 letters) and the ledger.', 'bad'); return; }
-    lrEdit = [{ match, ledger }, ...lrEdit.filter((r) => norm(r.match) !== norm(match))];
-    $('lrMatch').value = ''; $('lrLedger').value = ''; sayIn('settingsMessage', 'Added. Press Save to keep it.');
-    showLrSet();
+  function showRuleLists(id) {
+    const node = bankSet(id); if (!node) return;
+    const lists = ruleEdit[id];
+    node.querySelector('.rule-lists').innerHTML = RULE_KINDS.map((k) => {
+      const items = lists[k.key] || [];
+      const chip = (r, i) => {
+        const text = typeof r === 'string' ? `"${esc(r)}"` : `"${esc(r.match)}" → <b>${esc(r.ledger || r.type)}</b>`;
+        return `<span class="rule">${text}<button type="button" data-drop-rule="${k.key}" data-i="${i}" aria-label="Remove this rule">×</button></span>`;
+      };
+      return `<div class="rule-list"><p class="eyebrow">${esc(k.title)} <span class="count">${items.length}</span></p><div class="rules">${items.length ? items.map(chip).join('') : '<span class="hint">None yet.</span>'}</div></div>`;
+    }).join('');
+  }
+  function addRule(id) {
+    const node = bankSet(id);
+    const kind = node.querySelector('[data-r="kind"]').value;
+    const match = clean(node.querySelector('[data-r="match"]').value);
+    const value = clean(node.querySelector('[data-r="value"]').value);
+    const lists = ruleEdit[id]; const list = lists[kind];
+    const k = RULE_KINDS.find((x) => x.key === kind);
+    if (match.length < 2) { sayIn('settingsMessage', 'Type the text in the statement line (at least 2 letters).', 'bad'); return; }
+    if (k.value && !value) { sayIn('settingsMessage', `Type the ${k.value.toLowerCase()} for this rule.`, 'bad'); return; }
+    if (kind === 'SkipWords') {
+      let words = match.split(/[,;]/).map((w) => w.trim()).filter(Boolean).flatMap((w) => (/^\d+( \d+)+$/.test(w) ? w.split(' ') : [w]));
+      const bad = words.filter((w) => w.length < 2 || /^0+$/.test(w));
+      words = words.filter((w) => !bad.includes(w) && !list.some((x) => norm(x) === norm(w)));
+      const seen = new Set(); words = words.filter((w) => !seen.has(norm(w)) && seen.add(norm(w)));
+      if (!words.length) { sayIn('settingsMessage', bad.length ? 'A word needs at least 2 characters, and a number cannot be only zeros.' : 'Already on the list.', 'bad'); return; }
+      lists[kind] = [...words.reverse(), ...list];
+    } else if (kind === 'LedgerRules') lists[kind] = [{ match, ledger: value }, ...list.filter((r) => norm(r.match) !== norm(match))];
+    else if (kind === 'TypeRules') lists[kind] = [{ match, type: value }, ...list.filter((r) => norm(r.match) !== norm(match))];
+    else lists[kind] = [match, ...list.filter((m) => norm(m) !== norm(match))];
+    node.querySelector('[data-r="match"]').value = ''; node.querySelector('[data-r="value"]').value = '';
+    showRuleLists(id);
+    sayIn('settingsMessage', 'Rule added. Press Save to keep it.', 'ok');
+  }
+  $('bankSets').addEventListener('click', (e) => {
+    const node = e.target.closest('[data-bank-set]'); if (!node) return;
+    const id = node.dataset.bankSet;
+    if (e.target.closest('[data-r="add"]')) addRule(id);
+    const drop = e.target.closest('[data-drop-rule]');
+    if (drop) { ruleEdit[id][drop.dataset.dropRule] = ruleEdit[id][drop.dataset.dropRule].filter((_, i) => i !== Number(drop.dataset.i)); showRuleLists(id); sayIn('settingsMessage', 'Rule removed. Press Save to keep the change.'); }
+    if (e.target.closest('[data-remove-bank]')) askRemoveBank(id);
   });
-  $('ledgerRulesSet').addEventListener('click', (ev) => {
-    const b = ev.target.closest('button[data-remove-lr]');
-    if (!b) return;
-    lrEdit = lrEdit.filter((_, i) => i !== Number(b.dataset.removeLr)); showLrSet();
-  });
-  // Settings › Don't import: per bank, saved with Save.
-  let skipLists = { sbi: [], other: [] };
-  function showSkipWords() {
-    const list = skipLists[$('skipBank').value] || [];
-    $('skipWords').innerHTML = list.length
-      ? `<span>${list.length} on the list:</span>${list.map((w, i) => `<span class="rule">${esc(w)}<button type="button" data-remove-skipword="${i}" aria-label="Take ${esc(w)} off the list">×</button></span>`).join('')}`
-      : '<span>Nothing on the list for this bank yet.</span>';
-  }
-  function addSkipWords() {
-    const raw = $('skipNew').value.replace(/\s+/g, ' ').trim();
-    if (!raw) return;
-    // Commas or semicolons separate words; numbers separated by spaces only are taken one by one too.
-    let words = raw.split(/[,;]/).map((w) => w.trim()).filter(Boolean);
-    words = words.flatMap((w) => (/^\d+( \d+)+$/.test(w) ? w.split(' ') : [w]));
-    const b = $('skipBank').value; const list = skipLists[b];
-    const bad = words.filter((w) => w.length < 2 || /^0+$/.test(w));
-    const fresh = words.filter((w) => !bad.includes(w) && !list.some((x) => norm(x) === norm(w)));
-    const seen = new Set(); const add = fresh.filter((w) => !seen.has(norm(w)) && seen.add(norm(w)));
-    if (!add.length) { sayIn('settingsMessage', bad.length ? 'A word needs at least 2 characters, and a number cannot be only zeros.' : 'Already on the list.', 'bad'); return; }
-    skipLists[b] = [...add.reverse(), ...list];
-    $('skipNew').value = '';
-    showSkipWords();
-    sayIn('settingsMessage', `${add.length === 1 ? `"${add[0]}" added` : `${add.length} added`}. Press Save to keep ${add.length === 1 ? 'it' : 'them'}.`, 'ok');
-  }
-  $('skipAdd').addEventListener('click', addSkipWords);
-  $('skipNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSkipWords(); } });
-  $('skipBank').addEventListener('change', showSkipWords);
-  $('skipWords').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-remove-skipword]'); if (!b) return;
-    const k = $('skipBank').value;
-    skipLists[k] = skipLists[k].filter((_, i) => i !== Number(b.dataset.removeSkipword)); showSkipWords(); sayIn('settingsMessage', 'Removed. Press Save to keep the change.');
-  });
-  // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
-  let utrLabels = [];
-  // Settings › Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
-  let ibPairs = [];
-  const ibKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
-  // Each bank's own tick in Settings is the pair "its bank ledger → its (default) ledger" in the list below.
-  const ibOf = (b) => ({ bank: $(`${b}Ledger`).value.replace(/\s+/g, ' ').trim(), ledger: $(`${b}TargetLedger`).value.replace(/\s+/g, ' ').trim() });
-  const ibHas = (x) => ibPairs.some((p) => ibKey(p.bank) === ibKey(x.bank) && ibKey(p.ledger) === ibKey(x.ledger));
-  function showIbTicks() {
-    for (const b of ['sbi', 'other']) { const x = ibOf(b); const box = $(`${b}InterBank`); box.checked = !!(x.bank && x.ledger && ibHas(x)); box.disabled = !(x.bank && x.ledger); }
-  }
-  for (const b of ['sbi', 'other']) {
-    $(`${b}InterBank`).addEventListener('change', (e) => {
-      const x = ibOf(b);
+  $('bankSets').addEventListener('change', (e) => {
+    const node = e.target.closest('[data-bank-set]'); if (!node) return;
+    const id = node.dataset.bankSet;
+    if (e.target.matches('[data-r="kind"]')) showRuleValue(id);
+    if (e.target.matches('[data-f="InterBank"]')) {
+      const x = ibOf(id);
       if (!x.bank || !x.ledger) { e.target.checked = false; return; }
       if (e.target.checked && !ibHas(x)) ibPairs.push(x);
       if (!e.target.checked) ibPairs = ibPairs.filter((p) => !(ibKey(p.bank) === ibKey(x.bank) && ibKey(p.ledger) === ibKey(x.ledger)));
       showPairs(); sayIn('settingsMessage', 'Press Save to keep the change.');
-    });
-    for (const f of ['Ledger', 'TargetLedger']) $(`${b}${f}`).addEventListener('input', showIbTicks);
+    }
+  });
+  $('bankSets').addEventListener('input', (e) => {
+    const node = e.target.closest('[data-bank-set]'); if (!node) return;
+    const id = node.dataset.bankSet;
+    if (e.target.matches('[data-f="Ledger"], [data-f="TargetLedger"]')) showIbTicks();
+    if (e.target.matches('[data-f="Name"]')) { node.querySelector('.bank-set-head').textContent = clean(e.target.value) || 'Bank account'; showSetNav(); }
+  });
+  $('bankSets').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-r="match"], [data-r="value"]')) { e.preventDefault(); addRule(e.target.closest('[data-bank-set]').dataset.bankSet); }
+  });
+  // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
+  let utrLabels = [];
+  // Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
+  let ibPairs = [];
+  const ibKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  // Each bank's own tick in Settings is the pair "its bank ledger → its default ledger" in the list.
+  const ibOf = (b) => ({ bank: clean($(`${b}Ledger`).value), ledger: clean($(`${b}TargetLedger`).value) });
+  const ibHas = (x) => ibPairs.some((p) => ibKey(p.bank) === ibKey(x.bank) && ibKey(p.ledger) === ibKey(x.ledger));
+  function showIbTicks() {
+    for (const b of setBanks) { const x = ibOf(b.id); const box = $(`${b.id}InterBank`); box.checked = !!(x.bank && x.ledger && ibHas(x)); box.disabled = !(x.bank && x.ledger); }
   }
   function showPairs() {
     showIbTicks();
@@ -495,10 +636,10 @@
       : '<span>None yet.</span>';
   }
   function addPair() {
-    const bank = $('ibBank').value.replace(/\s+/g, ' ').trim(); const ledger = $('ibLedger').value.replace(/\s+/g, ' ').trim();
-    if (!bank || !ledger) { sayIn('settingsMessage', 'Type both the bank account and the ledger.', 'bad'); return; }
-    if (ibPairs.some((p) => ibKey(p.bank) === ibKey(bank) && ibKey(p.ledger) === ibKey(ledger))) { sayIn('settingsMessage', 'That pair is already listed.', 'bad'); return; }
-    ibPairs.push({ bank, ledger }); $('ibBank').value = ''; $('ibLedger').value = '';
+    const bk = clean($('ibBank').value); const ledger = clean($('ibLedger').value);
+    if (!bk || !ledger) { sayIn('settingsMessage', 'Type both the bank account and the ledger.', 'bad'); return; }
+    if (ibPairs.some((p) => ibKey(p.bank) === ibKey(bk) && ibKey(p.ledger) === ibKey(ledger))) { sayIn('settingsMessage', 'That pair is already listed.', 'bad'); return; }
+    ibPairs.push({ bank: bk, ledger }); $('ibBank').value = ''; $('ibLedger').value = '';
     showPairs(); sayIn('settingsMessage', 'Added. Press Save to keep it.');
   }
   $('ibAdd').addEventListener('click', addPair);
@@ -506,6 +647,58 @@
   $('interBankPairs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-remove-pair]'); if (!b) return;
     ibPairs = ibPairs.filter((_, i) => i !== Number(b.dataset.removePair)); showPairs(); sayIn('settingsMessage', 'Removed. Press Save to keep the change.');
+  });
+
+  // ---------- add or remove a bank account ----------
+  let addFrom = null;
+  function askNewBank() {
+    addFrom = document.activeElement;
+    $('newBankName').value = ''; $('newBankLedger').value = ''; sayIn('addBankMessage', '');
+    $('addBankDialog').showModal(); $('newBankName').focus();
+  }
+  $('addBankNav').addEventListener('click', askNewBank);
+  $('addBankCancel').addEventListener('click', () => $('addBankDialog').close());
+  $('addBankDialog').addEventListener('close', () => { if (addFrom && addFrom.focus && document.contains(addFrom)) addFrom.focus(); });
+  $('addBankForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = clean($('newBankName').value);
+    if (!name) { sayIn('addBankMessage', 'Type the name of the bank account.', 'bad'); return; }
+    try {
+      // Changes already made in Settings are kept first, so adding an account does not lose them.
+      if ($('settings').open) settings = await api.saveSettings(formValues());
+      const r = await api.addBank(name, clean($('newBankLedger').value));
+      $('addBankDialog').close();
+      settings = r.settings; showNav();
+      setPanel = `bank:${r.id}`;
+      if ($('settings').open) fill(settings); else openSettings(r.id);
+      sayIn('settingsMessage', `${name} added. Fill in its voucher type and default ledger, then press Save.`, 'ok');
+      const vt = $(`${r.id}VoucherType`); if (vt) vt.focus();
+    } catch (err) { sayIn('addBankMessage', err.message, 'bad'); }
+  });
+  let removing = '';
+  function askRemoveBank(id) {
+    const b = setBanks.find((x) => x.id === id); if (!b) return;
+    if (setBanks.length <= 1) { sayIn('settingsMessage', 'Keep at least one bank account.', 'bad'); return; }
+    removing = id;
+    const n = RULE_KINDS.reduce((t, k) => t + (ruleEdit[id][k.key] || []).length, 0);
+    $('removeBankTitle').textContent = `Remove ${clean($(`${id}Name`).value) || b.name}?`;
+    $('removeBankText').textContent = `Its settings and its ${n} rule(s) go. Its statements and checks saved for each date stay on this computer, and nothing changes in Tally. Your other changes in Settings are saved at the same time.`;
+    $('removeBankDialog').showModal(); $('removeBankCancel').focus();
+  }
+  $('removeBankCancel').addEventListener('click', () => $('removeBankDialog').close());
+  $('removeBankForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = removing; $('removeBankDialog').close();
+    if (!id) return;
+    try {
+      const name = clean($(`${id}Name`).value);
+      const wasShown = currentBank === id;
+      await api.saveSettings(formValues());
+      const s = await api.removeBank(id);
+      setPanel = 'tally'; fill(s);
+      if (wasShown && s.banks.length) { currentBank = ''; showView($('dailyView').hidden ? 'reco' : 'daily', s.banks[0].id); } else showNav();
+      sayIn('settingsMessage', `${name || 'The bank account'} was removed.`, 'ok');
+    } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
   const BUILT_IN_LABELS = ['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN'];
   function showUtrLabels() {
@@ -634,7 +827,7 @@
     const numbers = fixTicked();
     if (!fixPlan || !numbers.length) { $('fixMessage').textContent = 'Tick at least one receipt to fix.'; return; }
     const total = fixPlan.fixable.filter((r) => numbers.includes(String(r.number))).reduce((t, r) => t + r.amount, 0);
-    $('fixConfirmText').textContent = `This changes ${numbers.length} voucher(s), ${money(total)} in all, in the Tally company ${fixPlan.company}: the bank details of each become Inter Bank Transfer by ${fixPlan.bank === 'other' ? 'RTGS where its narration says RTGS, else NEFT' : 'NEFT'}, with its Cr ledger as payment favouring and bank party. Nothing else on them changes. Fix them?`;
+    $('fixConfirmText').textContent = `This changes ${numbers.length} voucher(s), ${money(total)} in all, in the Tally company ${fixPlan.company}: the bank details of each become Inter Bank Transfer by RTGS where its narration says RTGS, else NEFT, with its Cr ledger as payment favouring and bank party. Nothing else on them changes. Fix them?`;
     $('fixConfirm').hidden = false; $('fixYes').focus();
   });
   $('fixNo').addEventListener('click', () => { fixHide(); $('fixMessage').textContent = 'Nothing was changed.'; });
@@ -655,12 +848,24 @@
     finally { $('fixYes').disabled = false; }
   });
 
-  $('openSettings').addEventListener('click', () => { opener = document.activeElement; sayIn('settingsMessage', ''); fill(settings); if (!$('diagType').value) $('diagType').value = (settings && (settings[`${bank()}VoucherType`] || settings.sbiVoucherType)) || '';  $('fixBank').value = bank(); $('skipBank').value = bank(); showSkipWords(); if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value; $('settings').showModal(); if (bank() === 'other') { $('otherSettings').scrollIntoView({ block: 'start' }); $('otherName').focus({ preventScroll: true }); } else $('host').focus(); });
+  function openSettings(panel) {
+    opener = document.activeElement; sayIn('settingsMessage', '');
+    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix'].includes(panel) ? panel : `bank:${panel}`;
+    fill(settings);
+    if (!$('diagType').value) $('diagType').value = (settings && settings[`${bank()}VoucherType`]) || '';
+    if (bankById(bank())) $('fixBank').value = bank();
+    if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value;
+    $('settings').showModal();
+    const first = document.querySelector(`#settings .set-panel[data-panel="${CSS.escape(setPanel)}"] input`);
+    (first || $('host')).focus();
+  }
+  $('openSettings').addEventListener('click', () => openSettings(bankById(bank()) && missingFor(bank()).length ? bank() : setPanel));
+  $('settingsX').addEventListener('click', () => $('settings').close());
   $('settings').addEventListener('close', () => { if (opener && opener.focus) opener.focus(); });
   $('closeSettings').addEventListener('click', () => $('settings').close());
   $('settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) { day = await api.openDay(working); showPage(); } } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
+    try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) { day = await api.openDay(working); showPage(); } else showSetupNote(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
   $('testTally').addEventListener('click', () => busy(async () => {
     sayIn('settingsMessage', 'Asking Tally…');
@@ -1041,13 +1246,14 @@
     if (tab === 'otherDates') result.otherDates = entry().statement.credits.filter((c) => c.date !== working_);
     tabs.forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
     const list = tab === 'report' || tab === 'tallyOnly' ? result[tab] : result[tab].filter(matches);
-    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
+    const postedFlag = (c) => (c.postedAs ? ` <span class="flag posted" title="This app posted this line; Tally did not show the voucher on the last check">Posted as ${esc(c.postedAs)}</span>` : c.postedByApp ? ' <span class="flag posted ok">Posted from this app</span>' : '');
+    const bankCells = (c) => `<td>${dmy(c.date)}</td><td class="desc">${highlight(c.description)}${postedFlag(c)}</td>${refCell(c)}${branchCell(c)}<td>${c.utr ? esc(c.utr) : '<span class="warn">none</span>'}</td><td class="num">${money(c.amount)}</td>`;
     const bankHead = '<th>Date</th><th>Description</th><th>Ref No.</th><th>Branch</th><th>UTR</th><th class="num">Credit</th>';
     const ledgerHead = perEntry() ? '<th>Cr ledger</th>' : '';
     let head; let body;
     if (tab === 'report') {
       head = '<th>Tally voucher</th><th>Party</th><th>UTR</th><th class="num">Tally amount</th><th class="num">Statement amount</th><th class="num">Difference</th><th>Result</th>';
-      body = list.map((x) => `<tr class="${x.ok ? '' : 'offdate'}"><td>${esc(vch(x))}</td><td>${esc(x.parties.join('; '))}</td><td>${x.tallyUtr ? esc(x.tallyUtr) : '<span class="warn">none</span>'}</td><td class="num">${money(x.tallyAmount)}</td><td class="num">${x.statementAmount == null ? '–' : money(x.statementAmount)}</td><td class="num">${x.difference == null ? '–' : money(x.difference)}</td><td>${esc(x.result)}</td></tr>`);
+      body = list.map((x) => `<tr class="${x.ok ? '' : 'bad-row'}"><td>${esc(vch(x))}</td><td>${esc(x.parties.join('; '))}</td><td>${x.tallyUtr ? esc(x.tallyUtr) : '<span class="warn">none</span>'}</td><td class="num">${money(x.tallyAmount)}</td><td class="num">${x.statementAmount == null ? '–' : money(x.statementAmount)}</td><td class="num">${x.difference == null ? '–' : money(x.difference)}</td><td class="result">${esc(x.result)}</td></tr>`);
     } else if (tab === 'notEntered') { head = `${bankHead}<th>Transaction type</th>${ledgerHead}<th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}<td>${esc(c.hint)}</td></tr>`); }
     else if (tab === 'toCheck') { head = `${bankHead}<th>Transaction type</th>${ledgerHead}<th>Why</th><th>Note</th>`; body = list.map((c) => `<tr>${bankCells(c)}${typeCell(c)}${perEntry() ? ledgerCell(c) : ''}<td>${esc(c.reason)}</td><td>${esc(c.hint)}</td></tr>`); }
     else if (tab === 'skipped') { head = `${bankHead}<th>Word on the list</th><th>Would have been</th>`; body = list.map((c) => `<tr>${bankCells(c)}<td>${esc(c.skipWord)}</td><td>${c.from === 'toCheck' ? 'To check' : 'Not entered (to import)'}</td></tr>`); }
@@ -1062,25 +1268,27 @@
   function showView(v, b = currentBank) {
     $('dailyView').hidden = v !== 'daily';
     $('recoView').hidden = v !== 'reco';
+    $('workingBar').hidden = v !== 'daily';
+    $('viewEyebrow').textContent = v === 'reco' ? 'Report · read only' : 'Daily check';
     if (v === 'daily' && b !== currentBank) {
       currentBank = b; search = ''; tab = 'report';
       $('search').value = ''; $('searchLedger').value = ''; $('searchType').value = '';
-      say(''); if (working) showPage();
+      say('');
     }
-    [['navDaily', 'daily', 'sbi'], ['navOther', 'daily', 'other'], ['navReco', 'reco', '']].forEach(([id, name, nb]) => {
-      const el = $(id); const on = name === v && (!nb || nb === currentBank);
-      el.classList.toggle('current', on);
-      if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
-    });
+    if (v === 'daily') { $('bankTitle').textContent = bankLabel(); if (working) showPage(); else showSetupNote(); }
+    else $('bankTitle').textContent = 'Bank reconciliation';
+    showNav();
+    $('navReco').classList.toggle('current', v === 'reco');
+    if (v === 'reco') { $('navReco').setAttribute('aria-current', 'page'); if (bankById(currentBank)) $('recoBank').value = currentBank; } else $('navReco').removeAttribute('aria-current');
     if (v === 'reco') openReco();
   }
-  $('navDaily').addEventListener('click', () => showView('daily', 'sbi'));
-  $('navOther').addEventListener('click', () => showView('daily', 'other'));
   $('navReco').addEventListener('click', () => showView('reco'));
+  // Step 03 takes the eye to the search and its boxes.
+  $('goSort').addEventListener('click', () => { $('filterBar').scrollIntoView({ block: 'start' }); $('search').focus({ preventScroll: true }); });
 
   // ---------- bank reconciliation (read only toward Tally) ----------
   const rbank = () => $('recoBank').value;
-  const recoBankLabel = () => (rbank() === 'other' ? (settings && settings.otherName) || 'other bank' : 'SBI');
+  const recoBankLabel = () => (bankById(rbank()) || { name: 'Bank' }).name;
   let periodKey = ''; let picked = '';
   // A new statement (or another bank) resets the period: the statement's own dates, at most 31 days, else the last result's.
   function setPeriod() {
@@ -1321,7 +1529,9 @@
     showNav();
     $('recoFrom').value = today; $('recoTo').value = today;
     refreshButtons();
-    if (!s.sbiLedger && !s.otherLedger) say('Set the Tally bank ledger for each bank in Settings before you check with Tally.');
+    currentBank = (s.banks && s.banks[0] && s.banks[0].id) || 'sbi';
+    showView('daily', currentBank);
+    document.body.classList.remove('booting');
     askDate(true);
-  }).catch((err) => say(err.message, 'bad'));
+  }).catch((err) => { document.body.classList.remove('booting'); say(err.message, 'bad'); });
 })();

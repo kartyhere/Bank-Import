@@ -23,9 +23,20 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 ## Map
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
-- `src/style.css` Day and Night themes as CSS variables on `html[data-theme]` (Day default; the choice is kept in
-  localStorage `brc-theme` by `renderer.js`); check both themes after any style change; Poppins woff2 files bundled in `src/fonts/` (SIL OFL, `src/fonts/OFL.txt`); CSP
-  `font-src 'self'`, never load fonts from the web.
+- `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`
+  dark (default) and light, square hairline blocks, Inter/Archivo/Geist Mono woff2 in `src/fonts/` (SIL OFL,
+  `src/fonts/OFL.txt`; never load fonts from the web). The light theme adds dark sidebar, top bar, table headers and
+  section bands (karty, 19 Dec 2026: light was too white). The choice is kept in localStorage `brc-theme` (old
+  day/night values map to light/dark); one toggle `#themeToggle` in the top bar. Check both themes after any style change.
+- Bank accounts (0.18.0, karty 19 Dec 2026): `settings.banks` [{id, name}] (`cleanBanks`, `newBankId`, max 12); ids
+  'sbi' and 'other' for the first two, `bankN` later. Every per-bank setting is `${id}Field` (`BANK_TEXT`: Ledger,
+  VoucherType, LastSerial, TargetLedger, TransactionType; plus NarrationAmount, TypeRules, RefRules, BranchRules,
+  SkipWords, LedgerRules). A removed bank's keys are dropped by `cleanSettings`; its day pages stay. IPC `bank:add`,
+  `bank:remove`; main's `bankOf` refuses an id not in settings. Every bank posts with a ledger per line
+  (`importSettings` `perEntry: true`). Settings is one dialog with `#setNav` and a panel per bank made from
+  `#bankSetTemplate` (ids `${id}Ledger`...), rules staged in `ruleEdit` until Save.
+- Lines the app posted (`day.banks[b].posted`) are cleared by `matchCredits(..., { posted, keyOf })` when Tally has the
+  voucher number they were given; otherwise they carry `postedAs`. `plan` still leaves posted lines out on its own.
 - Logo: `build/logo.svg` (the same mark is inline in `src/index.html`, coloured by theme); `build/icon.ico` is the
   Windows icon (package.json build.win.icon), rebuilt with `scripts/render-logo.cjs` then `scripts/make-ico.py`.
 - `src/days.cjs` one page per working date (`<userData>/days/<date>.json`), date check.

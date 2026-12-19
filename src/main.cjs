@@ -46,8 +46,14 @@ function countingTally(phase, total) {
     return r;
   };
 }
-const ledgerFor = (s, bank) => (bank === 'other' ? s.otherLedger : s.sbiLedger);
-const bankName = (s, bank) => (bank === 'other' ? s.otherName : 'SBI');
+const ledgerFor = (s, bank) => s[`${bank}Ledger`] || '';
+const bankName = (s, bank) => Tally.bankNameOf(s, bank) || 'Bank';
+// A bank account the page names must be one of the accounts in Settings.
+function bankOf(bank) {
+  const b = Days.checkBank(bank);
+  if (!Tally.bankIds(loadSettings()).includes(b)) throw new Error('That bank account is not in Settings any more.');
+  return b;
+}
 
 // Only the main window may call; errors go back as plain messages.
 function handle(channel, fn) {
@@ -59,6 +65,24 @@ function handle(channel, fn) {
 
 handle('settings:get', () => loadSettings());
 handle('settings:save', (input) => saveSettings(input));
+// A new bank account, with its name and Tally bank ledger; its other settings are filled in on its own section.
+handle('bank:add', (name, ledger) => {
+  const s = loadSettings();
+  const title = String(name ?? '').replace(/\s+/g, ' ').trim();
+  if (!title) throw new Error('Type the name of the bank account.');
+  if (s.banks.length >= Tally.MAX_BANKS) throw new Error(`The app keeps at most ${Tally.MAX_BANKS} bank accounts.`);
+  if (s.banks.some((b) => b.name.toUpperCase() === title.toUpperCase())) throw new Error(`There is already a bank account called "${title}".`);
+  const id = Tally.newBankId(s.banks);
+  const saved = saveSettings({ banks: [...s.banks, { id, name: title }], [`${id}Ledger`]: ledger, [`${id}NarrationAmount`]: true });
+  return { id, settings: saved };
+});
+// Takes a bank account and its settings out of the app. Its pages on each date stay on this computer, unused.
+handle('bank:remove', (id) => {
+  const s = loadSettings();
+  if (!s.banks.some((b) => b.id === id)) throw new Error('That bank account is not in Settings.');
+  if (s.banks.length <= 1) throw new Error('Keep at least one bank account.');
+  return saveSettings({ banks: s.banks.filter((b) => b.id !== id) });
+});
 // Settings › UTR search: what the search finds in a narration typed in, with the labels on screen (nothing is saved).
 handle('utr:try', (narration, utr, labels) => {
   loadSettings();
@@ -78,7 +102,8 @@ function withSkip(day) {
   for (const [b, e] of Object.entries(day.banks || {})) {
     if (!e || !e.result || !Array.isArray(e.result.notEntered)) continue;
     e.result = applySkip(e.result, skipWordsFor(s, b));
-    for (const k of ['notEntered', 'toCheck']) e.result[k] = (e.result[k] || []).map((c) => ({ ...c, key: Post.creditKey(c) }));
+    const posted = e.posted || {};
+    for (const k of ['notEntered', 'toCheck']) e.result[k] = (e.result[k] || []).map((c) => { const key = Post.creditKey(c); return { ...c, key, postedAs: posted[key] ? (posted[key].number || 'a number from Tally') : c.postedAs }; });
   }
   return day;
 }
@@ -98,7 +123,7 @@ handle('statement:open', async (date, bank) => {
   const file = pick.filePaths[0];
   if (fs.statSync(file).size > MAX_FILE) throw new Error('That file is larger than 25 MB. Open one day\'s statement.');
   const statement = { fileName: path.basename(file), openedAt: new Date().toISOString(), ...readStatement(fs.readFileSync(file), file, { date }) };
-  return days().setStatement(date, Days.checkBank(bank), statement);
+  return days().setStatement(date, bankOf(bank), statement);
 });
 
 // The last entry by serial number for the bank's voucher type (any ledger, as Tally's Statistics lists the type):
@@ -114,7 +139,7 @@ async function lastFor(s, b, fetched, date) {
 
 handle('statement:check', async (date, bank) => {
   Days.checkDate(date);
-  const b = Days.checkBank(bank);
+  const b = bankOf(bank);
   const day = days().load(date);
   const entry = day.banks[b];
   const s0 = loadSettings();
@@ -135,7 +160,7 @@ handle('statement:check', async (date, bank) => {
   const fetched = await Tally.fetchReceipts(s, ledger, [date], { tally: countingTally('check', 3) });
   const last = await lastFor(s, b, fetched, date);
   progress('check', 2, 3, 'Matching the statement with Tally…');
-  const result = { ...matchCredits(credits, fetched.receipts, { skipWords: skipWordsFor(s, b) }), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
+  const result = { ...matchCredits(credits, fetched.receipts, { skipWords: skipWordsFor(s, b), posted: entry.posted || {}, keyOf: Post.creditKey }), lastEntry: last, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() };
   const saved = days().setResult(date, b, result);
   progress('check', 3, 3, 'Done');
   return withSkip(saved);
@@ -143,10 +168,10 @@ handle('statement:check', async (date, bank) => {
 
 handle('result:save', async (date, bank) => {
   Days.checkDate(date);
-  const entry = days().load(date).banks[Days.checkBank(bank)];
+  const entry = days().load(date).banks[bankOf(bank)];
   if (!entry || !entry.result) throw new Error('Check with Tally first.');
   if (!entry.statement) throw new Error('Upload the statement first; then the check can be saved as Excel.');
-  const r = applySkip(entry.result, skipWordsFor(loadSettings(), Days.checkBank(bank)));
+  const r = applySkip(entry.result, skipWordsFor(loadSettings(), bankOf(bank)));
   const pick = await dialog.showSaveDialog(win, {
     title: 'Save the check as Excel',
     defaultPath: `Bank receipt check ${r.bank} ${date}.xlsx`,
@@ -161,7 +186,7 @@ handle('result:save', async (date, bank) => {
 // Tally afresh, so lines entered in Tally meanwhile drop out, and lines posted before are never offered again.
 function dayEntry(date, bank) {
   Days.checkDate(date);
-  const entry = days().load(date).banks[Days.checkBank(bank)];
+  const entry = days().load(date).banks[bankOf(bank)];
   if (!entry || !entry.statement) throw new Error('Open the statement for this date first.');
   return entry;
 }
@@ -179,7 +204,7 @@ const publicPlan = (p, s) => ({
 handle('post:preview', async (date, bank) => {
   const entry = dayEntry(date, bank);
   const s = loadSettings();
-  const p = await Post.plan(s, Days.checkBank(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {} });
+  const p = await Post.plan(s, bankOf(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {} });
   return publicPlan(p, s);
 });
 
@@ -191,7 +216,7 @@ handle('post:run', async (...args) => {
   try { return await postRun(...args); } finally { postingNow = false; }
 });
 async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLedgers, expectTypes) {
-  const b = Days.checkBank(bank);
+  const b = bankOf(bank);
   const entry = dayEntry(date, b);
   if (!Array.isArray(keys) || !keys.length) throw new Error('Tick at least one entry to post.');
   let s = loadSettings();
@@ -238,7 +263,7 @@ async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLe
     const credits = entry.statement.credits.filter((c) => c.date === date);
     let lastAfter = null;
     try { lastAfter = Post.publicLast(await Post.lastEntry(rs, p.voucherType, date, { pasted: Post.importSettings(loadSettings(), b).lastSerial, today: Days.today() })); } catch (e) { lastAfter = { found: false, error: e.message }; }
-    days().setResult(date, b, { ...matchCredits(credits, receipts, { skipWords: skipWordsFor(loadSettings(), b) }), lastEntry: lastAfter, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
+    days().setResult(date, b, { ...matchCredits(credits, receipts, { skipWords: skipWordsFor(loadSettings(), b), posted: days().load(date).banks[b].posted || {}, keyOf: Post.creditKey }), lastEntry: lastAfter, ledger: fetched.ledger, bank: bankName(s, b), method: fetched.method, checkedAt: new Date().toISOString() });
   } catch (error) { readError = String(error && error.message || error); }
   const landed = Post.landed(run.done, receipts);
   progress('post', wanted.length + 1, wanted.length + 1, `${run.done.length} posted, ${landed.filter((l) => l.landed).length} found in Tally`);
@@ -277,7 +302,7 @@ handle('reco:openStatement', async (bank) => {
   return saveReco(bank, { statement, result: null });
 });
 handle('reco:run', async (bank, from, to) => {
-  const b = Days.checkBank(bank);
+  const b = bankOf(bank);
   const data = loadReco(b);
   if (!data.statement) throw new Error('Open the bank statement first.');
   const dates = Reco.periodDays(from, to);
@@ -307,11 +332,11 @@ const publicFix = (p) => ({
   fixable: p.fixable.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, transactionType: r.now.transactionType, ledger: r.targetLedger || p.targetLedger })),
   byHand: p.byHand.map((r) => ({ number: r.number, amount: r.amount, narration: r.narration, why: r.why })), right: p.right.length
 });
-handle('fix:read', async (day, bank) => publicFix(await Fix.plan(loadSettings(), Days.checkBank(bank), String(day || ''))));
+handle('fix:read', async (day, bank) => publicFix(await Fix.plan(loadSettings(), bankOf(bank), String(day || ''))));
 handle('fix:run', async (day, bank, numbers, company) => {
   if (!Array.isArray(numbers) || !numbers.length) throw new Error('Tick at least one receipt to fix.');
   const s = loadSettings();
-  const p = await Fix.plan(s, Days.checkBank(bank), String(day || ''));
+  const p = await Fix.plan(s, bankOf(bank), String(day || ''));
   if (company && Tally.ledgerKey(company) !== Tally.ledgerKey(p.company)) throw new Error(`Tally now has "${p.company}" open, not "${company}". Nothing was changed. Find the receipts again.`);
   const wanted = numbers.map(String);
   const gone = wanted.filter((n) => !p.fixable.some((r) => String(r.number) === n));
@@ -348,7 +373,7 @@ function createWindow() {
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     title: `Bank Receipt Check ${app.getVersion()}`,
     autoHideMenuBar: true,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#121316',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });

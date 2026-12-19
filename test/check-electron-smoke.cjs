@@ -99,13 +99,14 @@ tally.listen(0, '127.0.0.1', () => {
       if (!(await js(`document.getElementById('dateDialog').open`))) return fail('date not asked at start');
       await js(`document.getElementById('dateInput').value = '2026-12-10'; document.getElementById('dateForm').requestSubmit()`);
       await wait(600);
-      // Theme: Day by default; Night and back switch it and are remembered.
-      const th0 = await js(`document.documentElement.dataset.theme + ' ' + document.querySelector('[data-theme-pick="day"]').getAttribute('aria-pressed')`);
-      if (th0 !== 'day true') return fail(`default theme ${th0}`);
-      await js(`document.querySelector('[data-theme-pick="night"]').click()`);
+      // Theme: dark by default; the toggle switches to light and back, and the choice is remembered.
+      const th0 = await js(`document.documentElement.dataset.theme + ' ' + getComputedStyle(document.body).backgroundColor`);
+      if (th0 !== 'dark rgb(18, 19, 22)') return fail(`default theme ${th0}`);
+      await js(`document.getElementById('themeToggle').click()`);
       const th1 = await js(`document.documentElement.dataset.theme + ' ' + localStorage.getItem('brc-theme') + ' ' + getComputedStyle(document.body).backgroundColor`);
-      if (!/^night night rgb\(11, 11, 13\)/.test(th1)) return fail(`night theme ${th1}`);
-      await js(`document.querySelector('[data-theme-pick="${process.env.THEME === 'night' ? 'night' : 'day'}"]').click()`);
+      if (!/^light light rgb\(228, 227, 223\)/.test(th1)) return fail(`light theme ${th1}`);
+      const wantTheme = /^(night|dark)$/.test(process.env.THEME || '') ? 'dark' : 'light';
+      if (wantTheme === 'dark') await js(`document.getElementById('themeToggle').click()`);
       const head = await js(`document.getElementById('workingDate').textContent`);
       if (!/10\/12\/2026/.test(head)) return fail(`working date shows ${head}`);
       // Settings › UTR search: add a label, try a narration, save.
@@ -195,9 +196,9 @@ tally.listen(0, '127.0.0.1', () => {
       if (!XLSX.read(fs.readFileSync(out), { type: 'buffer' }).SheetNames.includes('Skipped')) return fail('no Skipped sheet');
       // Settings shows the list for the bank on screen.
       await js(`document.getElementById('openSettings').click()`); await wait(300);
-      const inSettings = await js(`document.getElementById('skipWords').textContent`);
-      if (!/1 on the list/.test(inSettings) || !/cash dep/.test(inSettings)) return fail(`settings list ${inSettings}`);
-      if (process.env.SHOT_SKIPSET) { await js(`document.getElementById('skipWords').scrollIntoView({ block: 'center' })`); await wait(300); fs.writeFileSync(process.env.SHOT_SKIPSET, (await wc.capturePage()).toPNG()); }
+      const inSettings = await js(`(document.querySelector('#sbiSettings').hidden ? 'hidden ' : '') + document.querySelector('#sbiSettings .rule-lists').textContent`);
+      if (!/Don't import 1"cash dep"/.test(inSettings)) return fail(`settings list ${inSettings}`);
+      if (process.env.SHOT_SKIPSET) { await js(`document.querySelector('#sbiSettings .rule-lists').scrollIntoView({ block: 'center' })`); await wait(300); fs.writeFileSync(process.env.SHOT_SKIPSET, (await wc.capturePage()).toPNG()); }
       await js(`document.getElementById('settings').close()`);
       await js(`document.querySelector('[data-remove-skip]').click()`); await wait(800);
       const unskipped = await js(`document.querySelector('[data-count="toCheck"]').textContent + ' ' + document.getElementById('skippedTab').hidden`);
@@ -206,7 +207,7 @@ tally.listen(0, '127.0.0.1', () => {
       await js(`document.querySelector('[data-tab="report"]').click()`);
       // The date's page is kept: change to the 11th (empty), then back to the 10th with the arrow.
       // The sidebar has the sections, not a list of dates.
-      if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 3 || !/10\\/12\\/2026/.test(document.getElementById('navDailyDate').textContent)`)) return fail('sidebar still lists dates');
+      if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 3 || !/10\\/12\\/2026/.test(document.querySelector('#nav-sbi small').textContent)`)) return fail('sidebar still lists dates');
       await js(`document.getElementById('nextDay').click()`);
       await wait(600);
       const empty = await js(`document.querySelector('#table .empty') ? 1 : 0`);
@@ -380,7 +381,7 @@ tally.listen(0, '127.0.0.1', () => {
         const went = await js(`(() => { const p = document.getElementById('recoView').getBoundingClientRect(); const b = document.getElementById('recoBar').getBoundingClientRect(); const s = document.getElementById('recoSplit').getBoundingClientRect(); const sum = document.getElementById('recoSummary').getBoundingClientRect(); return { bar: Math.round(b.top - p.top), splitEnd: Math.round(p.bottom - s.bottom), summaryGone: sum.bottom <= p.top + 1 }; })()`);
         if (went.bar < 0 || went.bar > 30 || went.splitEnd < 0 || !went.summaryGone) return fail(`go to entries ${JSON.stringify(went)}`);
         await js(`document.getElementById('recoFocus').click()`); await wait(150);
-        const focus = await js(`(() => { const p = document.getElementById('recoView'); return [getComputedStyle(document.getElementById('recoSummary')).display, getComputedStyle(p.querySelector('section.steps')).display, document.getElementById('recoFocus').textContent, document.getElementById('recoGoEntries').hidden, p.scrollHeight <= p.clientHeight + 140].join('|'); })()`);
+        const focus = await js(`(() => { const p = document.getElementById('recoView'); return [getComputedStyle(document.getElementById('recoSummary')).display, getComputedStyle(p.querySelector('.reco-tools')).display, document.getElementById('recoFocus').textContent, document.getElementById('recoGoEntries').hidden, p.scrollHeight <= p.clientHeight + 140].join('|'); })()`);
         if (focus !== 'none|none|Show summary|true|true') return fail(`hide summary ${focus}`);
         if (process.env.SHOT_FOCUS) fs.writeFileSync(process.env.SHOT_FOCUS, (await wc.capturePage()).toPNG());
         await js(`document.getElementById('recoFocus').click()`); await wait(150);
@@ -403,15 +404,15 @@ tally.listen(0, '127.0.0.1', () => {
       if (!diffRow || diffRow[3] !== -358) return fail(`reco workbook difference ${JSON.stringify(diffRow)}`);
       if (recoSheet.some((r) => /balance/i.test(String(r[0] || '')))) return fail('reco workbook still has balance rows');
       if (requests.filter((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b)).length !== writesBefore) return fail('reconciliation wrote to Tally');
-      await js(`document.getElementById('navDaily').click()`);
+      await js(`document.getElementById('nav-sbi').click()`);
       if (await js(`document.getElementById('dailyView').hidden || !document.getElementById('recoView').hidden`)) return fail('back to Daily check');
       // ---------- Second bank: its own section, a ledger per line, bill-wise ledgers On Account ----------
       {
-        if (await js(`document.getElementById('bankTitle').textContent !== 'SBI' || !!document.getElementById('bank') || !document.getElementById('ledgerTools').hidden`)) return fail('SBI section shows the ledger tools');
+        if (await js(`document.getElementById('bankTitle').textContent !== 'SBI' || !!document.getElementById('bank') || document.getElementById('ledgerTools').hidden`)) return fail('SBI section has no ledger tools');
         await js(`(() => { document.getElementById('openSettings').click(); const f = { otherName: 'Axis Test Bank', otherLedger: 'Axis Test', otherVoucherType: 'Receipt', otherLastSerial: 'RCT/0050', otherTargetLedger: 'Test Receipts', otherTransactionType: 'e-Fund Transfer' }; for (const [k, v] of Object.entries(f)) document.getElementById(k).value = v; document.getElementById('settingsForm').requestSubmit(); })()`);
         await wait(800);
-        await js(`document.getElementById('navOther').click()`); await wait(400);
-        const sec = await js(`[document.getElementById('bankTitle').textContent, document.getElementById('navOther').getAttribute('aria-current'), document.getElementById('navDaily').getAttribute('aria-current'), /10\\/12\\/2026/.test(document.getElementById('navOtherDate').textContent), document.getElementById('navOtherName').textContent].join('|')`);
+        await js(`document.getElementById('nav-other').click()`); await wait(400);
+        const sec = await js(`[document.getElementById('bankTitle').textContent, document.getElementById('nav-other').getAttribute('aria-current'), document.getElementById('nav-sbi').getAttribute('aria-current'), /10\\/12\\/2026/.test(document.querySelector('#nav-other small').textContent), document.querySelector('#nav-other .nav-text').firstChild.textContent].join('|')`);
         if (sec !== 'Axis Test Bank|page||true|Axis Test Bank') return fail(`second bank section ${sec}`);
         openFile = stmt;
         await js(`document.getElementById('openStatement').click()`); await wait(800);
@@ -420,7 +421,7 @@ tally.listen(0, '127.0.0.1', () => {
         await js(`document.getElementById('applyLedger').click()`); await wait(600);
         await js(`(() => { const q = document.getElementById('search'); q.value = ''; q.dispatchEvent(new Event('input')); })()`);
         const lcells = await js(`(async () => [...document.querySelectorAll('#table tbody td.lcell')].map((t) => t.textContent).join(',') + ' ' + JSON.stringify((await window.brc.getSettings()).otherLedgerRules) + ' ' + (await window.brc.getSettings()).sbiLedgerRules)()`);
-        if (lcells !== 'Test Customer,Test Receipts,Test Receipts,Test Receipts [{"match":"test one","ledger":"Test Customer"}] undefined') return fail(`ledger column ${lcells}`);
+        if (lcells !== 'Test Customer,Test Receipts,Test Receipts,Test Receipts [{"match":"test one","ledger":"Test Customer"}] ') return fail(`ledger column ${lcells}`);
         await js(`document.getElementById('check').click()`); await wait(1200);
         if (process.env.SHOT_OTHER) fs.writeFileSync(process.env.SHOT_OTHER, (await wc.capturePage()).toPNG());
         const t0 = Date.now();
@@ -479,17 +480,43 @@ tally.listen(0, '127.0.0.1', () => {
         if (tableH < 420) return fail(`table height ${tableH}`);
         // Settings: one section per bank; the second bank's ledger rules are listed there and can be added.
         await js(`document.getElementById('openSettings').click()`); await wait(300);
-        const setUi = await js(`[document.getElementById('otherImportHead').textContent, document.getElementById('ledgerRulesSet').textContent, !!document.querySelector('#sbiSettings #sbiTargetLedger'), !!document.querySelector('#otherSettings #otherTargetLedger')].join('|')`);
-        if (setUi !== 'Axis Test Bank|"test one" → Test Customer×|true|true') return fail(`settings per bank ${setUi}`);
+        const setUi = await js(`[document.getElementById('otherSetHead').textContent, document.querySelector('#otherSettings .rule-list').textContent, !!document.querySelector('#sbiSettings #sbiTargetLedger'), !!document.querySelector('#otherSettings #otherTargetLedger')].join('|')`);
+        if (setUi !== 'Axis Test Bank|Send to ledger 1"test one" → Test Customer×|true|true') return fail(`settings per bank ${setUi}`);
         if (process.env.SHOT_BANKSET) fs.writeFileSync(process.env.SHOT_BANKSET, (await wc.capturePage()).toPNG());
         // Each bank's own Inter Bank tick is the pair "bank ledger → default ledger" in the shared list.
         const ibTick = await js(`(() => { const t = document.getElementById('otherInterBank'); const was = t.checked; t.click(); const on = document.getElementById('interBankPairs').textContent; t.click(); return [was, /Axis Test → Test Receipts/.test(on), /Axis Test → Test Receipts/.test(document.getElementById('interBankPairs').textContent), t.checked].join('|'); })()`);
         if (ibTick !== 'false|true|false|false') return fail(`bank inter bank tick ${ibTick}`);
-        await js(`(() => { document.getElementById('lrMatch').value = 'test two'; document.getElementById('lrLedger').value = 'Test Holding'; document.getElementById('lrAdd').click(); document.getElementById('settingsForm').requestSubmit(); })()`); await wait(600);
+        await js(`(() => { const b = document.getElementById('otherSettings'); b.querySelector('[data-r="kind"]').value = 'LedgerRules'; b.querySelector('[data-r="match"]').value = 'test two'; b.querySelector('[data-r="value"]').value = 'Test Holding'; b.querySelector('[data-r="add"]').click(); document.getElementById('settingsForm').requestSubmit(); })()`); await wait(600);
         const lrSaved = await js(`window.brc.getSettings().then((s) => s.otherLedgerRules.map((r) => r.match + '=' + r.ledger).join(','))`);
         if (lrSaved !== 'test two=Test Holding,test one=Test Customer') return fail(`settings ledger rules ${lrSaved}`);
-        await js(`document.getElementById('navDaily').click()`); await wait(300);
-        if (await js(`document.getElementById('bankTitle').textContent !== 'SBI' || !!document.querySelector('#table td.lcell')`)) return fail('back to SBI');
+        await js(`document.getElementById('nav-sbi').click()`); await wait(300);
+        if (await js(`document.getElementById('bankTitle').textContent !== 'SBI' || document.getElementById('nav-sbi').getAttribute('aria-current') !== 'page'`)) return fail('back to SBI');
+      }
+      // ---------- A bank account added from the sidebar: its own section and settings, then removed ----------
+      {
+        await js(`document.getElementById('addBankNav').click()`); await wait(200);
+        await js(`(() => { document.getElementById('newBankName').value = 'Test New Bank'; document.getElementById('newBankLedger').value = 'Test Bank'; document.getElementById('addBankForm').requestSubmit(); })()`); await wait(800);
+        const added = await js(`(async () => { const s = await window.brc.getSettings(); return [s.banks.map((b) => b.id + '=' + b.name).join(','), s.bank1Ledger, document.getElementById('settings').open, !document.querySelector('#bank1Settings').hidden, !!document.getElementById('nav-bank1')].join('|'); })()`);
+        if (added !== 'sbi=SBI,other=Axis Test Bank,bank1=Test New Bank|Test Bank|true|true|true') return fail(`bank added ${added}`);
+        if (process.env.SHOT_NEWBANK) fs.writeFileSync(process.env.SHOT_NEWBANK, (await wc.capturePage()).toPNG());
+        await js(`(() => { document.getElementById('bank1VoucherType').value = 'Receipt'; document.getElementById('bank1TargetLedger').value = 'Test Receipts'; const b = document.getElementById('bank1Settings'); b.querySelector('[data-r="kind"]').value = 'RefRules'; b.querySelector('[data-r="kind"]').dispatchEvent(new Event('change', { bubbles: true })); b.querySelector('[data-r="match"]').value = 'test two'; b.querySelector('[data-r="add"]').click(); document.getElementById('settingsForm').requestSubmit(); })()`); await wait(700);
+        const kept = await js(`window.brc.getSettings().then((s) => [s.bank1VoucherType, s.bank1TargetLedger, s.bank1RefRules.join(','), (s.sbiRefRules || []).join(',')].join('|'))`);
+        if (kept !== 'Receipt|Test Receipts|test two|test two') return fail(`new bank settings ${kept}`);
+        await js(`document.getElementById('nav-bank1').click()`); await wait(400);
+        const page = await js(`[document.getElementById('bankTitle').textContent, document.getElementById('setupNote').hidden, document.getElementById('nav-bank1').getAttribute('aria-current')].join('|')`);
+        if (page !== 'Test New Bank|true|page') return fail(`new bank page ${page}`);
+        openFile = stmt;
+        await js(`document.getElementById('openStatement').click()`); await wait(800);
+        const hits = await js(`document.getElementById('refRules').textContent`);
+        if (!/"test two" 1 line/.test(hits)) return fail(`rule hits ${hits}`);
+        await js(`document.getElementById('openSettings').click()`); await wait(300);
+        await js(`document.querySelector('#bank1Settings [data-remove-bank]').click()`); await wait(200);
+        const askText = await js(`document.getElementById('removeBankDialog').open + ' ' + document.getElementById('removeBankText').textContent`);
+        if (!/^true Its settings and its 1 rule\(s\) go/.test(askText)) return fail(`remove ask ${askText}`);
+        await js(`document.getElementById('removeBankForm').requestSubmit()`); await wait(800);
+        const gone = await js(`(async () => { const s = await window.brc.getSettings(); return [s.banks.map((b) => b.id).join(','), s.bank1Ledger === undefined, !!document.getElementById('nav-bank1'), document.getElementById('bankTitle').textContent].join('|'); })()`);
+        if (gone !== 'sbi,other|true|false|SBI') return fail(`bank removed ${gone}`);
+        await js(`document.getElementById('settings').close()`);
       }
       if (process.env.SHOT_SET) { await js(`document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
       console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back; second bank: ledger by search, pick, On Account posted; reconciliation 4 matched, 4 of 5 rows in Tally, totals differ by 358, read only`);

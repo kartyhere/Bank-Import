@@ -137,3 +137,21 @@ test('the don\'t-import list moves lines not in Tally to Skipped, with the word,
   assert.deepEqual(rows[1].slice(6), ['4512', 'To check']);
   assert.ok(XLSX.utils.sheet_to_json(book.Sheets.Summary, { header: 1 }).some((x) => /don't-import/.test(x[0])));
 });
+
+const M = { matchCredits };
+test('a line this app posted is cleared by the voucher it posted, even with no UTR (0.18.0)', () => {
+  const credit = { date: '2026-12-10', row: 3, utr: '', amount: 30000, description: 'CASH DEPOSIT TEST' };
+  const keyOf = () => 'k1';
+  const tally = [{ date: '2026-12-10', voucher: 'RCT/0050', amount: 30000, narration: 'CASH DEPOSIT TEST Rs. 300.00', parties: ['Test Suspense'] }];
+  const before = M.matchCredits([credit], tally);
+  assert.equal(before.toCheck.length, 1);
+  const after = M.matchCredits([credit], tally, { posted: { k1: { number: 'RCT/0050' } }, keyOf });
+  assert.equal(after.toCheck.length, 0); assert.equal(after.entered.length, 1);
+  assert.equal(after.entered[0].postedByApp, true); assert.equal(after.tallyOnly.length, 0);
+  // Tally does not show the posted number: the line stays where it was, marked as posted.
+  const missing = M.matchCredits([credit], [], { posted: { k1: { number: 'RCT/0050' } }, keyOf });
+  assert.equal(missing.toCheck.length, 1); assert.equal(missing.toCheck[0].postedAs, 'RCT/0050');
+  // Tally's automatic numbering: matched by amount and a narration starting with the description.
+  const auto = M.matchCredits([credit], tally, { posted: { k1: { number: '' } }, keyOf });
+  assert.equal(auto.entered.length, 1);
+});

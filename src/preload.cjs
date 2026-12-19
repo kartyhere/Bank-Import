@@ -9,6 +9,8 @@ const call = (channel, ...args) => ipcRenderer.invoke(channel, ...args).then((r)
 contextBridge.exposeInMainWorld('brc', {
   getSettings: () => call('settings:get'),
   saveSettings: (s) => call('settings:save', s),
+  addBank: (name, ledger) => call('bank:add', name, ledger),
+  removeBank: (id) => call('bank:remove', id),
   testTally: (s) => call('tally:test', s),
   loadLedgers: (s) => call('tally:ledgers', s),
   today: () => call('app:today'),

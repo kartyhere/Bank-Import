@@ -90,7 +90,11 @@ function applySkip(result, skipWords = []) {
 }
 
 // Pure: credits + receipts -> the four tabs (and Skipped, from the don't-import list).
-function matchCredits(credits, receipts, { skipWords = [] } = {}) {
+// posted: statement lines this app posted ({ [line key]: { number } }, keyOf gives a line's key). A line with no UTR, or
+// one held as To check, can never match by UTR, so after posting it stayed under To check and looked as if it still had
+// to be entered (karty, 19 Dec 2026). Such a line is cleared when Tally has a receipt that day with the number the app
+// gave it (or, with Tally's automatic numbering, the same amount and a narration starting with the line's description).
+function matchCredits(credits, receipts, { skipWords = [], posted = null, keyOf = null } = {}) {
   const used = new Set();
   const result = { notEntered: [], toCheck: [], entered: [], tallyOnly: [] };
   const sameDay = (c, r) => !r.date || r.date === c.date;
@@ -102,6 +106,17 @@ function matchCredits(credits, receipts, { skipWords = [] } = {}) {
     const i = receipts.findIndex((r, k) => free(k) && sameDay(c, r) && r.amount === c.amount && hasUtr(r, c.utr));
     if (i >= 0) { used.add(i); result.entered.push({ ...c, tally: receipts[i], status: 'cleared' }); } else left.push(c);
   }
+  // 1b. Lines this app posted: cleared by the voucher it posted.
+  const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const rest = [];
+  for (const c of left) {
+    const p = posted && keyOf ? posted[keyOf(c)] : null;
+    let i = -1;
+    if (p && norm(p.number)) i = receipts.findIndex((r, k) => free(k) && sameDay(c, r) && r.amount === c.amount && norm(r.voucher) === norm(p.number));
+    else if (p && norm(c.description)) i = receipts.findIndex((r, k) => free(k) && sameDay(c, r) && r.amount === c.amount && norm(r.narration).startsWith(norm(c.description)));
+    if (i >= 0) { used.add(i); result.entered.push({ ...c, tally: receipts[i], status: 'cleared', postedByApp: true }); } else rest.push(p ? { ...c, postedAs: p.number || 'a number from Tally' } : c);
+  }
+  left.length = 0; left.push(...rest);
   // 2. Same UTR, other amount: to check. No UTR: to check. UTR not in Tally: not entered.
   for (const c of left) {
     if (!c.utr) {

@@ -574,14 +574,38 @@ test('a line with no transaction type is marked on the second bank instead of st
   assert.equal(p.vouchers[2].noType, '');
 });
 
-test('SBI keeps one ledger for every line: picks and ledger rules are not used', async () => {
+test('every bank account has a ledger per line: SBI uses its own picks and ledger rules (0.18.0)', async () => {
   const { tally } = ledgerTally();
-  const s = { port: 9007, sbiLedger: 'test bank', sbiVoucherType: 'bank receipt', sbiTargetLedger: 'Suspense A/c', sbiTransactionType: 'e-Fund Transfer', otherLedgerRules: [{ match: 'test income', ledger: 'Test Income' }] };
-  const p = await P.plan(s, 'sbi', '2026-12-10', lines(), {}, { tally, ledgerPicks: { [P.creditKey(lines()[0])]: 'Test Party' } });
-  assert.equal(p.perEntry, false); assert.deepEqual(p.ledgers, []);
-  assert.deepEqual([...new Set(p.vouchers.map((v) => v.targetLedger))], ['Suspense A/c']);
-  assert.ok(p.vouchers.every((v) => !v.billWise));
-  assert.doesNotMatch(P.importEnvelope(p.vouchers, ''), /BILLALLOCATIONS/);
+  const s = { port: 9007, sbiLedger: 'test bank', sbiVoucherType: 'bank receipt', sbiTargetLedger: 'Suspense A/c', sbiTransactionType: 'e-Fund Transfer', sbiLedgerRules: [{ match: 'test income', ledger: 'Test Income' }], otherLedgerRules: [{ match: 'test', ledger: 'Test Party' }] };
+  const p = await P.plan(s, 'sbi', '2026-12-10', lines(), {}, { tally });
+  assert.equal(p.perEntry, true);
+  assert.ok(p.ledgers.length > 0);
+  // The other bank's rules never apply to SBI.
+  assert.ok(p.vouchers.every((v) => v.targetLedger !== 'Test Party'));
+  assert.deepEqual(p.ledgerRules, [{ match: 'test income', ledger: 'Test Income' }]);
+});
+
+test('a bank account added later is planned with its own settings', async () => {
+  const { tally } = ledgerTally();
+  const s = { port: 9007, banks: [{ id: 'sbi', name: 'SBI' }, { id: 'bank1', name: 'Test New Bank' }], bank1Ledger: 'test bank', bank1VoucherType: 'bank receipt', bank1LastSerial: 'RCT/0042', bank1TargetLedger: 'Suspense A/c', bank1TransactionType: 'Cheque', bank1NarrationAmount: false };
+  const p = await P.plan(s, 'bank1', '2026-12-10', lines(), {}, { tally });
+  assert.equal(p.bankLedger.toUpperCase(), 'TEST BANK');
+  assert.ok(p.vouchers.length > 0);
+  assert.ok(p.vouchers.every((v) => !/ Rs\. /.test(v.narration)));
+  await assert.rejects(P.plan({ ...s, bank1Ledger: '' }, 'bank1', '2026-12-10', lines(), {}, { tally }), /Fill in Settings first: the Tally bank ledger/);
+});
+
+test('settings: bank accounts from older settings, new ids, per-bank amount in narration', () => {
+  const old = T.cleanSettings({ otherName: 'Test Axis', narrationAmount: false, sbiLedger: 'A', otherLedger: 'B' });
+  assert.deepEqual(old.banks, [{ id: 'sbi', name: 'SBI' }, { id: 'other', name: 'Test Axis' }]);
+  assert.equal(old.sbiNarrationAmount, false); assert.equal(old.otherNarrationAmount, false);
+  assert.equal(old.sbiLedger, 'A'); assert.equal(old.otherLedger, 'B');
+  const two = T.cleanSettings({ banks: [{ id: 'sbi', name: 'SBI' }, { id: 'bank1', name: ' Test  HDFC ' }, { id: 'BAD id', name: 'x' }, { id: 'sbi', name: 'again' }], bank1Ledger: 'H', otherLedger: 'gone' });
+  assert.deepEqual(two.banks, [{ id: 'sbi', name: 'SBI' }, { id: 'bank1', name: 'Test HDFC' }]);
+  assert.equal(two.bank1Ledger, 'H'); assert.equal(two.bank1NarrationAmount, true);
+  assert.equal(two.otherLedger, undefined, 'a removed bank keeps no settings');
+  assert.equal(T.newBankId(two.banks), 'bank2');
+  assert.equal(T.newBankId([{ id: 'bank2' }]), 'bank1');
 });
 
 test('ledger picks are cleaned: a line key and a ledger name only', () => {

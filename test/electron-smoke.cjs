@@ -12,11 +12,11 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('did-finish-load', async () => {
     try {
       await new Promise((r) => setTimeout(r, 800));
-      const state = await wc.executeJavaScript(`({ api: typeof window.brc, fns: Object.keys(window.brc || {}).sort().join(','), title: document.querySelector('h1').textContent, port: document.getElementById('port').value,
-        dateAsked: document.getElementById('dateDialog').open, today: document.getElementById('dateToday').textContent, picked: document.getElementById('dateInput').value, cancelHidden: document.getElementById('dateCancel').hidden, importFields: ['sbiVoucherType','sbiLastSerial','sbiTargetLedger','otherVoucherType','otherLastSerial','otherTargetLedger'].every((id) => document.getElementById(id)) })`);
+      const state = await wc.executeJavaScript(`(() => { try { return ({ api: typeof window.brc, fns: Object.keys(window.brc || {}).sort().join(','), title: document.querySelector('h1').textContent, port: document.getElementById('port').value,
+        dateAsked: document.getElementById('dateDialog').open, today: document.getElementById('dateToday').textContent, picked: document.getElementById('dateInput').value, cancelHidden: document.getElementById('dateCancel').hidden, importFields: ['sbiVoucherType','sbiLastSerial','sbiTargetLedger','otherVoucherType','otherLastSerial','otherTargetLedger'].every((id) => document.getElementById(id)) }); } catch (e) { return { error: String(e && e.stack || e) }; } })()`);
       const now = new Date(); const p = (n) => String(n).padStart(2, '0');
       const iso = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-      const ok = state.api === 'object' && state.fns === 'check,diagSave,diagVouchers,fixRead,fixRun,getSettings,listDays,loadLedgers,onProgress,openDay,openStatement,pickLedger,pickType,post,previewPost,recoGet,recoOpenStatement,recoRun,recoSave,save,saveSettings,testTally,today,utrTry'
+      const ok = state.api === 'object' && state.fns === 'addBank,check,diagSave,diagVouchers,fixRead,fixRun,getSettings,listDays,loadLedgers,onProgress,openDay,openStatement,pickLedger,pickType,post,previewPost,recoGet,recoOpenStatement,recoRun,recoSave,removeBank,save,saveSettings,testTally,today,utrTry'
         && state.port === '9007' && state.dateAsked && state.picked === iso && state.cancelHidden && state.importFields && /Today on this computer/.test(state.today) && !problems.length;
       console.log(ok ? 'PASS' : 'FAIL', JSON.stringify(state), problems.join(' | '));
       app.exit(ok ? 0 : 1);

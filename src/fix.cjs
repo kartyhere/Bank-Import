@@ -27,6 +27,9 @@ function inspect(node, v, cfg, vt) {
   const targetLines = lines.filter((e) => ledgerKey(val(e, 'LEDGERNAME')) === ledgerKey(targetName));
   const allocs = bankLines.flatMap((e) => kids(e, 'BANKALLOCATIONS.LIST'));
   const a = allocs[0];
+  // A receipt to any ledger counts only when this app posted it (its bank line carries the app's own "brc-" name):
+  // receipts entered by hand to a party ledger are left alone (0.18.0, now that every bank has a ledger per line).
+  if (cfg.anyLedger && !/^brc-/i.test(a ? val(a, 'NAME') : '')) return null;
   const now = {
     transactionType: a ? val(a, 'TRANSACTIONTYPE') : '', transferMode: a ? val(a, 'TRANSFERMODE') : '',
     favouring: a ? val(a, 'PAYMENTFAVOURING') : '', bankParty: a ? val(a, 'BANKPARTYNAME') : ''

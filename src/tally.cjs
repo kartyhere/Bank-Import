@@ -4,7 +4,15 @@
 // assertCreateVouchersOnly(): an "Import Data" of new vouchers only. Nothing here can alter or delete anything in Tally.
 const http = require('node:http');
 
-const DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 9007, company: '', sbiLedger: '', otherLedger: '', otherName: 'Other bank' });
+const DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 9007, company: '' });
+// Bank accounts (karty, 19 Dec 2026: settings per bank account, and new accounts can be added). Each has an id used as
+// the prefix of its own settings (`${id}Ledger`, `${id}VoucherType`...), as the key of its page on each date and as the
+// name of its reconciliation file. The first two keep the ids they always had: 'sbi' and 'other'.
+const LEGACY_BANKS = Object.freeze([{ id: 'sbi', name: 'SBI' }, { id: 'other', name: 'Other bank' }]);
+const MAX_BANKS = 12;
+const BANK_ID = /^[a-z][a-z0-9]{1,15}$/;
+// Settings kept for each bank account: plain text fields, then the lists set by search.
+const BANK_TEXT = ['Ledger', 'VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'];
 // Import details, per bank, pasted by the user exactly as they appear in Tally (see post.cjs).
 const IMPORT_FIELDS = ['VoucherType', 'LastSerial', 'TargetLedger', 'TransactionType'];
 const MAX_BYTES = 80 * 1024 * 1024;
@@ -25,27 +33,53 @@ function tallyToIso(value) {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 }
 
+// The bank accounts in order. Settings saved before 0.18.0 have none: SBI and the second bank (with its old name).
+function cleanBanks(input = {}) {
+  const line = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const list = Array.isArray(input.banks) ? input.banks
+    : LEGACY_BANKS.map((b) => ({ ...b, name: b.id === 'other' ? (line(input.otherName, 40) || b.name) : b.name }));
+  const out = []; const seen = new Set();
+  for (const b of list) {
+    const id = String(b?.id ?? '').trim();
+    if (!BANK_ID.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: line(b?.name, 40) || `Bank ${out.length + 1}` });
+    if (out.length >= MAX_BANKS) break;
+  }
+  return out;
+}
+// An id for a new bank account that no other has.
+function newBankId(banks) {
+  const ids = new Set((banks || []).map((b) => b.id));
+  for (let n = 1; ; n += 1) if (!ids.has(`bank${n}`)) return `bank${n}`;
+}
+const bankIds = (s) => (s && Array.isArray(s.banks) ? s.banks.map((b) => b.id) : []);
+const bankNameOf = (s, id) => ((s && s.banks) || []).find((b) => b.id === id)?.name || '';
+
 function cleanSettings(input = {}) {
   const host = String(input.host ?? DEFAULTS.host).trim() || DEFAULTS.host;
   if (!/^[A-Za-z0-9.-]{1,253}$/.test(host)) throw new Error('Tally computer name or IP can only have letters, digits, dots and dashes.');
   const port = Number(input.port ?? DEFAULTS.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Tally port must be a whole number from 1 to 65535.');
   const line = (v, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const banks = cleanBanks(input);
+  const ids = banks.map((b) => b.id);
+  // The amount in the narration was one setting for every bank before 0.18.0: each bank starts from it.
+  const allAmount = input.narrationAmount !== false;
   return {
     host, port,
     company: line(input.company),
-    sbiLedger: line(input.sbiLedger),
-    otherLedger: line(input.otherLedger),
-    otherName: line(input.otherName, 40) || DEFAULTS.otherName,
-    narrationAmount: input.narrationAmount !== false,
+    banks,
     backupConfirmed: input.backupConfirmed === true,
-    ...Object.fromEntries(['sbi', 'other'].flatMap((b) => IMPORT_FIELDS.map((f) => [`${b}${f}`, line(input[`${b}${f}`], 100)]))),
-    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
-    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
-    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}BranchRules`, cleanRefRules(input[`${b}BranchRules`])])),
-    ...Object.fromEntries(['sbi', 'other'].map((b) => [`${b}SkipWords`, cleanSkipWords(input[`${b}SkipWords`])])),
-    // The other bank only (karty, 16 Dec 2026): search texts that send lines to a ledger other than the default.
-    otherLedgerRules: cleanLedgerRules(input.otherLedgerRules),
+    ...Object.fromEntries(ids.flatMap((b) => BANK_TEXT.map((f) => [`${b}${f}`, line(input[`${b}${f}`], f === 'Ledger' ? 200 : 100)]))),
+    ...Object.fromEntries(ids.map((b) => [`${b}NarrationAmount`, typeof input[`${b}NarrationAmount`] === 'boolean' ? input[`${b}NarrationAmount`] : allAmount])),
+    ...Object.fromEntries(ids.map((b) => [`${b}TypeRules`, cleanRules(input[`${b}TypeRules`])])),
+    ...Object.fromEntries(ids.map((b) => [`${b}RefRules`, cleanRefRules(input[`${b}RefRules`])])),
+    ...Object.fromEntries(ids.map((b) => [`${b}BranchRules`, cleanRefRules(input[`${b}BranchRules`])])),
+    ...Object.fromEntries(ids.map((b) => [`${b}SkipWords`, cleanSkipWords(input[`${b}SkipWords`])])),
+    // Every bank (karty, 19 Dec 2026; the second bank only from 16 Dec): search texts that send lines to a ledger other
+    // than the default.
+    ...Object.fromEntries(ids.map((b) => [`${b}LedgerRules`, cleanLedgerRules(input[`${b}LedgerRules`])])),
     utrLabels: cleanUtrLabels(input.utrLabels),
     interBankPairs: cleanPairs(input.interBankPairs)
   };
@@ -702,7 +736,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 
 module.exports = {
   BUILT_IN_UTR_LABELS, cleanUtrLabels,
-  DEFAULTS, IMPORT_FIELDS, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
+  DEFAULTS, IMPORT_FIELDS, BANK_TEXT, LEGACY_BANKS, MAX_BANKS, cleanBanks, newBankId, bankIds, bankNameOf, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, bankGroupChecker, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers
 };

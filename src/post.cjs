@@ -118,20 +118,19 @@ function narrationFor(credit, withAmount, withRef = false, withBranch = false) {
 }
 
 function importSettings(settings, bank) {
-  const p = bank === 'other' ? 'other' : 'sbi';
+  const p = String(bank || '');
   return {
-    bankLedger: bank === 'other' ? settings.otherLedger : settings.sbiLedger,
-    voucherType: settings[`${p}VoucherType`], lastSerial: settings[`${p}LastSerial`],
+    bankLedger: settings[`${p}Ledger`], voucherType: settings[`${p}VoucherType`], lastSerial: settings[`${p}LastSerial`],
     targetLedger: settings[`${p}TargetLedger`], transactionType: settings[`${p}TransactionType`],
     typeRules: Tally.cleanRules(settings[`${p}TypeRules`]),
     refRules: Tally.cleanRefRules(settings[`${p}RefRules`]),
     branchRules: Tally.cleanRefRules(settings[`${p}BranchRules`]),
     skipWords: Tally.cleanSkipWords(settings[`${p}SkipWords`]),
-    // The other bank's receipts can go to a ledger picked per entry or by search (karty, 16 Dec 2026); SBI's always go
-    // to the one ledger in Settings.
-    perEntry: p === 'other',
-    ledgerRules: p === 'other' ? Tally.cleanLedgerRules(settings.otherLedgerRules) : [],
-    narrationAmount: settings.narrationAmount !== false
+    // Every bank's receipts can go to a ledger picked per entry or by search (karty, 16 Dec 2026 for the second bank,
+    // 19 Dec 2026 for every bank account); any other line goes to the default ledger in Settings.
+    perEntry: true,
+    ledgerRules: Tally.cleanLedgerRules(settings[`${p}LedgerRules`]),
+    narrationAmount: settings[`${p}NarrationAmount`] !== false && !(settings[`${p}NarrationAmount`] === undefined && settings.narrationAmount === false)
   };
 }
 function missingSettings(cfg) {
@@ -351,7 +350,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   // The preview lists the lines in the order they will be posted (ledger batches), with the numbers they will get.
   let ordered = built;
   if (cfg.perEntry) {
-    ordered = ledgerBatches(built, { otherLedgerRules: cfg.ledgerRules, targetLedger: targetL.name }).flatMap((g) => g.vouchers);
+    ordered = ledgerBatches(built, { ledgerRules: cfg.ledgerRules, targetLedger: targetL.name }).flatMap((g) => g.vouchers);
     if (!autoNumber) { const numbers = serials(lastSerial, ordered.length); ordered = ordered.map((v, i) => ({ ...v, number: numbers[i] })); }
   }
   // Which transaction type each line goes in with. The person's own choice wins: a type picked for the line in the
@@ -371,7 +370,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
     return out;
   });
   return {
-    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
+    date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, ledgerRules: cfg.ledgerRules, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
     transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, takenNumbers, numberClash, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
@@ -381,7 +380,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
 // ledger, then one batch per search rule's ledger in the order of the rules, then any other picked ledger in the order it
 // first appears. Lines keep their statement order inside a batch.
 function ledgerBatches(vouchers, settings = {}) {
-  const rules = Array.isArray(settings.otherLedgerRules) ? settings.otherLedgerRules : [];
+  const rules = Array.isArray(settings.ledgerRules) ? settings.ledgerRules : [];
   const order = new Map(); const add = (name) => { const k = Tally.ledgerKey(name); if (k && !order.has(k)) order.set(k, order.size); };
   add(settings.targetLedger);
   for (const v of vouchers) if (v.ledgerFrom === 'default') add(v.targetLedger);
@@ -400,7 +399,7 @@ const BATCH_GAP_MS = 600; // between two ledger batches
 // numbering stays in order.
 async function post(settings, planned, keys, { send = Tally.postXml, onProgress = () => {}, wait = pause } = {}) {
   const s = Tally.cleanSettings(settings);
-  const batches = ledgerBatches(planned.vouchers.filter((v) => keys.includes(v.key)), { otherLedgerRules: s.otherLedgerRules, targetLedger: planned.targetLedger });
+  const batches = ledgerBatches(planned.vouchers.filter((v) => keys.includes(v.key)), { ledgerRules: planned.ledgerRules || [], targetLedger: planned.targetLedger });
   const chosen = batches.flatMap((b, i) => b.vouchers.map((v) => Object.assign(v, { batch: i + 1, batches: batches.length })));
   // Re-number the chosen ones so serials stay continuous when some lines were left out.
   if (!planned.autoNumber) {

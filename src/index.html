@@ -1,294 +1,364 @@
 <!doctype html>
-<html lang="en-IN" data-theme="day">
+<html lang="en-IN" data-theme="dark">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <meta charset="utf-8">
 <title>Bank Receipt Check</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<div class="app">
-  <aside class="side" aria-label="Menu">
-    <div class="brand"><svg class="logo" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect class="lg-bg" x="8" y="8" width="240" height="240" rx="58"/><path class="lg-paper" d="M70 50 a12 12 0 0 1 12 -12 h92 a12 12 0 0 1 12 12 v150 l-14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 z"/><rect class="lg-bg" x="92" y="70" width="72" height="12" rx="6"/><rect class="lg-line" x="92" y="98" width="52" height="10" rx="5"/><rect class="lg-line" x="92" y="122" width="62" height="10" rx="5"/><rect class="lg-line" x="92" y="146" width="40" height="10" rx="5"/><circle class="lg-tick" cx="178" cy="178" r="46"/><path class="lg-mark" d="M158 179 l14 14 l27 -29"/></svg><h1>Bank Receipt Check</h1></div>
-    <h2 class="side-head">Daily check</h2>
-    <nav class="side-nav" aria-label="Sections">
-      <button id="navDaily" class="side-link current" type="button" aria-current="page"><span class="dot" aria-hidden="true"></span><span class="nav-text">SBI<small id="navDailyDate"></small></span></button>
-      <button id="navOther" class="side-link" type="button"><span class="dot" aria-hidden="true"></span><span class="nav-text"><span id="navOtherName">Other bank</span><small id="navOtherDate"></small></span></button>
-      <h2 class="side-head">Reports</h2>
-      <button id="navReco" class="side-link" type="button"><span class="dot" aria-hidden="true"></span><span class="nav-text">Bank reconciliation<small>Statement next to Tally</small></span></button>
+<body class="booting">
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Menu">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect class="lg-bg" x="8" y="8" width="240" height="240"/><path class="lg-paper" d="M70 38 h116 v162 l-14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 -14.5 -11 -14.5 11 z"/><rect class="lg-bg" x="92" y="70" width="72" height="12"/><rect class="lg-line" x="92" y="98" width="52" height="10"/><rect class="lg-line" x="92" y="122" width="62" height="10"/><rect class="lg-line" x="92" y="146" width="40" height="10"/><rect class="lg-tick" x="134" y="134" width="88" height="88"/><path class="lg-mark" d="M158 179 l14 14 l27 -29"/></svg>
+      <div><h1>Bank Receipt Check</h1><p>Bank statement against Tally</p></div>
+    </div>
+    <p class="eyebrow">Bank accounts</p>
+    <nav id="bankNav" class="side-nav" aria-label="Bank accounts"></nav>
+    <button id="addBankNav" class="nav-button add" type="button"><span class="nav-no" aria-hidden="true">+</span><span class="nav-text">Add bank account</span></button>
+    <p class="eyebrow">Reports</p>
+    <nav class="side-nav" aria-label="Reports">
+      <button id="navReco" class="nav-button" type="button"><span class="nav-no" aria-hidden="true">R</span><span class="nav-text">Bank reconciliation<small>Statement next to Tally</small></span></button>
     </nav>
-    <h2 class="side-head">App</h2>
-    <button id="openSettings" class="side-link" type="button"><span class="dot" aria-hidden="true"></span>Settings</button>
-    <div class="side-foot">
-      <h2 class="side-head">Theme</h2>
-      <div class="theme-switch" role="group" aria-label="Theme">
-        <button type="button" data-theme-pick="day" aria-pressed="true"><span class="ico" aria-hidden="true">☀</span>Day</button>
-        <button type="button" data-theme-pick="night" aria-pressed="false"><span class="ico" aria-hidden="true">☾</span>Night</button>
-      </div>
+    <p class="eyebrow">App</p>
+    <button id="openSettings" class="nav-button" type="button"><span class="nav-no" aria-hidden="true">S</span><span class="nav-text">Settings<small>Tally and each bank account</small></span></button>
+    <div class="sidebar-note">
+      <strong>Saved on this computer</strong>
+      <span>Settings, statements and checks for each date stay on this computer. Tally is read one date at a time.</span>
     </div>
   </aside>
 
-  <div class="page" id="dailyView">
-    <header class="top">
-      <h2 class="page-title bank-title" id="bankTitle">SBI</h2>
-      <div class="working" aria-live="polite">
-        <span class="label">Entering</span>
-        <button id="prevDay" class="icon ghost" type="button" title="Previous day" aria-label="Previous day">‹</button>
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <p class="eyebrow" id="viewEyebrow">Daily check</p>
+        <h2 class="page-title" id="bankTitle">SBI</h2>
+      </div>
+      <div class="working" id="workingBar" aria-live="polite">
+        <span class="label">Date being entered</span>
+        <button id="prevDay" class="icon" type="button" title="Previous day" aria-label="Previous day">‹</button>
         <strong id="workingDate">–</strong>
-        <button id="nextDay" class="icon ghost" type="button" title="Next day" aria-label="Next day">›</button>
-        <button id="changeDate" class="ghost" type="button">Change date</button>
+        <button id="nextDay" class="icon" type="button" title="Next day" aria-label="Next day">›</button>
+        <button id="changeDate" class="secondary" type="button">Change date</button>
+        <span id="todayNote" class="today"></span>
       </div>
-      <span id="todayNote" class="today"></span>
+      <button id="themeToggle" class="icon theme" type="button" data-theme-toggle aria-label="Switch to light theme" title="Switch theme"><span aria-hidden="true" id="themeIcon">☀</span></button>
     </header>
 
-    <section class="steps">
-      <button id="openStatement" type="button" class="ghost">1. Upload statement</button>
-      <button id="check" type="button" class="ghost" disabled>2. Check with Tally</button>
-      <button id="save" type="button" class="ghost" disabled>3. Save as Excel</button>
-      <button id="postTally" type="button" disabled>4. Post to Tally…</button>
+    <div class="view" id="dailyView">
+      <section class="steps" aria-label="Steps">
+        <div class="step" data-step="1">
+          <span class="step-no">01</span>
+          <button id="openStatement" type="button">Upload statement</button>
+          <small>The bank's Excel or CSV for the date above.</small>
+          <span class="step-state" data-state-for="1"></span>
+        </div>
+        <div class="step" data-step="2">
+          <span class="step-no">02</span>
+          <button id="check" type="button" disabled>Check with Tally</button>
+          <small>Finds the lines already entered in Tally.</small>
+          <span class="step-state" data-state-for="2"></span>
+        </div>
+        <div class="step" data-step="3">
+          <span class="step-no">03</span>
+          <button id="goSort" type="button" disabled>Sort the lines</button>
+          <small>Optional: send lines to a ledger, set the type, add to the narration.</small>
+          <span class="step-state" data-state-for="3"></span>
+        </div>
+        <div class="step" data-step="4">
+          <span class="step-no">04</span>
+          <button id="postTally" type="button" class="primary" disabled>Post to Tally…</button>
+          <small>A preview opens first. Nothing goes in until you press Post.</small>
+          <span class="step-state" data-state-for="4"></span>
+        </div>
+        <div class="step" data-step="5">
+          <span class="step-no">05</span>
+          <button id="save" type="button" class="secondary" disabled>Save as Excel</button>
+          <small>Optional: the check as an Excel file.</small>
+          <span class="step-state" data-state-for="5"></span>
+        </div>
+      </section>
       <span id="busy" class="busy" hidden>Working…</span>
-    </section>
 
-    <div id="checkProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Checking with Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
-    <div id="issue" class="issue" role="alert" hidden></div>
-    <p id="message" class="message" role="status" aria-live="polite"></p>
-    <p id="fileInfo" class="info"></p>
-    <section id="summary" class="summary" aria-label="Summary for this date"></section>
-    <section id="lastEntry" class="last-entry" aria-label="Last entry by serial number" hidden></section>
+      <div id="checkProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Checking with Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
+      <div id="setupNote" class="notice" hidden></div>
+      <div id="issue" class="issue" role="alert" hidden></div>
+      <p id="message" class="message" role="status" aria-live="polite"></p>
+      <p id="fileInfo" class="info"></p>
+      <section id="summary" class="summary" aria-label="Summary for this date"></section>
+      <section id="lastEntry" class="last-entry panel" aria-label="Last entry by serial number" hidden></section>
 
-    <section id="filterBar" class="filter-bar" aria-label="Search the statement" hidden>
-      <label class="field grow">Search the statement<input id="search" type="search" placeholder="Text in the description, e.g. CHEQUE DEPOSIT, NEFT, UPI" autocomplete="off"></label>
-      <span id="searchCount" class="search-count"></span>
-      <label class="field">Transaction type for these lines<input id="searchType" list="transactionTypes" autocomplete="off"></label>
-      <button id="applyType" type="button" disabled>Set for these lines</button>
-      <button id="applyRef" type="button" class="ghost" disabled>Add Ref/Cheque no. to narration</button>
-      <button id="applyBranch" type="button" class="ghost" disabled>Add branch to narration</button>
-      <button id="applySkip" type="button" class="ghost" disabled>Don't import lines with this</button>
-      <span id="ledgerTools" class="ledger-tools" hidden>
-        <label class="field">Ledger for these lines<input id="searchLedger" list="allLedgerList" autocomplete="off" placeholder="Tally ledger, exactly as in Tally"></label>
-        <button id="applyLedger" type="button" class="ghost" disabled>Post these lines to this ledger</button>
-      </span>
-      <div id="rules" class="rules" aria-label="Transaction types set by search"></div>
-      <div id="refRules" class="rules" aria-label="Lines whose narration gets the reference or cheque number"></div>
-      <div id="branchRules" class="rules" aria-label="Lines whose narration gets the branch"></div>
-      <div id="ledgerRules" class="rules" aria-label="Ledgers set by search"></div>
-      <div id="skipRules" class="rules" aria-label="Words on the don't-import list found on this date"></div>
-    </section>
+      <section id="filterBar" class="sorter panel workspace-card" aria-labelledby="sortHead" hidden>
+        <p class="eyebrow">Step 3 · Sort the lines (optional)</p>
+        <h3 id="sortHead">Find lines in the statement, then choose what happens to them</h3>
+        <div class="sort-a">
+          <span class="part">A</span>
+          <label class="field grow big-field">Search the statement<input id="search" type="search" placeholder="Type part of the description or Ref No., for example NEFT, CASH DEPOSIT or a payer's name" autocomplete="off"></label>
+          <span id="searchCount" class="search-count"></span>
+        </div>
+        <p class="hint sort-hint" id="sortHint">Type at least 2 letters. The table below shows only the lines that match, and the boxes under B light up.</p>
+        <div class="sort-b">
+          <span class="part">B</span>
+          <div class="actions-grid" id="sortActions">
+            <div class="action" id="ledgerTools">
+              <p class="eyebrow">Send to ledger</p>
+              <label class="field">Tally ledger for these lines<input id="searchLedger" list="allLedgerList" autocomplete="off" placeholder="Exactly as in Tally"></label>
+              <button id="applyLedger" type="button" disabled>Send to this ledger</button>
+            </div>
+            <div class="action">
+              <p class="eyebrow">Transaction type</p>
+              <label class="field">Bank allocation type<input id="searchType" list="transactionTypes" autocomplete="off" placeholder="For example e-Fund Transfer or Cash"></label>
+              <button id="applyType" type="button" disabled>Set this type</button>
+            </div>
+            <div class="action">
+              <p class="eyebrow">Narration</p>
+              <p class="hint">Adds the statement's column to the narration, before the amount.</p>
+              <button id="applyRef" type="button" disabled>Add Ref/Cheque no.</button>
+              <button id="applyBranch" type="button" disabled>Add branch</button>
+            </div>
+            <div class="action">
+              <p class="eyebrow">Don't import</p>
+              <p class="hint">For cheques already entered when they came in.</p>
+              <button id="applySkip" type="button" class="danger" disabled>Don't import these</button>
+            </div>
+          </div>
+        </div>
+        <details class="rules-box" id="rulesBox">
+          <summary>Rules already set for this bank, used on every date <span id="rulesCount" class="count"></span></summary>
+          <div id="ledgerRules" class="rules" aria-label="Ledgers set by search"></div>
+          <div id="rules" class="rules" aria-label="Transaction types set by search"></div>
+          <div id="refRules" class="rules" aria-label="Lines whose narration gets the reference or cheque number"></div>
+          <div id="branchRules" class="rules" aria-label="Lines whose narration gets the branch"></div>
+          <div id="skipRules" class="rules" aria-label="Words on the don't-import list found on this date"></div>
+          <p class="hint">You can also add, change or remove these in Settings, under this bank account.</p>
+        </details>
+      </section>
 
-    <nav class="tabs" role="tablist" id="tabs" hidden>
-      <button role="tab" data-tab="report" type="button">UTR report <span class="count" data-count="report"></span></button>
-      <button role="tab" data-tab="notEntered" type="button">Not entered (to import) <span class="count" data-count="notEntered"></span></button>
-      <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
-      <button role="tab" data-tab="entered" type="button">Entered (cleared) <span class="count" data-count="entered"></span></button>
-      <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
-      <button role="tab" data-tab="skipped" type="button" id="skippedTab" hidden>Skipped (not imported) <span class="count" data-count="skipped"></span></button>
-      <button role="tab" data-tab="otherDates" type="button" id="otherDatesTab" class="bad-tab" hidden>Other dates <span class="count" data-count="otherDates"></span></button>
-    </nav>
+      <nav class="tabs" role="tablist" id="tabs" hidden>
+        <button role="tab" data-tab="report" type="button">UTR report <span class="count" data-count="report"></span></button>
+        <button role="tab" data-tab="notEntered" type="button">Not entered (to import) <span class="count" data-count="notEntered"></span></button>
+        <button role="tab" data-tab="toCheck" type="button">To check <span class="count" data-count="toCheck"></span></button>
+        <button role="tab" data-tab="entered" type="button">Entered (cleared) <span class="count" data-count="entered"></span></button>
+        <button role="tab" data-tab="tallyOnly" type="button">In Tally only <span class="count" data-count="tallyOnly"></span></button>
+        <button role="tab" data-tab="skipped" type="button" id="skippedTab" hidden>Skipped (not imported) <span class="count" data-count="skipped"></span></button>
+        <button role="tab" data-tab="otherDates" type="button" id="otherDatesTab" class="bad-tab" hidden>Other dates <span class="count" data-count="otherDates"></span></button>
+      </nav>
 
-    <main id="table" class="table-wrap"></main>
-  </div>
-
-  <div class="page" id="recoView" hidden>
-    <header class="top">
-      <div class="page-head">
-        <h2 class="page-title">Bank reconciliation</h2>
-        <span class="hint">The bank statement next to the bank ledger in Tally, matched line by line. Read only: nothing is written to Tally.</span>
-      </div>
-    </header>
-    <section class="steps">
-      <label class="field">Bank
-        <select id="recoBank">
-          <option value="sbi">SBI</option>
-          <option value="other" id="recoOtherOption">Other bank</option>
-        </select>
-      </label>
-      <label class="field">From<input id="recoFrom" type="date"></label>
-      <label class="field">To<input id="recoTo" type="date"></label>
-      <button id="recoOpen" type="button" class="ghost">Open statement</button>
-      <button id="recoRun" type="button" disabled>Reconcile with Tally</button>
-      <button id="recoSave" type="button" class="ghost" disabled>Save as Excel</button>
-    </section>
-    <div id="recoProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Reading Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
-    <p id="recoMessage" class="message" role="status" aria-live="polite"></p>
-    <p id="recoInfo" class="info"></p>
-    <section id="recoSummary" class="reco-summary" aria-label="Reconciliation" hidden></section>
-    <div id="recoBar" class="reco-bar" hidden>
-      <h3>Entries</h3>
-      <span class="hint">Scroll down and the summary moves up, so both tables fill the screen. Each table then scrolls on its own.</span>
-      <button id="recoGoEntries" type="button" class="ghost small">Go to entries</button>
-      <button id="recoFocus" type="button" class="ghost small" aria-pressed="false">Hide summary</button>
+      <div id="table" class="table-wrap"></div>
     </div>
-    <section id="recoSplit" class="reco-split" hidden>
-      <div class="reco-side" role="region" aria-label="Bank statement">
-        <div class="reco-head"><h3>Bank statement</h3><span id="recoSCount" class="hint"></span></div>
-        <div class="reco-filters">
-          <input id="fsText" type="search" placeholder="Description" aria-label="Filter the statement by description" autocomplete="off">
-          <input id="fsRef" type="search" placeholder="Ref / UTR / cheque no." aria-label="Filter the statement by reference, UTR or cheque number" autocomplete="off">
-          <input id="fsAmount" type="search" placeholder="Amount" aria-label="Filter the statement by amount" autocomplete="off">
-          <select id="fsDir" aria-label="Credits or debits"><option value="">In and out</option><option value="in">Credits (in)</option><option value="out">Debits (out)</option></select>
-          <select id="fsStatus" aria-label="Matched or not"><option value="">All lines</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+
+    <div class="view" id="recoView" hidden>
+      <section class="panel reco-tools">
+        <p class="eyebrow">Read only · nothing is written to Tally</p>
+        <div class="tool-row">
+          <label class="field">Bank account<select id="recoBank"></select></label>
+          <label class="field">From<input id="recoFrom" type="date"></label>
+          <label class="field">To<input id="recoTo" type="date"></label>
+          <button id="recoOpen" type="button">1. Open statement</button>
+          <button id="recoRun" type="button" class="primary" disabled>2. Reconcile with Tally</button>
+          <button id="recoSave" type="button" class="secondary" disabled>Save as Excel</button>
         </div>
-        <div id="recoSTable" class="reco-table"></div>
+      </section>
+      <div id="recoProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Reading Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
+      <p id="recoMessage" class="message" role="status" aria-live="polite"></p>
+      <p id="recoInfo" class="info"></p>
+      <section id="recoSummary" class="reco-summary" aria-label="Reconciliation" hidden></section>
+      <div id="recoBar" class="reco-bar" hidden>
+        <h3>Entries</h3>
+        <span class="hint">Scroll down and the summary moves up, so both tables fill the screen. Each table then scrolls on its own.</span>
+        <button id="recoGoEntries" type="button" class="secondary small">Go to entries</button>
+        <button id="recoFocus" type="button" class="secondary small" aria-pressed="false">Hide summary</button>
       </div>
-      <div class="reco-side" role="region" aria-label="Tally bank ledger">
-        <div class="reco-head"><h3>Tally bank ledger</h3><span id="recoTCount" class="hint"></span></div>
-        <div class="reco-filters">
-          <input id="ftVch" type="search" placeholder="Voucher no." aria-label="Filter Tally by voucher number" autocomplete="off">
-          <input id="ftName" type="search" placeholder="Ledger or type" aria-label="Filter Tally by ledger name or voucher type" autocomplete="off">
-          <input id="ftAmount" type="search" placeholder="Amount" aria-label="Filter Tally by amount" autocomplete="off">
-          <input id="ftText" type="search" placeholder="Narration" aria-label="Filter Tally by narration" autocomplete="off">
-          <select id="ftDir" aria-label="Money in or out"><option value="">In and out</option><option value="in">Dr (in)</option><option value="out">Cr (out)</option></select>
-          <select id="ftStatus" aria-label="Matched or not"><option value="">All entries</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+      <section id="recoSplit" class="reco-split" hidden>
+        <div class="reco-side" role="region" aria-label="Bank statement">
+          <div class="reco-head"><h3>Bank statement</h3><span id="recoSCount" class="hint"></span></div>
+          <div class="reco-filters">
+            <input id="fsText" type="search" placeholder="Description" aria-label="Filter the statement by description" autocomplete="off">
+            <input id="fsRef" type="search" placeholder="Ref / UTR / cheque no." aria-label="Filter the statement by reference, UTR or cheque number" autocomplete="off">
+            <input id="fsAmount" type="search" placeholder="Amount" aria-label="Filter the statement by amount" autocomplete="off">
+            <select id="fsDir" aria-label="Credits or debits"><option value="">In and out</option><option value="in">Credits (in)</option><option value="out">Debits (out)</option></select>
+            <select id="fsStatus" aria-label="Matched or not"><option value="">All lines</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+          </div>
+          <div id="recoSTable" class="reco-table"></div>
         </div>
-        <div id="recoTTable" class="reco-table"></div>
-      </div>
-    </section>
-  </div>
+        <div class="reco-side" role="region" aria-label="Tally bank ledger">
+          <div class="reco-head"><h3>Tally bank ledger</h3><span id="recoTCount" class="hint"></span></div>
+          <div class="reco-filters">
+            <input id="ftVch" type="search" placeholder="Voucher no." aria-label="Filter Tally by voucher number" autocomplete="off">
+            <input id="ftName" type="search" placeholder="Ledger or type" aria-label="Filter Tally by ledger name or voucher type" autocomplete="off">
+            <input id="ftAmount" type="search" placeholder="Amount" aria-label="Filter Tally by amount" autocomplete="off">
+            <input id="ftText" type="search" placeholder="Narration" aria-label="Filter Tally by narration" autocomplete="off">
+            <select id="ftDir" aria-label="Money in or out"><option value="">In and out</option><option value="in">Dr (in)</option><option value="out">Cr (out)</option></select>
+            <select id="ftStatus" aria-label="Matched or not"><option value="">All entries</option><option value="open">Not matched</option><option value="matched">Matched</option></select>
+          </div>
+          <div id="recoTTable" class="reco-table"></div>
+        </div>
+      </section>
+    </div>
+  </main>
 </div>
 
 <dialog id="dateDialog">
   <form id="dateForm">
-    <h2>Which date are you entering?</h2>
+    <div class="dialog-head"><div><p class="eyebrow">Daily check</p><h2>Which date are you entering?</h2></div></div>
     <p class="hint" id="dateToday"></p>
     <label class="field">Date being entered<input id="dateInput" type="date" required></label>
     <p id="dateMessage" class="message" role="status" aria-live="polite"></p>
+    <p class="keys"><span class="key">Enter</span> open · <span class="key">Esc</span> back</p>
     <div class="row">
-      <button id="useToday" type="button" class="ghost">Use today</button>
+      <button id="useToday" type="button" class="secondary">Use today</button>
       <span class="spacer"></span>
-      <button id="dateCancel" type="button" class="ghost">Cancel</button>
-      <button type="submit">Open this date</button>
+      <button id="dateCancel" type="button" class="secondary">Cancel</button>
+      <button type="submit" class="primary">Open this date</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="settings">
+<dialog id="settings" class="settings-dialog">
   <form id="settingsForm">
-    <h2>Settings</h2>
-    <p class="hint">Tally Prime must be open with the company loaded, and F1 Help › Settings › Connectivity set to "Both" or "Server" on this port.</p>
-    <div class="grid">
-      <label class="field">Tally computer (name or IP)<input id="host" autocomplete="off"></label>
-      <label class="field">Port<input id="port" inputmode="numeric" autocomplete="off"></label>
-      <label class="field wide">Company (leave blank for the one open in Tally)<input id="company" list="companyList" autocomplete="off"></label>
+    <div class="dialog-head"><div><p class="eyebrow">Settings</p><h2>Tally and each bank account</h2></div><button id="settingsX" type="button" class="icon close" aria-label="Close">×</button></div>
+    <div class="settings-body">
+      <nav class="set-nav" id="setNav" aria-label="Settings sections"></nav>
+      <div class="set-panels">
+        <section class="set-panel" id="setTally" data-panel="tally" aria-labelledby="setTallyHead">
+          <p class="eyebrow">Connection</p>
+          <h3 id="setTallyHead">Tally</h3>
+          <p class="hint">Tally Prime must be open with the company loaded, and F1 Help › Settings › Connectivity set to "Both" or "Server" on this port.</p>
+          <div class="grid">
+            <label class="field">Tally computer (name or IP)<input id="host" autocomplete="off"></label>
+            <label class="field">Port<input id="port" inputmode="numeric" autocomplete="off"></label>
+            <label class="field wide">Company (leave blank for the one open in Tally)<input id="company" list="companyList" autocomplete="off"></label>
+          </div>
+          <div class="row left">
+            <button id="testTally" type="button">Test connection</button>
+            <button id="loadLedgers" type="button">Load ledger names</button>
+          </div>
+          <p class="hint">Load ledger names once, so every ledger box in Settings and on the page offers Tally's names as you type.</p>
+        </section>
+
+        <div id="bankSets"></div>
+
+        <section class="set-panel" data-panel="pairs" aria-labelledby="setPairsHead" hidden>
+          <p class="eyebrow">For every bank account</p>
+          <h3 id="setPairsHead">Post as Inter Bank Transfer</h3>
+          <p class="hint">When Tally saves a receipt from a bank account to one of these ledgers, it makes the bank line an Inter Bank Transfer, and until then it leaves the receipt out of its bank reconciliation. Receipts from a bank account to a ledger listed here are posted that way, with the ledger as payment favouring and bank party. Each bank account's own tick adds its pair here.</p>
+          <div id="interBankPairs" class="rules" aria-label="Bank account and ledger pairs"></div>
+          <div class="add-row">
+            <label class="field">Bank account (Tally ledger)<input id="ibBank" list="allLedgerList" autocomplete="off" placeholder="For example: SBI Current A/c"></label>
+            <label class="field">Ledger the entries go to<input id="ibLedger" list="allLedgerList" autocomplete="off" placeholder="For example: Suspense A/c"></label>
+            <button id="ibAdd" type="button">Add</button>
+          </div>
+        </section>
+
+        <section class="set-panel" data-panel="utr" aria-labelledby="setUtrHead" hidden>
+          <p class="eyebrow">For every bank account</p>
+          <h3 id="setUtrHead">UTR search in Tally narration</h3>
+          <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
+          <ol class="utr-rules hint">
+            <li><b>A number after a label</b>, such as "UTR :97612" or "UTR NO. 123456789012". A number of 6 digits or more must end with the statement's 6 digits; a shorter one (4 or 5 digits) must be the end of them. Spaces, a colon, dot, dash or # between the label and the number are fine, and letters just before the digits (SBIN…) are skipped.</li>
+            <li><b>Any number of 6 digits or more</b> that ends with the statement's 6 digits.</li>
+          </ol>
+          <div id="utrLabels" class="rules utr-labels" aria-label="Labels"></div>
+          <div class="add-row">
+            <label class="field">Add a label written before the UTR in your narrations<input id="utrLabelNew" autocomplete="off" placeholder="For example: Txn ID"></label>
+            <button id="utrLabelAdd" type="button">Add label</button>
+          </div>
+          <div class="add-row">
+            <label class="field wide">Try a Tally narration<input id="utrTryText" autocomplete="off" placeholder="For example: Received UTR :97612"></label>
+            <label class="field">Statement UTR (6 digits, optional)<input id="utrTryUtr" inputmode="numeric" autocomplete="off"></label>
+            <button id="utrTryRun" type="button">Try</button>
+          </div>
+          <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="set-panel" data-panel="diag" aria-labelledby="setDiagHead" hidden>
+          <p class="eyebrow">Read only</p>
+          <h3 id="setDiagHead">Compare two vouchers in Tally</h3>
+          <p class="hint">For a receipt that is missing from Tally's own bank reconciliation: pick one posted by this app that is still missing, and one you opened and saved again in Tally. Every field Tally exports is compared, so the difference shows what Tally needs. Nothing is written to Tally.</p>
+          <div class="add-row">
+            <label class="field">Date of the vouchers in Tally<input id="diagDate" type="date"></label>
+            <label class="field">Voucher type (blank for all)<input id="diagType" autocomplete="off"></label>
+            <button id="diagRead" type="button">Read vouchers</button>
+          </div>
+          <div class="add-row" id="diagPick" hidden>
+            <label class="field wide">Posted by the app, still missing<select id="diagA"></select></label>
+            <label class="field wide">Opened and saved again in Tally<select id="diagB"></select></label>
+            <button id="diagCompare" type="button">Compare</button>
+            <button id="diagSave" type="button" class="secondary" disabled>Save as text</button>
+          </div>
+          <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
+          <div id="diagResult" class="diag-result" hidden></div>
+        </section>
+
+        <section class="set-panel" data-panel="fix" aria-labelledby="setFixHead" hidden>
+          <p class="eyebrow">Changes vouchers in Tally</p>
+          <h3 id="setFixHead">Fix receipts posted earlier</h3>
+          <p class="hint">Receipts this app posted before a pair was added under Post as Inter Bank Transfer (or before the tick under their bank account) stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
+          <div class="add-row">
+            <label class="field">Bank account<select id="fixBank"></select></label>
+            <label class="field">Date of the receipts in Tally<input id="fixDate" type="date"></label>
+            <button id="fixRead" type="button">Find receipts to fix</button>
+          </div>
+          <div id="fixList" class="diag-result" hidden></div>
+          <div class="add-row" id="fixActions" hidden>
+            <button id="fixAll" type="button" class="secondary">Select all</button>
+            <button id="fixNone" type="button" class="secondary">Unselect all</button>
+            <button id="fixRun" type="button">Fix the ticked receipts…</button>
+          </div>
+          <div id="fixConfirm" class="notice danger-edge" hidden>
+            <p id="fixConfirmText" class="message"></p>
+            <div class="row left">
+              <button id="fixNo" type="button" class="secondary">Cancel</button>
+              <button id="fixYes" type="button" class="primary">Fix them in Tally</button>
+            </div>
+          </div>
+          <p id="fixMessage" class="hint" role="status" aria-live="polite"></p>
+        </section>
+      </div>
     </div>
-    <p class="hint">Each bank has its own settings below. Paste names exactly as they are in Tally.</p>
-    <div class="bank-sets">
-      <section class="bank-set" id="sbiSettings" aria-labelledby="sbiSetHead">
-        <h3 id="sbiSetHead">SBI</h3>
-        <div class="grid">
-          <label class="field wide">Tally bank ledger<input id="sbiLedger" list="ledgerList" autocomplete="off"></label>
-          <label class="field">Voucher type<input id="sbiVoucherType" aria-label="SBI voucher type" autocomplete="off"></label>
-          <label class="field" title="Used only when Tally has no voucher of this type to follow">Last serial number used<input id="sbiLastSerial" aria-label="SBI last serial number used" autocomplete="off"></label>
-          <label class="field">Ledger the entries go to<input id="sbiTargetLedger" list="allLedgerList" aria-label="SBI ledger the entries go to" autocomplete="off"></label>
-          <label class="field">Transaction type (bank allocation)<input id="sbiTransactionType" list="transactionTypes" aria-label="SBI transaction type" autocomplete="off"></label>
-        </div>
-        <label class="check"><input id="sbiInterBank" type="checkbox" data-ib-bank="sbi"> Post as Inter Bank Transfer by NEFT, the way Tally saves receipts to this ledger, so they show in Tally's bank reconciliation</label>
-      </section>
-      <section class="bank-set" id="otherSettings" aria-labelledby="otherImportHead">
-        <h3 id="otherImportHead">Other bank</h3>
-        <div class="grid">
-          <label class="field">Name of the bank<input id="otherName" autocomplete="off"></label>
-          <label class="field">Tally bank ledger<input id="otherLedger" list="ledgerList" autocomplete="off"></label>
-          <label class="field">Voucher type<input id="otherVoucherType" aria-label="Other bank voucher type" autocomplete="off"></label>
-          <label class="field" title="Used only when Tally has no voucher of this type to follow">Last serial number used<input id="otherLastSerial" aria-label="Other bank last serial number used" autocomplete="off"></label>
-          <label class="field">Default ledger (lines not set by search)<input id="otherTargetLedger" list="allLedgerList" aria-label="Other bank default ledger" autocomplete="off"></label>
-          <label class="field">Transaction type (bank allocation)<input id="otherTransactionType" list="transactionTypes" aria-label="Other bank transaction type" autocomplete="off"></label>
-        </div>
-        <label class="check"><input id="otherInterBank" type="checkbox" data-ib-bank="other"> Post every line as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT) with its ledger as bank party, the way Tally saves them, so they show in Tally's bank reconciliation</label>
-        <h4>Ledger by search</h4>
-        <p class="hint">A line containing the text goes to its ledger; the newest matching rule wins, and any other line goes to the default ledger. A ledger kept bill by bill in Tally gets the receipt On Account. One line can still be changed in the posting preview.</p>
-        <div id="ledgerRulesSet" class="rules" aria-label="Ledgers by search"></div>
-        <div class="utr-add">
-          <label class="field">Text in the line<input id="lrMatch" autocomplete="off" placeholder="For example: a payer's name"></label>
-          <label class="field">Ledger<input id="lrLedger" list="allLedgerList" autocomplete="off" placeholder="Tally ledger, exactly as in Tally"></label>
-          <button id="lrAdd" type="button" class="ghost">Add</button>
-        </div>
-      </section>
-    </div>
-    <h3>For both banks</h3>
-    <label class="check"><input id="narrationAmount" type="checkbox"> Add the credited amount to the narration (after the statement description)</label>
-    <h3>Post as Inter Bank Transfer</h3>
-    <p class="hint">When Tally saves a receipt from a bank account to one of these ledgers, it makes the bank line an Inter Bank Transfer by NEFT, and until then it leaves the receipt out of its bank reconciliation. Receipts from a bank account to a ledger listed here are posted that way, with the ledger as payment favouring and bank party. Type both names exactly as they are in Tally.</p>
-    <div id="interBankPairs" class="rules" aria-label="Bank account and ledger pairs"></div>
-    <div class="utr-add">
-      <label class="field">Bank account (Tally ledger)<input id="ibBank" list="allLedgerList" autocomplete="off" placeholder="For example: SBI Current A/c"></label>
-      <label class="field">Ledger the entries go to<input id="ibLedger" list="allLedgerList" autocomplete="off" placeholder="For example: Suspense A/c"></label>
-      <button id="ibAdd" type="button" class="ghost">Add</button>
-    </div>
-    <h3>Don't import (skip list)</h3>
-    <p class="hint">Cheques taken at the counter are entered in Tally the day they come in, but reach the statement 2 or 3 days later when they clear. A statement line containing a word on this list is never imported: it shows under "Skipped (not imported)" with the word, and posting leaves it out. A number, such as a cheque number, must be a whole number in the line (leading zeros ignored), so 123456 skips a line with 000123456 but not one with the UTR 981234567. Any other word, such as the code your bank writes for cheques, is found anywhere in the description or the Ref No. column, capital letters or not. Several can be added at once, separated by commas.</p>
-    <div class="utr-add">
-      <label class="field">Bank<select id="skipBank"><option value="sbi">SBI</option><option value="other" id="skipOtherOption">Other bank</option></select></label>
-      <label class="field">Cheque number or word<input id="skipNew" autocomplete="off" placeholder="For example: 004512, 004513 or CHQ DEP"></label>
-      <button id="skipAdd" type="button" class="ghost">Add</button>
-    </div>
-    <div id="skipWords" class="rules" aria-label="Words on the don't-import list"></div>
-    <h3>UTR search in Tally narration</h3>
-    <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
-    <ol class="utr-rules hint">
-      <li><b>A number after a label</b>, such as "UTR :97612" or "UTR NO. 123456789012". A number of 6 digits or more must end with the statement's 6 digits; a shorter one (4 or 5 digits) must be the end of them. Spaces, a colon, dot, dash or # between the label and the number are fine, and letters just before the digits (SBIN…) are skipped.</li>
-      <li><b>Any number of 6 digits or more</b> that ends with the statement's 6 digits.</li>
-    </ol>
-    <div id="utrLabels" class="rules utr-labels" aria-label="Labels"></div>
-    <div class="utr-add">
-      <label class="field">Add a label written before the UTR in your narrations<input id="utrLabelNew" autocomplete="off" placeholder="For example: Txn ID"></label>
-      <button id="utrLabelAdd" type="button" class="ghost">Add label</button>
-    </div>
-    <div class="utr-add">
-      <label class="field wide">Try a Tally narration<input id="utrTryText" autocomplete="off" placeholder="For example: Received UTR :97612"></label>
-      <label class="field">Statement UTR (6 digits, optional)<input id="utrTryUtr" inputmode="numeric" autocomplete="off"></label>
-      <button id="utrTryRun" type="button" class="ghost">Try</button>
-    </div>
-    <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
-    <h3>Compare two vouchers in Tally <span class="hint inline">(read only)</span></h3>
-    <p class="hint">For a receipt that is missing from Tally's own bank reconciliation: pick one posted by this app that is still missing, and one you opened and saved again in Tally. Every field Tally exports is compared, so the difference shows what Tally needs. Nothing is written to Tally.</p>
-    <div class="utr-add">
-      <label class="field">Date of the vouchers in Tally<input id="diagDate" type="date"></label>
-      <label class="field">Voucher type (blank for all)<input id="diagType" autocomplete="off"></label>
-      <button id="diagRead" type="button" class="ghost">Read vouchers</button>
-    </div>
-    <div class="utr-add" id="diagPick" hidden>
-      <label class="field wide">Posted by the app, still missing<select id="diagA"></select></label>
-      <label class="field wide">Opened and saved again in Tally<select id="diagB"></select></label>
-      <button id="diagCompare" type="button" class="ghost">Compare</button>
-      <button id="diagSave" type="button" class="ghost" disabled>Save as text</button>
-    </div>
-    <p id="diagMessage" class="hint" role="status" aria-live="polite"></p>
-    <div id="diagResult" class="diag-result" hidden></div>
-    <h3>Fix receipts posted earlier <span class="hint inline">(changes vouchers in Tally)</span></h3>
-    <p class="hint">Receipts this app posted before a pair was added under Post as Inter Bank Transfer (or before its tick under the bank above) stay out of Tally's bank reconciliation until each is opened and saved in Tally. This finds them on one date and puts their bank details right the way Tally's save does: Inter Bank Transfer by NEFT, with the ledger the entries go to as payment favouring and bank party. The date, number, ledgers, amount and narration stay as they are, and receipts entered by hand are left alone. Nothing changes until you tick receipts and confirm.</p>
-    <div class="utr-add">
-      <label class="field">Bank<select id="fixBank"><option value="sbi">SBI</option><option value="other" id="fixOtherOption">Other bank</option></select></label>
-      <label class="field">Date of the receipts in Tally<input id="fixDate" type="date"></label>
-      <button id="fixRead" type="button" class="ghost">Find receipts to fix</button>
-    </div>
-    <div id="fixList" class="diag-result" hidden></div>
-    <div class="utr-add" id="fixActions" hidden>
-      <button id="fixAll" type="button" class="ghost">Select all</button>
-      <button id="fixNone" type="button" class="ghost">Unselect all</button>
-      <button id="fixRun" type="button" class="ghost">Fix the ticked receipts…</button>
-    </div>
-    <div id="fixConfirm" class="utr-add" hidden>
-      <p id="fixConfirmText" class="message"></p>
-      <button id="fixYes" type="button">Fix them in Tally</button>
-      <button id="fixNo" type="button" class="ghost">Cancel</button>
-    </div>
-    <p id="fixMessage" class="hint" role="status" aria-live="polite"></p>
     <datalist id="allLedgerList"></datalist>
     <datalist id="companyList"></datalist>
     <datalist id="ledgerList"></datalist>
     <p id="settingsMessage" class="message" role="status" aria-live="polite"></p>
     <div class="row">
-      <button id="testTally" type="button" class="ghost">Test connection</button>
-      <button id="loadLedgers" type="button" class="ghost">Load ledger names</button>
+      <span class="hint">Changes are kept when you press Save.</span>
       <span class="spacer"></span>
-      <button id="closeSettings" type="button" class="ghost">Close</button>
-      <button id="saveSettings" type="submit">Save</button>
+      <button id="closeSettings" type="button" class="secondary">Close</button>
+      <button id="saveSettings" type="submit" class="primary">Save</button>
     </div>
   </form>
 </dialog>
-<dialog id="postDialog" class="wide-dialog">
+
+<dialog id="addBankDialog" class="check-edge">
+  <form id="addBankForm">
+    <div class="dialog-head"><div><p class="eyebrow">New bank account</p><h2>Add a bank account</h2></div></div>
+    <p class="hint">It gets its own daily check in the sidebar and its own settings. Fill in the rest of its settings next.</p>
+    <label class="field">Name, as it shows in the sidebar<input id="newBankName" autocomplete="off" maxlength="40" placeholder="For example: HDFC Bank" required></label>
+    <label class="field">Tally bank ledger<input id="newBankLedger" list="ledgerList" autocomplete="off" placeholder="Exactly as in Tally"></label>
+    <p id="addBankMessage" class="message" role="alert"></p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button id="addBankCancel" type="button" class="secondary">Cancel</button>
+      <button type="submit" class="primary">Add bank account</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="removeBankDialog" class="danger-edge">
+  <form id="removeBankForm">
+    <div class="dialog-head"><div><p class="eyebrow">Remove bank account</p><h2 id="removeBankTitle">Remove this bank account?</h2></div></div>
+    <p id="removeBankText"></p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button id="removeBankCancel" type="button" class="secondary">Keep it</button>
+      <button type="submit" class="primary danger-fill">Remove</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="postDialog" class="wide-dialog check-edge">
   <form id="postForm">
-    <h2 id="postTitle">Post to Tally</h2>
+    <div class="dialog-head"><div><p class="eyebrow">Check before posting</p><h2 id="postTitle">Post to Tally</h2></div></div>
     <p id="postSetup" class="hint"></p>
     <section id="postLast" class="last-entry compact" aria-label="Last entry by serial number" hidden></section>
     <div id="backupBox" class="issue" hidden>
@@ -296,12 +366,13 @@
       <label class="check"><input id="backupConfirmed" type="checkbox"> Tally has the backup company open</label>
     </div>
     <div id="postSelect" class="post-select">
-      <button id="postSelectAll" type="button" class="ghost small">Select all</button>
-      <button id="postSelectNone" type="button" class="ghost small">Unselect all</button>
+      <button id="postSelectAll" type="button" class="secondary small">Select all</button>
+      <button id="postSelectNone" type="button" class="secondary small">Unselect all</button>
       <select id="postTypeAll" class="small" aria-label="Transaction type for the ticked lines"></select>
-      <button id="postTypeApply" type="button" class="ghost small">Set for ticked</button>
+      <button id="postTypeApply" type="button" class="small">Set for ticked</button>
       <span id="postTotals" class="hint" aria-live="polite"></span>
     </div>
+    <p class="hint">The Cr ledger and transaction type boxes on each line can be changed before you post.</p>
     <div id="postTable" class="table-wrap post-table"></div>
     <datalist id="postLedgerList"></datalist>
     <p id="postNotes" class="hint"></p>
@@ -309,24 +380,62 @@
     <p id="postMessage" class="message" role="status" aria-live="polite"></p>
     <div class="row">
       <span class="spacer"></span>
-      <button id="postClose" type="button" class="ghost">Close</button>
-      <button id="postRun" type="submit">Post</button>
+      <button id="postClose" type="button" class="secondary">Close</button>
+      <button id="postRun" type="submit" class="primary">Post</button>
     </div>
   </form>
 </dialog>
-<dialog id="confirmDialog">
+<dialog id="confirmDialog" class="check-edge">
   <form id="confirmForm">
-    <h2 id="confirmTitle">Post to Tally?</h2>
+    <div class="dialog-head"><div><p class="eyebrow">Check before posting</p><h2 id="confirmTitle">Post to Tally?</h2></div></div>
     <p class="hint">Check this summary before anything goes into Tally.</p>
     <div id="confirmBody"></div>
     <div class="row">
       <span class="spacer"></span>
-      <button id="confirmBack" type="button" class="ghost">Go back</button>
-      <button id="confirmYes" type="submit">Post</button>
+      <button id="confirmBack" type="button" class="secondary">Go back</button>
+      <button id="confirmYes" type="submit" class="primary">Post</button>
     </div>
   </form>
 </dialog>
 <datalist id="transactionTypes"><option value="e-Fund Transfer"></option><option value="Others"></option><option value="Cheque"></option><option value="Inter Bank Transfer"></option><option value="Same Bank Transfer"></option><option value="Electronic Cheque"></option><option value="Electronic DD/PO"></option><option value="ATM"></option><option value="Card"></option><option value="Cash"></option></datalist>
+<template id="bankSetTemplate">
+  <section class="set-panel bank-set" data-panel="" hidden>
+    <p class="eyebrow">Bank account</p>
+    <h3 class="bank-set-head"></h3>
+    <p class="hint">Only this bank account uses these settings. Type names exactly as they are in Tally.</p>
+    <h4><span class="part">1</span> Account</h4>
+    <div class="grid">
+      <label class="field">Name in the sidebar<input data-f="Name" autocomplete="off" maxlength="40"></label>
+      <label class="field">Tally bank ledger<input data-f="Ledger" list="ledgerList" autocomplete="off"></label>
+    </div>
+    <h4><span class="part">2</span> How receipts are posted</h4>
+    <div class="grid">
+      <label class="field">Voucher type<input data-f="VoucherType" autocomplete="off" placeholder="For example: Bank Receipt"></label>
+      <label class="field" title="Used only when Tally has no voucher of this type to follow">Last serial number used<input data-f="LastSerial" autocomplete="off"></label>
+      <label class="field">Default ledger (lines no rule sends elsewhere)<input data-f="TargetLedger" list="allLedgerList" autocomplete="off" placeholder="Usually Suspense"></label>
+      <label class="field">Default transaction type<input data-f="TransactionType" list="transactionTypes" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" data-f="NarrationAmount"> Add the credited amount to the narration (after the statement description)</label>
+    <label class="check"><input type="checkbox" data-f="InterBank"> Post every line as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT), with its ledger as bank party, the way Tally saves them, so they show in Tally's bank reconciliation</label>
+    <h4><span class="part">3</span> Rules by search&nbsp;<span class="hint inline">(used on every date)</span></h4>
+    <p class="hint">When a statement line contains the text, the rule applies. For ledgers and types the newest matching rule wins. One line can still be changed in the posting preview.</p>
+    <div class="rule-add">
+      <label class="field">Text in the statement line<input data-r="match" autocomplete="off" placeholder="For example: a payer's name, NEFT or CASH DEPOSIT"></label>
+      <label class="field">What happens<select data-r="kind">
+        <option value="LedgerRules">Send to ledger</option>
+        <option value="TypeRules">Set transaction type</option>
+        <option value="RefRules">Add Ref/Cheque no. to the narration</option>
+        <option value="BranchRules">Add branch to the narration</option>
+        <option value="SkipWords">Don't import</option>
+      </select></label>
+      <label class="field" data-r-value>Ledger<input data-r="value" list="allLedgerList" autocomplete="off" placeholder="Exactly as in Tally"></label>
+      <button type="button" data-r="add">Add rule</button>
+    </div>
+    <div class="rule-lists"></div>
+    <h4><span class="part">4</span> Remove</h4>
+    <div class="row left"><button type="button" class="danger" data-remove-bank>Remove this bank account…</button></div>
+  </section>
+</template>
 <script src="renderer.js"></script>
 </body>
 </html>

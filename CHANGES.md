@@ -1,3 +1,33 @@
+# 0.18.0 — Settings for each bank account, add bank accounts, a ledger per line for every bank, a new look
+- Each bank account has its own settings (karty, 19 Dec 2026): name, Tally bank ledger, voucher type, last serial,
+  default ledger, default transaction type, the amount in the narration and the Inter Bank tick, and its own rules.
+  Settings now has a list on the left: Tally, then one section per bank account, then the settings for every bank
+  (Inter Bank Transfer pairs, UTR search) and the tools (compare two vouchers, fix receipts).
+- Bank accounts can be added (sidebar or Settings: Add bank account, with its name and Tally bank ledger) and removed
+  (in its Settings section, after a check pop-up that says what goes). Up to 12. SBI and the second bank keep their
+  settings, pages and posted records as they were.
+- Every bank account can send lines to chosen ledgers, as Axis Bank could: by search on the page (Send to this ledger),
+  by rules in Settings, or one line at a time in the posting preview. Lines go ledger by ledger, the default first.
+  SBI lines now get RTGS as the transfer mode when the statement line says RTGS (as Axis did), else NEFT.
+- One rule editor per bank in Settings: text in the statement line, then what happens (send to ledger, set transaction
+  type, add Ref/Cheque no. or branch to the narration, don't import).
+- Each rule on the page shows how many of the date's lines it catches, and one that catches every line is marked red
+  (karty: a keyword found in every line put the Ref No. in every SBI narration).
+- Lines this app posted no longer stay under To check or Not entered (karty: posted To check lines looked as if they
+  still had to be entered). A line the app posted is cleared once Tally shows the voucher number it was given (or,
+  with automatic numbering, the same amount and its description at the start of the narration), marked "Posted from
+  this app". If Tally does not show it, the line stays where it was, marked "Posted as …".
+- UTR report: a row that does not match is dark red with a red edge and its result in bold (karty: the light red was
+  hard to see).
+- New look, karty's shared block design (as BOH and CSD Receipt): numbered steps 01 to 05 across the top, with the next
+  step marked and what each does; step 3 is a highlighted panel (A: search the statement, B: what happens to the
+  matching lines) whose boxes light up once the search finds lines; the Cr ledger and transaction type cells set by a
+  rule are tinted. Dark theme by default; the light theme has a dark sidebar, top bar, table headers and section bands,
+  darker labels and white text boxes (karty: the light theme was too white). Fonts: Inter, Archivo, Geist Mono
+  (bundled, SIL OFL) in place of Poppins.
+- Fix receipts posted earlier, when every line of a bank posts as Inter Bank Transfer, only takes receipts this app
+  posted (their bank line carries the app's own name), so receipts entered by hand stay untouched.
+
 # 0.17.8 — After posting, each line shows the transaction type Tally kept
 - The posted list now has a Transaction type column with the type sent for each voucher. The read-back from Tally
   (still one date) also asks for the type Tally kept on the bank line; when it differs from the one sent, the line
