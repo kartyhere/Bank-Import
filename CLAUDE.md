@@ -17,7 +17,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 1. Bump the version in `package.json`; add a line to the top of `CHANGES.md`.
 2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs` and `test/check-electron-smoke.cjs` with
    `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`; `test/login-electron-smoke.cjs` with `LICENSE_TEST_OFF=1
-   LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server).
+   LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server), and again with `--restore`.
 3. Push to `main` without asking (Karthik's standing preference). The Windows build puts
    `Bank-Receipt-Check-<version>.exe` on Releases as `v<version>`; check the run and the release, and fix and push again
    if it fails. End commit messages with the attribution lines the session gives.
@@ -32,6 +32,12 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   keeps its place) and shows the sign-in window; idle sign-out after `IDLE_MS` (5 min) with no input (`before-input-event`
   keys, renderer `session:active` pings for clicks/scroll at most every 20 s) and no IPC call running. Settings panel
   `people`, sidebar `#whoName`/`#signOut`. Test-only (unpackaged): `LOGIN_TEST_USER` skips sign-in, `LOGIN_TEST_IDLE_MS`.
+- License files `src/license/client.cjs`, `gate.cjs`, `preload.cjs` are copies of AuthApp `client/license/` (0.19.2,
+  21 Dec 2026: action `restore` finds the key locked to this PC when license.json is gone; each start checks online
+  once in the background; Check again in the key window; `keyMatches` is async and may ask the server once;
+  `info().keySaved`). Kept here: `backgroundColor '#121316'`, the block-look `license.html`/`license-renderer.js`
+  (style from `../login/login.css`). `keyTypedNow` in main.cjs needs `keySaved`, so a restored key never skips the
+  key at sign-in setup.
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
 - `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`

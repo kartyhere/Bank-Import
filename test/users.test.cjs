@@ -93,12 +93,12 @@ test('license key reset: only the key activated on this computer matches', async
     file: tmpFile(), deviceId: () => 'test-pc',
     fetch: async () => ({ json: async () => ({ ok: true, license }) }),
   });
-  assert.equal(c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDD'), false); // nothing activated yet
+  assert.equal(await c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDD'), false); // nothing activated yet
   assert.equal((await c.activate('brc-aaaa-bbbb-cccc-dddd')).ok, true);
-  assert.equal(c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDD'), true);
-  assert.equal(c.keyMatches('brc aaaa bbbb cccc dddd'), true);
-  assert.equal(c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDE'), false);
-  assert.equal(c.keyMatches(''), false);
+  assert.equal(await c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDD'), true);
+  assert.equal(await c.keyMatches('brc aaaa bbbb cccc dddd'), true);
+  assert.equal(await c.keyMatches('BRC-AAAA-BBBB-CCCC-DDDE'), false);
+  assert.equal(await c.keyMatches(''), false);
   const off = createLicenseClient({ appId: 'bank-receipt-check', config: { server: '', publicKey: '' }, file: tmpFile(), deviceId: () => 'x' });
-  assert.equal(off.keyMatches('anything'), false);
+  assert.equal(await off.keyMatches('anything'), false);
 });

@@ -76,3 +76,4 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .small strong { color: var(--t-text); font-weight: 600; }
 .done { text-align: center; padding: 12px 0 4px; color: var(--t-brand); }
 .done p { color: var(--t-text); margin: 8px 0 0; font-weight: 600; }
+#recheck { width: 100%; }

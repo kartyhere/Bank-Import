@@ -456,7 +456,10 @@ app.whenReady().then(async () => {
   const hadLicense = licenseInfo(LICENSE_OPTS).state === 'ok';
   const allowed = await ensureLicensed(LICENSE_OPTS);
   if (!allowed) { app.quit(); return; }
-  keyTypedNow = !hadLicense && licenseInfo(LICENSE_OPTS).state === 'ok';
+  // Typed in the key window just now (a new computer). A key found online by this PC alone (the license file was
+  // deleted) doesn't count, so setting sign-in up again still asks for the key.
+  const nowInfo = licenseInfo(LICENSE_OPTS);
+  keyTypedNow = !hadLicense && nowInfo.state === 'ok' && nowInfo.keySaved === true;
   // Window tests only, never in the packaged app: skip the sign-in as a made-up user.
   const testUser = !app.isPackaged && process.env.LOGIN_TEST_USER;
   const name = testUser ? String(testUser) : await askToSignIn(null);

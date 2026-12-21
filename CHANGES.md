@@ -1,3 +1,14 @@
+# 0.19.2 — Finds this computer's license key by itself, and checks it online at each start
+- When the license file on a computer was deleted, the app asked for the key again (karty, 21 Dec 2026). Now it
+  asks the key server whether a key is already active on this computer, with nothing typed, and opens if one is.
+  The key text never comes back from the server, only a license that works on this computer.
+- Each start checks online once, in the background, that the key is still active. A cancelled or ended key brings
+  the key window up at once with the reason; offline, the app opens as before (up to 7 days).
+- The key window has Check again, to look for this computer's key online without typing it.
+- Setting sign-in up again after a key found this way still asks for the license key (0.19.1's protection); the key
+  typed is checked with the key server once and then kept.
+- Needs the key server update first: re-run the SQL file and redeploy the license function (AuthApp docs/SETUP.md).
+
 # 0.19.1 — Deleting a file no longer skips the sign-in
 - If the file that keeps the people who can sign in was deleted or damaged, the app went back to first-time setup, so
   anyone at the computer could choose a new user name and password (found by the weekly security check, 21 Dec 2026).

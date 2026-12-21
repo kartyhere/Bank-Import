@@ -28,7 +28,7 @@ const text = (v, max) => String(v ?? '').slice(0, max);
 
 /**
  * Shows the sign-in window. Resolves the signed-in user name, or null when the window is closed.
- * opts: { appName, store, keyMatches(key) -> bool, canReset() -> bool, setupNeedsKey() -> bool, notice?, icon? }
+ * opts: { appName, store, keyMatches(key) -> Promise<bool> (may ask the key server once), canReset() -> bool, setupNeedsKey() -> bool, notice?, icon? }
  */
 function signIn(opts) {
   return new Promise((resolve) => {
@@ -79,7 +79,7 @@ function signIn(opts) {
       'login:setup': async (_e, name, password, repeat, key) => {
         // Setting up again (the people file was deleted or damaged) needs this computer's license key, so removing
         // a file can't skip the sign-in. Not on a new computer where the key was typed just now.
-        if (opts.setupNeedsKey && opts.setupNeedsKey() && !opts.keyMatches(text(key, 60))) {
+        if (opts.setupNeedsKey && opts.setupNeedsKey() && !(await opts.keyMatches(text(key, 60)))) {
           return { ok: false, message: "Enter the license key activated on this computer. It isn't the one typed." };
         }
         try {
@@ -97,7 +97,7 @@ function signIn(opts) {
       },
       'login:reset': async (_e, key, name, password, repeat) => {
         if (!(opts.canReset && opts.canReset())) return { ok: false, message: 'A password can only be reset with the license key when this computer has one.' };
-        if (!opts.keyMatches(text(key, 60))) return { ok: false, message: "That isn't the license key activated on this computer." };
+        if (!(await opts.keyMatches(text(key, 60)))) return { ok: false, message: "That isn't the license key activated on this computer." };
         try {
           const who = await opts.store.setPassword(text(name, 60), text(password, 80), text(repeat, 80));
           return { ok: true, name: who };

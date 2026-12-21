@@ -1,5 +1,7 @@
 'use strict';
-// Run: xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/license-login-electron-smoke.cjs
+// Run: xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/license-login-electron-smoke.cjs [--restore]
+// --restore (0.19.2): this PC's key is already active on the server, but the app's files are gone (deleted license
+// file): the app finds the key by itself, with no key window, and setting sign-in up again asks for the key.
 // License key, then sign-in (0.19.0), against a made-up key server on this computer: the key window hands over to the
 // sign-in window with no gap (the app must not quit in between), then Forgot password? with the license key.
 const { app, BrowserWindow } = require('electron');
@@ -11,14 +13,25 @@ const crypto = require('node:crypto');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'brc-liclogin-')));
 
 const KEY = 'BRC-TEST-AAAA-BBBB-CCCC';
+const RESTORE = process.argv.includes('--restore');
+const { deviceHash } = require('../src/license/client.cjs');
+// The PC the key is locked to (as the server knows it). --restore starts with it already set.
+let lockedTo = RESTORE ? deviceHash('bank-receipt-check', 'test:test-pc') : '';
+let requests = [];
+let cancelled = false;
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     const q = JSON.parse(body || '{}');
+    requests.push(q.action);
     res.setHeader('content-type', 'application/json');
-    if (String(q.key).replace(/[^0-9A-Z]/g, '') !== KEY.replace(/-/g, '')) { res.end(JSON.stringify({ ok: false, code: 'not_found' })); return; }
+    const known = q.action === 'restore' ? Boolean(lockedTo) && lockedTo === q.device
+      : String(q.key || '').toUpperCase().replace(/[^0-9A-Z]/g, '') === KEY.replace(/-/g, '');
+    if (!known) { res.end(JSON.stringify({ ok: false, code: 'not_found' })); return; }
+    if (cancelled) { res.end(JSON.stringify({ ok: false, code: 'cancelled' })); return; }
+    if (q.action === 'activate') lockedTo = q.device;
     const now = Math.floor(Date.now() / 1000);
     const p = Buffer.from(JSON.stringify({ v: 1, typ: 'license', app: q.app, dev: q.device, holder: 'TEST PARTY', hint: 'CCCC', exp: now + 86400, iat: now })).toString('base64url');
     res.end(JSON.stringify({ ok: true, license: `${p}.${crypto.sign(null, Buffer.from(p), privateKey).toString('base64url')}` }));
@@ -51,7 +64,25 @@ const js = (w, code) => w.webContents.executeJavaScript(code);
 const fill = (w, v) => js(w, `(() => { const v = ${JSON.stringify(v)}; for (const [id, val] of Object.entries(v)) { const el = document.getElementById(id); el.value = val; el.dispatchEvent(new Event('input')); } })()`);
 const submit = (w) => js(w, `document.getElementById('form').requestSubmit()`);
 
+async function runRestore() {
+  // No key window: the sign-in window comes straight up, and setting up asks for the license key.
+  const lw = await until(shown('login.html'), 10000, 'the sign-in window');
+  if (BrowserWindow.getAllWindows().some((w) => page(w) === 'license.html')) throw new Error('the key window showed');
+  steps.push(`key found online (${requests.join(', ')})`);
+  await wait(300);
+  const s = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden })`);
+  if (s.title !== 'Set up sign-in' || !s.key) throw new Error(`setup after a restore didn't ask for the key: ${JSON.stringify(s)}`);
+  await fill(lw, { key: 'BRC-TEST-AAAA-BBBB-DDDD', name: 'TEST USER', password: 'ab12', repeat: 'ab12' });
+  await submit(lw); await wait(500);
+  if (!/license key/.test(await js(lw, `document.getElementById('error').textContent`))) throw new Error('wrong key not refused at setup');
+  await fill(lw, { key: KEY });
+  await submit(lw);
+  await until(shown('index.html'), 8000, 'the main window');
+  steps.push('setup with the key, app open');
+}
+
 async function run() {
+  if (RESTORE) return runRestore();
   const kw = await until(shown('license.html'), 8000, 'the key window');
   await wait(300);
   await fill(kw, { key: KEY });
@@ -108,6 +139,17 @@ async function run() {
   await submit(lw);
   await until(() => mw.isVisible(), 5000, 'the main window after setting up again with the key');
   steps.push('setup again after the file was deleted needs the license key');
+
+  // The key is cancelled in Key Admin: the next start's online check brings the key window up at once.
+  cancelled = true;
+  const { ensureLicensed } = require('../src/license/gate.cjs');
+  await ensureLicensed({ appId: 'bank-receipt-check', appName: 'Bank Receipt Check' });
+  const kw2 = await until(shown('license.html'), 8000, 'the key window after the key was cancelled');
+  await wait(400);
+  const msg = await js(kw2, `document.getElementById('notice').textContent`);
+  if (!/cancelled/.test(msg)) throw new Error(`no cancelled note: ${msg}`);
+  if (mw.isVisible()) throw new Error('the app stayed open with a cancelled key');
+  steps.push('a cancelled key is noticed at start');
 }
 
 server.listen(0, '127.0.0.1', () => {
