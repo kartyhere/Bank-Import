@@ -11,9 +11,9 @@ const { createLicenseClient, deviceHash } = require('../src/license/client.cjs')
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brc-users-')), 'users.json');
 
-test('password: 4 characters or more, at least two kinds', () => {
-  for (const ok of ['ab12', 'abc1', '12a!', 'a-b-', 'TEST 9', 'Pass1234']) assert.equal(passwordProblem(ok), null, ok);
-  for (const bad of ['', 'ab1', 'abcd', '1234', '!!!!', 'abcdefgh', 'x'.repeat(65)]) assert.notEqual(passwordProblem(bad), null, bad);
+test('password: 4 characters or more, of any kind', () => {
+  for (const ok of ['ab12', '1234', 'abcd', '!!!!', 'TEST 9', '00000000']) assert.equal(passwordProblem(ok), null, ok);
+  for (const bad of ['', 'ab1', '123', 'x'.repeat(65)]) assert.notEqual(passwordProblem(bad), null, bad);
 });
 
 test('user name: 2 to 30 plain characters', () => {
@@ -26,7 +26,7 @@ test('a new computer has nobody; the first person sets up; then sign in is neede
   const s = createUserStore({ file });
   assert.equal(s.count(), 0);
   await assert.rejects(s.setUp('TEST USER', 'ab12', 'ab13'), /not the same/);
-  await assert.rejects(s.setUp('TEST USER', 'abcd', 'abcd'), /at least 4 characters/);
+  await assert.rejects(s.setUp('TEST USER', 'abc', 'abc'), /at least 4 characters/);
   assert.equal(await s.setUp('  TEST   USER ', 'ab12', 'ab12'), 'TEST USER');
   assert.equal(s.count(), 1);
   await assert.rejects(s.setUp('OTHER', 'ab12', 'ab12'), /already set up/);

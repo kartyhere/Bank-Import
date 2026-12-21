@@ -38,6 +38,8 @@ function protector() {
 }
 
 let client = null;
+// A key was typed and activated in the key window since the app started.
+let typedThisRun = false;
 
 function getClient(opts) {
   if (client) return client;
@@ -125,7 +127,7 @@ function askForKey(lic, opts, first) {
       }),
       'license:activate': async (_e, key) => {
         const r = await lic.activate(key);
-        if (r.ok) finish();
+        if (r.ok) { typedThisRun = true; finish(); }
         return r;
       },
       // Check again: asks the server whether a key is already active on this PC (no key typed).
@@ -242,4 +244,12 @@ function licenseKeyMatches(opts, typedKey) {
   return getClient(opts).keyMatches(typedKey);
 }
 
-module.exports = { ensureLicensed, licenseInfo, licenseKeyMatches };
+/** Sign-in support for Bank Receipt Check: was a key typed this run, and has sign-in been set up on this PC. */
+const licenseKeyTypedThisRun = () => typedThisRun;
+function licenseSignInSetUp(opts, mark) {
+  const lic = getClient(opts);
+  if (mark) lic.markSignInSetUp();
+  return lic.signInSetUpBefore();
+}
+
+module.exports = { ensureLicensed, licenseInfo, licenseKeyMatches, licenseKeyTypedThisRun, licenseSignInSetUp };

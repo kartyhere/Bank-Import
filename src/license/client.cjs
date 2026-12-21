@@ -129,8 +129,14 @@ function createLicenseClient(opts) {
     }
   }
 
+  // The raw file, for the one flag kept beside the license (signInSetUp, used by Bank Receipt Check).
+  function readRaw() {
+    try { return JSON.parse(fs.readFileSync(opts.file, 'utf8')) || {}; } catch { return {}; }
+  }
+
   function write(state) {
     const data = { v: 1, license: state.license || null, lastRun: state.lastRun || nowSec() };
+    if (state.signInSetUp || readRaw().signInSetUp === true) data.signInSetUp = true;
     if (state.key) {
       if (opts.protect) data.keyProtected = opts.protect.encrypt(state.key);
       else data.key = state.key;
@@ -313,7 +319,19 @@ function createLicenseClient(opts) {
     return true;
   }
 
-  return { enabled, status, restore, activate, renewInBackground, stillValid, info, keyMatches, deviceHash: dev };
+  /**
+   * Bank Receipt Check: sign-in has been set up on this PC. Kept beside the license so that deleting the people
+   * file alone can't bring back the first-time setup without the key. Only written when a license file exists.
+   */
+  function markSignInSetUp() {
+    if (!enabled) return;
+    const saved = read();
+    if (!saved || readRaw().signInSetUp === true) return;
+    write({ key: saved.key, license: saved.license, lastRun: saved.lastRun, signInSetUp: true });
+  }
+  const signInSetUpBefore = () => enabled && readRaw().signInSetUp === true;
+
+  return { enabled, status, restore, activate, renewInBackground, stillValid, info, keyMatches, markSignInSetUp, signInSetUpBefore, deviceHash: dev };
 }
 
 module.exports = { createLicenseClient, verifyToken, deviceHash, readMachineId, MESSAGES };

@@ -60,11 +60,11 @@ async function run() {
     if (bad.length) throw new Error(`sign-in window contrast: ${JSON.stringify(bad)}`);
     steps.push('sign-in window readable in 7 colour sets');
   }
-  await fill(lw, { name: 'TEST USER', password: 'abcd', repeat: 'abcd' });
+  await fill(lw, { name: 'TEST USER', password: 'abc', repeat: 'abc' });
   await submit(lw); await wait(400);
   const weak = await js(lw, `document.getElementById('error').textContent`);
   if (!/at least 4 characters/.test(weak)) throw new Error(`weak password not refused: ${weak}`);
-  await fill(lw, { name: 'TEST USER', password: 'ab12', repeat: 'ab12' });
+  await fill(lw, { name: 'TEST USER', password: '1234', repeat: '1234' });
   let t0 = Date.now();
   await submit(lw);
   let mw = await until(() => BrowserWindow.getAllWindows().find((w) => isMain(w) && w.isVisible()), 10000, 'the main window');
@@ -91,7 +91,7 @@ async function run() {
   const bad = await js(lw, `document.getElementById('error').textContent`);
   if (!/don't match/.test(bad)) throw new Error(`wrong password not refused: ${bad}`);
   await shot(lw, '0.19.0-signin-error-dark');
-  await fill(lw, { password: 'ab12' });
+  await fill(lw, { password: '1234' });
   t0 = Date.now();
   await submit(lw);
   await until(() => mw.isVisible(), 5000, 'the main window again');

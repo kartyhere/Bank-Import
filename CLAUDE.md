@@ -17,7 +17,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 1. Bump the version in `package.json`; add a line to the top of `CHANGES.md`.
 2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs` and `test/check-electron-smoke.cjs` with
    `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`; `test/login-electron-smoke.cjs` with `LICENSE_TEST_OFF=1
-   LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server), and again with `--restore`.
+   LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server), and again with `--restore` and with `--reinstall`.
 3. Push to `main` without asking (Karthik's standing preference). The Windows build puts
    `Bank-Receipt-Check-<version>.exe` on Releases as `v<version>`; check the run and the release, and fix and push again
    if it fails. End commit messages with the attribution lines the session gives.
@@ -36,8 +36,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   21 Dec 2026: action `restore` finds the key locked to this PC when license.json is gone; each start checks online
   once in the background; Check again in the key window; `keyMatches` is async and may ask the server once;
   `info().keySaved`). Kept here: `backgroundColor '#121316'`, the block-look `license.html`/`license-renderer.js`
-  (style from `../login/login.css`). `keyTypedNow` in main.cjs needs `keySaved`, so a restored key never skips the
-  key at sign-in setup.
+  (style from `../login/login.css`). 0.20.1: `setupNeedsKey()` in main.cjs: no key when it was typed in the key window this run
+  (`licenseKeyTypedThisRun`), else asks when `licenseSignInSetUp` (flag `signInSetUp` kept in license.json, written
+  after every sign-in) or the key isn't saved (found online). Password rule: 4+ characters of any kind.
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
 - `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`

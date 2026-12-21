@@ -5,7 +5,7 @@
 //   scrypt hash of each.
 // - A new computer has nobody: the first person to open the app (after the license key) sets a user name and
 //   password. After that, every start asks for a user name and password.
-// - A password needs 4 characters or more, of at least two kinds: letters, numbers, other characters ("ab12").
+// - A password needs 4 characters or more, of any kind: only numbers, only letters or a mix (0.19.4).
 //   It is only meant to keep people who shouldn't use the app out of it, not to be strong.
 // - Anyone signed in can add people, change a password or remove someone in Settings > People. The last person
 //   can't be removed. A forgotten password can be reset with this computer's license key on the sign-in window.
@@ -41,8 +41,8 @@ function passwordProblem(password) {
   const p = String(password ?? '');
   if (!p) return 'Type a password.';
   if (p.length > 64) return 'Keep the password to 64 characters.';
-  const kinds = [/[A-Za-z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((re) => re.test(p)).length;
-  if (p.length < 4 || kinds < 2) return 'Use at least 4 characters with letters and a number or symbol, like ab12.';
+  // 0.19.4 (karty, 21 Dec 2026): any mix, only numbers or only letters; just 4 characters or more.
+  if (p.length < 4) return 'Use at least 4 characters for the password.';
   return null;
 }
 

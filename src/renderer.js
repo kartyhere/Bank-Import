@@ -1180,7 +1180,14 @@
   });
   $('backupConfirmed').addEventListener('change', postCount);
   $('postClose').addEventListener('click', () => $('postDialog').close());
-  $('postDialog').addEventListener('close', () => { plan = null; if (working && day) showPage(); if (postOpener && postOpener.focus) postOpener.focus(); });
+  $('postDialog').addEventListener('close', () => {
+    plan = null;
+    // 0.19.4: let go of the preview once it's closed. Its table (a row and boxes per line) and the list of every
+    // ledger name for the Cr ledger boxes stayed in the page after posting and slowed typing and drawing.
+    if (!posting) { $('postTable').innerHTML = ''; $('postLedgerList').innerHTML = ''; ledgerListKey = ''; }
+    if (working && day) showPage();
+    if (postOpener && postOpener.focus) postOpener.focus();
+  });
   $('postTally').addEventListener('click', async () => {
     const p = await busy(async () => {
       say('Reading Tally again before posting…');

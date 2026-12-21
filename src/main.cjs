@@ -9,7 +9,7 @@ const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
-const { ensureLicensed, licenseInfo, licenseKeyMatches } = require('./license/gate.cjs');
+const { ensureLicensed, licenseInfo, licenseKeyMatches, licenseKeyTypedThisRun, licenseSignInSetUp } = require('./license/gate.cjs');
 const { signIn } = require('./login/gate.cjs');
 const { createUserStore } = require('./login/users.cjs');
 
@@ -394,16 +394,24 @@ handle('reco:save', async (bank) => {
 });
 
 // The sign-in window. canReset: a forgotten password can be reset with this computer's license key.
-// keyTypedNow: the license key was typed at this start (a new computer), so the first person needs no key for
-// setup. Otherwise setting up again (the people file deleted or damaged) asks for this computer's license key.
+// Setting sign-in up asks for the license key only when it could be a way round the sign-in (0.19.4, karty 21 Dec
+// 2026: a reinstall asked for the key twice). Not when the key was just typed in the key window, and not on a PC
+// where sign-in was never set up (first use after updating from a version before 0.19) with the key saved here.
+// It does ask when sign-in was set up here before (the people file was deleted) or when the key was only found
+// online by this PC (the license file was deleted too).
 let keyTypedNow = false;
+function setupNeedsKey() {
+  const info = licenseInfo(LICENSE_OPTS);
+  if (keyTypedNow || info.state !== 'ok') return false;
+  return licenseSignInSetUp(LICENSE_OPTS, false) || info.keySaved !== true;
+}
 function askToSignIn(notice) {
   return signIn({
     appName: 'Bank Receipt Check',
     store: userStore(),
     notice,
     canReset: () => licenseInfo(LICENSE_OPTS).state === 'ok',
-    setupNeedsKey: () => !keyTypedNow && licenseInfo(LICENSE_OPTS).state === 'ok',
+    setupNeedsKey: () => setupNeedsKey(),
     keyMatches: (key) => licenseKeyMatches(LICENSE_OPTS, key),
   });
 }
@@ -420,6 +428,7 @@ async function lock(notice) {
   const name = await asked;
   locking = false;
   if (!name) { app.quit(); return; }
+  licenseSignInSetUp(LICENSE_OPTS, true);
   currentUser = name;
   lastUse = Date.now();
   if (win && !win.isDestroyed()) { win.show(); win.focus(); win.webContents.send('session', { name }); } else createWindow();
@@ -453,18 +462,15 @@ function createWindow() {
 // License key: asked for once per computer before anything else. Off while src/license/config.json is empty.
 // Then the sign-in window, every time the app opens (first time on a computer: set a user name and password).
 app.whenReady().then(async () => {
-  const hadLicense = licenseInfo(LICENSE_OPTS).state === 'ok';
   const allowed = await ensureLicensed(LICENSE_OPTS);
   if (!allowed) { app.quit(); return; }
-  // Typed in the key window just now (a new computer). A key found online by this PC alone (the license file was
-  // deleted) doesn't count, so setting sign-in up again still asks for the key.
-  const nowInfo = licenseInfo(LICENSE_OPTS);
-  keyTypedNow = !hadLicense && nowInfo.state === 'ok' && nowInfo.keySaved === true;
+  keyTypedNow = licenseKeyTypedThisRun();
   // Window tests only, never in the packaged app: skip the sign-in as a made-up user.
   const testUser = !app.isPackaged && process.env.LOGIN_TEST_USER;
   const name = testUser ? String(testUser) : await askToSignIn(null);
   keyTypedNow = false; // only the first setup right after typing the key goes without it
   if (!name) { app.quit(); return; }
+  licenseSignInSetUp(LICENSE_OPTS, true);
   currentUser = name;
   lastUse = Date.now();
   createWindow();

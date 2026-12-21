@@ -14,6 +14,10 @@ app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'brc-liclogin-')))
 
 const KEY = 'BRC-TEST-AAAA-BBBB-CCCC';
 const RESTORE = process.argv.includes('--restore');
+// --reinstall (0.19.4): a PC that used the app before sign-in existed, with a key that has ended. The key window asks
+// once; after the new key, sign-in setup must not ask for the key a second time.
+const REINSTALL = process.argv.includes('--reinstall');
+const OLD_KEY = 'BRC-TEST-OLDD-OLDD-OLDD';
 const { deviceHash } = require('../src/license/client.cjs');
 // The PC the key is locked to (as the server knows it). --restore starts with it already set.
 let lockedTo = RESTORE ? deviceHash('bank-receipt-check', 'test:test-pc') : '';
@@ -27,6 +31,7 @@ const server = http.createServer((req, res) => {
     const q = JSON.parse(body || '{}');
     requests.push(q.action);
     res.setHeader('content-type', 'application/json');
+    if (String(q.key || '').toUpperCase().replace(/[^0-9A-Z]/g, '') === OLD_KEY.replace(/-/g, '')) { res.end(JSON.stringify({ ok: false, code: 'expired' })); return; }
     const known = q.action === 'restore' ? Boolean(lockedTo) && lockedTo === q.device
       : String(q.key || '').toUpperCase().replace(/[^0-9A-Z]/g, '') === KEY.replace(/-/g, '');
     if (!known) { res.end(JSON.stringify({ ok: false, code: 'not_found' })); return; }
@@ -81,8 +86,26 @@ async function runRestore() {
   steps.push('setup with the key, app open');
 }
 
+async function runReinstall() {
+  const kw = await until(shown('license.html'), 10000, 'the key window');
+  await wait(400);
+  const note = await js(kw, `document.getElementById('notice').textContent`);
+  if (!/expired/.test(note)) throw new Error(`key window note: ${note}`);
+  await fill(kw, { key: KEY });
+  await submit(kw);
+  const lw = await until(shown('login.html'), 8000, 'the sign-in window');
+  await wait(400);
+  const s = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden })`);
+  if (s.title !== 'Set up sign-in' || s.key) throw new Error(`asked for the key a second time: ${JSON.stringify(s)}`);
+  await fill(lw, { name: 'TEST USER', password: '1234', repeat: '1234' });
+  await submit(lw);
+  await until(shown('index.html'), 8000, 'the main window');
+  steps.push('ended key asked once, new key typed, sign-in set up without the key again');
+}
+
 async function run() {
   if (RESTORE) return runRestore();
+  if (REINSTALL) return runReinstall();
   const kw = await until(shown('license.html'), 8000, 'the key window');
   await wait(300);
   await fill(kw, { key: KEY });
@@ -157,6 +180,14 @@ server.listen(0, '127.0.0.1', () => {
   process.env.LICENSE_TEST_PUBLIC_KEY = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
   process.env.LICENSE_TEST_DEVICE_ID = 'test-pc';
   delete process.env.LICENSE_TEST_OFF;
+  if (REINSTALL) {
+    // The license file an older version left: the old key and its license, ended yesterday.
+    const now = Math.floor(Date.now() / 1000);
+    const dev = deviceHash('bank-receipt-check', 'test:test-pc');
+    const p = Buffer.from(JSON.stringify({ v: 1, typ: 'license', app: 'bank-receipt-check', dev, holder: 'TEST PARTY', hint: 'OLDD', exp: now - 86400, iat: now - 8 * 86400, off: now - 86400 })).toString('base64url');
+    const license = `${p}.${crypto.sign(null, Buffer.from(p), privateKey).toString('base64url')}`;
+    fs.writeFileSync(path.join(app.getPath('userData'), 'license.json'), JSON.stringify({ v: 1, license, lastRun: now - 86400, key: OLD_KEY }));
+  }
   delete process.env.LOGIN_TEST_USER;
   app.whenReady().then(() => setTimeout(() => {
     run().then(() => {
