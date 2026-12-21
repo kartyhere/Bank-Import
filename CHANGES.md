@@ -1,3 +1,9 @@
+# 0.19.3 — The check before posting fits the window
+- On a laptop-height screen the posting pop-up was taller than the window, so its table and the Post button were cut
+  off (karty, 21 Dec 2026; since the 0.18.0 look). Now its heading and the Close and Post buttons always stay in view,
+  and everything between them scrolls inside the pop-up. The "Post to Tally?" summary works the same way.
+- The cursor starts on the first thing to do: the backup tick on a first posting, else the Post button.
+
 # 0.19.2 — Finds this computer's license key by itself, and checks it online at each start
 - When the license file on a computer was deleted, the app asked for the key again (karty, 21 Dec 2026). Now it
   asks the key server whether a key is already active on this computer, with nothing typed, and opens if one is.

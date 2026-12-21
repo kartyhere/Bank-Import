@@ -217,6 +217,8 @@ tally.listen(0, '127.0.0.1', () => {
       if (!empty || !/^1 .*10\/12\/2026/.test(back)) return fail(`page per date: empty=${empty} back=${back}`);
       const readOnly = requests.length;
       // Post to Tally: preview, backup confirmation, post, read back.
+      // SMOKE_SIZE=1366x728: a small laptop screen, to see the posting pop-ups fit.
+      if (process.env.SMOKE_SIZE) { const [sw, sh] = process.env.SMOKE_SIZE.split('x').map(Number); require('electron').BrowserWindow.fromWebContents(wc).setContentSize(sw, sh); await wait(300); }
       await js(`document.getElementById('postTally').click()`);
       await wait(1000);
       const pv = await js(`({ open: document.getElementById('postDialog').open, rows: document.querySelectorAll('#postTable input[data-key]').length, ticked: document.querySelectorAll('#postTable input[data-key]:checked').length, company: document.getElementById('postSetup').textContent, backup: !document.getElementById('backupBox').hidden, disabled: document.getElementById('postRun').disabled, serial: document.querySelector('#postTable tbody td:nth-child(2)').textContent, last: document.getElementById('postLast').hidden ? '' : document.querySelector('#postLast .le-f.big b').textContent, notes: document.getElementById('postNotes').textContent })`);

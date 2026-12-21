@@ -1151,6 +1151,9 @@
     postOpener = $('postTally');
     showPlan(p);
     $('postDialog').showModal();
+    // The middle of the pop-up scrolls on its own (0.19.3): start at its top, with the cursor on the first thing to do.
+    $('postBody').scrollTop = 0;
+    (!$('backupBox').hidden ? $('backupConfirmed') : !$('postRun').disabled ? $('postRun') : $('postClose')).focus();
   });
   // Before posting: a short summary to confirm.
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;

@@ -430,3 +430,18 @@ dialog form { display: grid; gap: 12px; }
 .people-wrap td.actions { width: 1%; white-space: nowrap; text-align: right; }
 .people-wrap td.empty { text-align: center; padding: 32px; color: var(--t-muted); }
 .people-wrap .you { margin-left: 8px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--t-brand); }
+
+/* 0.19.3: the posting pop-ups fit the window (karty, 21 Dec 2026: the check before posting was cut off on a laptop
+   screen). Heading and buttons stay in view; everything between scrolls inside the pop-up. */
+#postDialog, #confirmDialog { overflow: hidden; }
+#postDialog form { height: calc(100vh - 90px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.post-body { min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.post-body > * { flex: none; margin-top: 0; margin-bottom: 0; }
+.post-body .post-table { max-height: max(220px, calc(100vh - 330px)); }
+.post-foot { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--t-line); }
+.post-foot .message { margin: 0; }
+.post-body:focus { outline: none; }
+#confirmDialog form { max-height: calc(100vh - 90px); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#confirmBody { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.post-foot .message:empty { min-height: 0; }
+.post-foot .row { margin-top: 0; }

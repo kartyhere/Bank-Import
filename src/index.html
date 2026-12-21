@@ -388,6 +388,7 @@
 <dialog id="postDialog" class="wide-dialog check-edge">
   <form id="postForm">
     <div class="dialog-head"><div><p class="eyebrow">Check before posting</p><h2 id="postTitle">Post to Tally</h2></div></div>
+    <div class="post-body" id="postBody">
     <p id="postSetup" class="hint"></p>
     <section id="postLast" class="last-entry compact" aria-label="Last entry by serial number" hidden></section>
     <div id="backupBox" class="issue" hidden>
@@ -405,12 +406,15 @@
     <div id="postTable" class="table-wrap post-table"></div>
     <datalist id="postLedgerList"></datalist>
     <p id="postNotes" class="hint"></p>
+    </div>
+    <div class="post-foot">
     <div id="postProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Posting to Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
     <p id="postMessage" class="message" role="status" aria-live="polite"></p>
     <div class="row">
       <span class="spacer"></span>
       <button id="postClose" type="button" class="secondary">Close</button>
       <button id="postRun" type="submit" class="primary">Post</button>
+    </div>
     </div>
   </form>
 </dialog>
