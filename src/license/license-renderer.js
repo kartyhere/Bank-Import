@@ -2,11 +2,7 @@
 (async () => {
   const $ = (id) => document.getElementById(id);
   const api = window.licenseApi;
-  // Same theme as the main window (localStorage brc-theme).
-  try {
-    const t = localStorage.getItem('brc-theme');
-    document.documentElement.dataset.theme = t === 'light' || t === 'day' ? 'light' : 'dark';
-  } catch { /* dark */ }
+  // Same colours as the main window: theme.js (loaded in the head) applies the saved choice.
   const info = await api.info();
 
   document.title = `${info.appName}: license key`;

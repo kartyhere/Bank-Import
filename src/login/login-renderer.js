@@ -4,11 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const api = window.loginApi;
 
-  // Same theme as the main window (kept in localStorage brc-theme by the main window).
-  try {
-    const t = localStorage.getItem('brc-theme');
-    document.documentElement.dataset.theme = t === 'light' || t === 'day' ? 'light' : 'dark';
-  } catch { /* dark */ }
+  // Same colours as the main window: theme.js (loaded in the head) applies the saved choice.
 
   const info = await api.info();
   document.title = `${info.appName}: sign in`;

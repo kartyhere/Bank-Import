@@ -3,20 +3,22 @@
   const $ = (id) => document.getElementById(id);
   const api = window.brc;
 
-  // ---------- theme: dark (default) or light, remembered on this computer ----------
-  // Before 0.18.0 the choice was Day or Night: Day is light, Night is dark.
-  const THEMES = ['dark', 'light'];
-  function setTheme(t, save) {
-    const theme = t === 'day' ? 'light' : t === 'night' ? 'dark' : THEMES.includes(t) ? t : 'dark';
-    document.documentElement.dataset.theme = theme;
-    $('themeIcon').textContent = theme === 'dark' ? '☀' : '☾';
-    $('themeToggle').setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
-    if (save) { try { localStorage.setItem('brc-theme', theme); } catch { /* not saved; the theme still applies */ } }
+  // ---------- colours: theme.js applies the saved choice before the page shows ----------
+  // The top bar button switches light and dark (before 0.18.0 the choice was Day or Night). Settings › Colours picks
+  // Graphite (default), Black, Blue and green, or Custom (karty, 21 Dec 2026); Custom's light or dark follows its
+  // background, so the button is off there.
+  const Theme = window.BRCTheme;
+  function showThemeButton(t) {
+    const b = $('themeToggle');
+    const custom = t.palette === 'custom';
+    $('themeIcon').textContent = t.mode === 'dark' ? '☀' : '☾';
+    b.disabled = custom;
+    b.title = custom ? 'Custom colours: light or dark follows your background (Settings › Colours)' : 'Switch theme';
+    b.setAttribute('aria-label', custom ? b.title : t.mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
   }
-  let savedTheme = 'dark';
-  try { savedTheme = localStorage.getItem('brc-theme') || 'dark'; } catch { /* default */ }
-  setTheme(savedTheme, false);
-  $('themeToggle').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
+  window.addEventListener('brc-theme', (e) => { showThemeButton(e.detail); if (typeof showLook === 'function') showLook(); });
+  showThemeButton(Theme.current());
+  $('themeToggle').addEventListener('click', () => { const t = Theme.current(); if (t.palette !== 'custom') Theme.apply({ ...t, mode: t.mode === 'dark' ? 'light' : 'dark' }, true); });
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rupeeFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money = (p) => `₹${rupeeFormat.format((Number(p) || 0) / 100)}`;
@@ -503,11 +505,12 @@
       + (setBanks.length < 12 ? item('addBank', '+', 'Add bank account', '', 'add') : '')
       + `<p class="eyebrow">Every bank account</p>${item('pairs', 'I', 'Inter Bank Transfer')}${item('utr', 'U', 'UTR search')}`
       + `<p class="eyebrow">Tools</p>${item('diag', 'C', 'Compare two vouchers')}${item('fix', 'F', 'Fix receipts posted earlier')}`
-      + `<p class="eyebrow">This computer</p>${item('people', 'P', 'People', 'Who can sign in')}`;
+      + `<p class="eyebrow">This computer</p>${item('people', 'P', 'People', 'Who can sign in')}${item('look', 'C', 'Colours', 'Light, dark and your own')}`;
   }
   function showPanel(panel) {
     setPanel = panel;
     if (panel === 'people') showPeople();
+    if (panel === 'look') showLook();
     document.querySelectorAll('#settings .set-panel').forEach((p) => { p.hidden = p.dataset.panel !== panel; });
     showSetNav();
     const shown = document.querySelector(`#settings .set-panel[data-panel="${CSS.escape(panel)}"]`);
@@ -620,6 +623,42 @@
   $('bankSets').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('[data-r="match"], [data-r="value"]')) { e.preventDefault(); addRule(e.target.closest('[data-bank-set]').dataset.bankSet); }
   });
+  // Settings › Colours: shows at once and is kept on this computer (not part of Save).
+  const swatch = (c) => `<i style-color="${esc(c)}"></i>`;
+  function paletteSeeds(key, mode) {
+    if (key === 'graphite') return mode === 'light' ? ['#e4e3df', '#101014', '#1659c4'] : ['#121316', '#f2f1ee', '#74aaff'];
+    if (key === 'custom') { const c = Theme.current().custom; return [c.bg, c.primary, c.highlight]; }
+    const p = Theme.PALETTES[key][mode] || Theme.PALETTES[key].dark; return [p.bg, p.primary, p.highlight];
+  }
+  function showLook() {
+    if (!$('paletteList')) return;
+    const t = Theme.current();
+    $('paletteList').innerHTML = Object.entries(Theme.PALETTES).map(([key, p]) => `<button type="button" class="nav-button palette${t.palette === key ? ' current' : ''}" role="radio" aria-checked="${t.palette === key}" data-palette="${esc(key)}"><span class="swatches">${paletteSeeds(key, t.mode).map(swatch).join('')}</span><span class="nav-text">${esc(p.name)}<small>${esc(p.note)}</small></span></button>`).join('');
+    // Swatch colours go through the CSSOM (the page's CSP allows no inline style attributes).
+    $('paletteList').querySelectorAll('i[style-color]').forEach((i) => { i.style.background = i.getAttribute('style-color'); });
+    const custom = t.palette === 'custom';
+    $('modeDark').setAttribute('aria-pressed', String(t.mode === 'dark'));
+    $('modeLight').setAttribute('aria-pressed', String(t.mode === 'light'));
+    $('modeDark').hidden = custom; $('modeLight').hidden = custom;
+    $('modeNote').textContent = custom ? `Custom colours are ${t.mode}, from the background you picked.` : '';
+    $('customBox').hidden = !custom;
+    for (const [id, k] of [['customBg', 'bg'], ['customPrimary', 'primary'], ['customHighlight', 'highlight']]) {
+      if (document.activeElement !== $(id)) $(id).value = t.custom[k];
+      $(`${id}Hex`).textContent = t.custom[k];
+    }
+  }
+  $('paletteList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-palette]'); if (!b) return;
+    Theme.apply({ ...Theme.current(), palette: b.dataset.palette }, true);
+    const again = $('paletteList').querySelector(`[data-palette="${CSS.escape(b.dataset.palette)}"]`); if (again) again.focus();
+  });
+  $('modeDark').addEventListener('click', () => Theme.apply({ ...Theme.current(), mode: 'dark' }, true));
+  $('modeLight').addEventListener('click', () => Theme.apply({ ...Theme.current(), mode: 'light' }, true));
+  for (const [id, k] of [['customBg', 'bg'], ['customPrimary', 'primary'], ['customHighlight', 'highlight']]) {
+    $(id).addEventListener('input', () => { const t = Theme.current(); Theme.apply({ ...t, custom: { ...t.custom, [k]: $(id).value } }, true); });
+  }
+  $('customReset').addEventListener('click', () => Theme.apply({ ...Theme.current(), custom: { ...Theme.CUSTOM_DEFAULT } }, true));
+
   // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
   let utrLabels = [];
   // Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
@@ -852,7 +891,7 @@
 
   function openSettings(panel) {
     opener = document.activeElement; sayIn('settingsMessage', '');
-    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix', 'people'].includes(panel) ? panel : `bank:${panel}`;
+    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix', 'people', 'look'].includes(panel) ? panel : `bank:${panel}`;
     fill(settings);
     if (setPanel === 'people') showPeople();
     if (!$('diagType').value) $('diagType').value = (settings && settings[`${bank()}VoucherType`]) || '';

@@ -1,3 +1,23 @@
+# 0.20.0 — Readable hover everywhere, and colour choices (Black, Blue and green, Custom)
+- In light mode the open tab (UTR report, when the page opens) was white text on a white tab, so it looked blank; in
+  dark mode a tab's count went dark on dark when the mouse was over it, and the sidebar's ! badge did the same (karty,
+  21 Dec 2026: "when hover happens everything turns to white, and vice versa"). The open tab now stays dark with light
+  text in light mode, and counts and badges inside a hovered or open item take that item's colours.
+- UTR report rows that don't match: every text in the row (UTR "none", the result) is now dark red on the red row in
+  light mode, and light red in dark mode, so it reads clearly with or without the mouse over it. The name under
+  "Signed in as" was dark on the dark sidebar in light mode; it is light now. The red Remove buttons' text is dark in
+  dark mode.
+- Settings › Colours (under This computer): Graphite (the standard look, still the default), Black, Blue and green
+  (blue-black with light green buttons in dark, light blue in light), and Custom. Each but Custom has light and dark,
+  and the top bar button still switches them. Custom takes three colours: background, primary (main buttons, the open
+  tab, the section you're on) and highlight (rows under the mouse, picked rows, links, the search box, the next step).
+  Light or dark follows the background, and every text colour is worked out so it reads on what you picked. A
+  preview table shows a normal, a picked and an unmatched row. The choice shows at once, is kept on this computer,
+  and also colours the sign-in and license windows.
+- Tests: every text on the page, in Settings, the posting pop-ups and the reconciliation is measured against what is
+  behind it in 11 colour sets, at rest and with each row, button, tab and sidebar item hovered (at least 4.5:1, or
+  3:1 for large text). 20,000 random custom colour sets are checked the same way.
+
 # 0.19.3 — The check before posting fits the window
 - On a laptop-height screen the posting pop-up was taller than the window, so its table and the Post button were cut
   off (karty, 21 Dec 2026; since the 0.18.0 look). Now its heading and the Close and Post buttons always stay in view,

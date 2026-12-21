@@ -13,7 +13,7 @@
   --t-text:#f2f1ee; --t-muted:#a8a7a4; --t-placeholder:#7b7a7e; --t-link:#74aaff;
   --t-brand:#74aaff; --t-brand-fill:#f2f1ee; --t-brand-ink:#0b0b0c; --t-brand-hover:#ffffff;
   --t-brand-soft:#16233d; --t-brand-line:#3c63a6;
-  --t-danger:#ff6259; --t-danger-soft:#2c1513; --t-danger-line:#8f4640; --t-danger-row:#4d1c18;
+  --t-danger:#ff6259; --t-danger-ink:#0b0b0c; --t-danger-soft:#2c1513; --t-danger-line:#8f4640; --t-danger-row:#4d1c18; --t-danger-row-text:#ff8a82;
   --t-warn:#f2a516; --t-warn-soft:#2a2210; --t-warn-line:#86641a;
   --t-hover:#1e2024; --t-selected:#14243f; --t-self:#1a1c20; --t-scrim:rgba(6,6,7,.84);
   --tint-1:rgba(90,150,240,.09); --tint-2:rgba(80,200,120,.08); --tint-3:rgba(240,180,60,.08); --tint-4:rgba(180,120,240,.09); }
@@ -23,7 +23,7 @@
   --t-text:#101014; --t-muted:#5b5b5f; --t-placeholder:#7d7d81; --t-link:#1659c4;
   --t-brand:#1659c4; --t-brand-fill:#101014; --t-brand-ink:#f2f1ee; --t-brand-hover:#2c2c33;
   --t-brand-soft:#e0e8f6; --t-brand-line:#8aa8de;
-  --t-danger:#b3261e; --t-danger-soft:#f6dddb; --t-danger-line:#d9a09b; --t-danger-row:#efbcb7;
+  --t-danger:#b3261e; --t-danger-ink:#ffffff; --t-danger-soft:#f6dddb; --t-danger-line:#d9a09b; --t-danger-row:#efbcb7; --t-danger-row-text:#6e1510;
   --t-warn:#8a5800; --t-warn-soft:#f4e6c6; --t-warn-line:#d1b26a;
   --t-hover:#e6e5e1; --t-selected:#dbe5f6; --t-self:#e9e8e4; --t-scrim:rgba(16,16,20,.52);
   --tint-1:rgba(70,130,220,.045); --tint-2:rgba(60,170,100,.05); --tint-3:rgba(220,160,40,.055); --tint-4:rgba(150,90,210,.05); }
@@ -80,6 +80,10 @@ h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 560; letter-spac
 .nav-button.add { border-style: dashed; color: var(--t-muted); }
 .nav-button:hover, .nav-button.current { background: var(--t-brand-fill); color: var(--t-brand-ink); border-color: var(--t-brand-fill); }
 .nav-button:hover *, .nav-button.current * { color: inherit !important; border-color: currentColor !important; }
+/* Inside a hovered or current (inverted) control, small boxes with their own fill go clear, so their text takes the
+   control's colours (karty, 21 Dec 2026: counts and badges turned the same colour as their box on hover). */
+.nav-button:hover .badge, .nav-button.current .badge, button:not(:disabled):hover .count, .tabs button[aria-selected="true"] .count,
+button:not(:disabled):hover .badge { background: transparent !important; color: inherit !important; border-color: currentColor !important; }
 .sidebar-note { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--t-line); display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--t-muted); }
 .sidebar-note strong { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--t-text); font-weight: 500; }
 
@@ -106,7 +110,7 @@ button.primary { background: var(--t-brand-fill); color: var(--t-brand-ink); bor
 button.primary:hover:not(:disabled) { background: var(--t-brand-hover); border-color: var(--t-brand-hover); }
 button.secondary { background: var(--t-bg); }
 button.danger { color: var(--t-danger); }
-button.danger-fill { background: var(--t-danger); border-color: var(--t-danger); color: #fff; }
+button.danger-fill { background: var(--t-danger); border-color: var(--t-danger); color: var(--t-danger-ink); }
 button:not(.primary):not(.nav-button):not(.danger-fill):hover:not(:disabled) { background: var(--t-brand-fill); color: var(--t-brand-ink); border-color: var(--t-brand-fill); }
 button:disabled { opacity: .5; cursor: default; }
 button.small { min-height: 32px; padding: 0 10px; font-size: 10.5px; }
@@ -264,7 +268,9 @@ tr.offdate td { background: var(--t-warn-soft); }
 /* UTR report: a row that does not match stands out (karty, 19 Dec 2026: the light red was hard to see). */
 tr.bad-row td, tbody tr.bad-row:hover td { background: var(--t-danger-row); }
 tr.bad-row td:first-child { box-shadow: inset 4px 0 var(--t-danger); }
-tr.bad-row td.result { color: var(--t-danger); font-weight: 700; }
+tr.bad-row td { color: var(--t-danger-row-text); }
+tr.bad-row td .warn, tr.bad-row td .hint { color: inherit; font-weight: 600; }
+tr.bad-row td.result { color: var(--t-danger-row-text); font-weight: 700; }
 td.ttype, td.lcell { background: var(--t-self); }
 td.ttype.by-rule, td.lcell.by-rule { background: var(--t-brand-soft); color: var(--t-brand); font-weight: 500; }
 td.ttype.none { color: var(--t-warn); }
@@ -384,47 +390,56 @@ dialog form { display: grid; gap: 12px; }
 
 /* ---------- light theme: a dark secondary colour and stronger contrast (karty, 19 Dec 2026: "everything seems so
    white", labels hard to read, sections and text boxes should stand out) ---------- */
+/* The dark bands come from --band-* so other palettes (theme.js) can colour them; text on them is checked there. */
 :root[data-theme="light"] {
   --t-bg:#e4e3df; --t-surface:#faf9f7; --t-sunken:#ffffff; --t-line:#c4c3bf; --t-line-strong:#5f5f64; --t-muted:#45454a;
-  --ink-dark:#17181c; --ink-dark-2:#24262b; --ink-dark-text:#f2f1ee; --ink-dark-muted:#a8a7a4; }
-:root[data-theme="light"] .sidebar { background: var(--ink-dark); border-right-color: var(--ink-dark); color: var(--ink-dark-text); }
-:root[data-theme="light"] .sidebar .brand { border-bottom-color: #34363c; }
-:root[data-theme="light"] .sidebar .brand p, :root[data-theme="light"] .sidebar-note { color: var(--ink-dark-muted); }
-:root[data-theme="light"] .sidebar-note { border-top-color: #34363c; }
-:root[data-theme="light"] .sidebar-note strong { color: var(--ink-dark-text); }
-:root[data-theme="light"] .sidebar .eyebrow { color: #74aaff; }
-:root[data-theme="light"] .sidebar .nav-button { color: var(--ink-dark-text); border-color: #3a3c42; }
-:root[data-theme="light"] .sidebar .nav-button .nav-no { border-color: #62646a; }
-:root[data-theme="light"] .sidebar .nav-button small { color: var(--ink-dark-muted); }
-:root[data-theme="light"] .sidebar .nav-button:hover, :root[data-theme="light"] .sidebar .nav-button.current { background: #f2f1ee; color: #0b0b0c; border-color: #f2f1ee; }
-:root[data-theme="light"] .logo .lg-bg { fill: #f2f1ee; }
-:root[data-theme="light"] .logo .lg-paper { fill: #0b0b0c; }
-:root[data-theme="light"] .logo .lg-tick { stroke: #f2f1ee; }
-:root[data-theme="light"] .topbar { background: var(--ink-dark); border-color: var(--ink-dark); color: var(--ink-dark-text); }
-:root[data-theme="light"] .topbar .eyebrow, :root[data-theme="light"] .topbar .working .label, :root[data-theme="light"] .topbar .today { color: var(--ink-dark-muted); }
-:root[data-theme="light"] .topbar button { background: var(--ink-dark-2); color: var(--ink-dark-text); border-color: #62646a; }
-:root[data-theme="light"] .topbar button:hover:not(:disabled) { background: #f2f1ee; color: #0b0b0c; border-color: #f2f1ee; }
-:root[data-theme="light"] th { background: var(--ink-dark-2); color: var(--ink-dark-text); border-bottom-color: var(--ink-dark); border-right-color: #3a3c42; }
+  --band:#17181c; --band-2:#24262b; --band-text:#f2f1ee; --band-muted:#a8a7a4; --band-line:#34363c; --band-line-strong:#62646a;
+  --band-accent:#74aaff; --band-hover:#f2f1ee; --band-hover-ink:#0b0b0c; }
+:root[data-theme="light"] .sidebar { background: var(--band); border-right-color: var(--band); color: var(--band-text); }
+:root[data-theme="light"] .sidebar .brand { border-bottom-color: var(--band-line); }
+:root[data-theme="light"] .sidebar .brand p, :root[data-theme="light"] .sidebar-note { color: var(--band-muted); }
+:root[data-theme="light"] .sidebar-note { border-top-color: var(--band-line); }
+:root[data-theme="light"] .sidebar-note strong, :root[data-theme="light"] .sidebar .signed-in b { color: var(--band-text); }
+:root[data-theme="light"] .sidebar .signed-in { border-top-color: var(--band-line); }
+:root[data-theme="light"] .sidebar .eyebrow { color: var(--band-accent); }
+:root[data-theme="light"] .sidebar .nav-button { color: var(--band-text); border-color: var(--band-line); }
+:root[data-theme="light"] .sidebar .nav-button .nav-no { border-color: var(--band-line-strong); }
+:root[data-theme="light"] .sidebar .nav-button small { color: var(--band-muted); }
+:root[data-theme="light"] .sidebar .nav-button .badge { background: var(--band-2); border-color: var(--band-line-strong); color: var(--band-text); }
+:root[data-theme="light"] .sidebar .nav-button .badge.warn { background: var(--band-2); border-color: var(--t-warn-line); color: #f2a516; }
+:root[data-theme="light"] .sidebar .nav-button:hover, :root[data-theme="light"] .sidebar .nav-button.current { background: var(--band-hover); color: var(--band-hover-ink); border-color: var(--band-hover); }
+:root[data-theme="light"] .sidebar button.secondary:not(.nav-button) { background: var(--band-2); color: var(--band-text); border-color: var(--band-line-strong); }
+:root[data-theme="light"] .sidebar button.secondary:not(.nav-button):hover:not(:disabled) { background: var(--band-hover); color: var(--band-hover-ink); border-color: var(--band-hover); }
+:root[data-theme="light"] .logo .lg-bg { fill: var(--band-hover); }
+:root[data-theme="light"] .logo .lg-paper { fill: var(--band-hover-ink); }
+:root[data-theme="light"] .logo .lg-tick { stroke: var(--band-hover); }
+:root[data-theme="light"] .topbar { background: var(--band); border-color: var(--band); color: var(--band-text); }
+:root[data-theme="light"] .topbar .eyebrow, :root[data-theme="light"] .topbar .working .label, :root[data-theme="light"] .topbar .today { color: var(--band-muted); }
+:root[data-theme="light"] .topbar button { background: var(--band-2); color: var(--band-text); border-color: var(--band-line-strong); }
+:root[data-theme="light"] .topbar button:hover:not(:disabled) { background: var(--band-hover); color: var(--band-hover-ink); border-color: var(--band-hover); }
+:root[data-theme="light"] th { background: var(--band-2); color: var(--band-text); border-bottom-color: var(--band); border-right-color: var(--band-line); }
 :root[data-theme="light"] .field { color: var(--t-text); font-weight: 600; }
-:root[data-theme="light"] input, :root[data-theme="light"] select { border-color: #6c6c70; }
+:root[data-theme="light"] input, :root[data-theme="light"] select { border-color: var(--t-line-strong); }
 :root[data-theme="light"] .big-field input, :root[data-theme="light"] .actions-grid.live .action input { border-color: var(--t-brand); }
 :root[data-theme="light"] .big-field input { background: var(--t-brand-soft); }
 :root[data-theme="light"] .panel, :root[data-theme="light"] .set-panels { border-color: var(--t-line-strong); }
-:root[data-theme="light"] .eyebrow { color: #2c2c33; font-weight: 600; }
-:root[data-theme="light"] .step .step-no { color: #45454a; }
-:root[data-theme="light"] .tabs button { background: var(--t-surface); }
+:root[data-theme="light"] .eyebrow { color: var(--t-text); font-weight: 600; }
+:root[data-theme="light"] .step .step-no { color: var(--t-muted); }
+/* Only the tabs that are not open get the panel colour: the open tab stays inverted (karty, 21 Dec 2026: in light the
+   open UTR report tab was white text on white). */
+:root[data-theme="light"] .tabs button:not([aria-selected="true"]) { background: var(--t-surface); }
 /* Section heads inside Settings and step 3 get a dark band, so the blocks read as separate sections. */
-:root[data-theme="light"] .set-panel h4 { background: var(--ink-dark); color: var(--ink-dark-text); padding: 8px 10px; border-top: 0; }
-:root[data-theme="light"] .set-panel h4 .part { background: #f2f1ee; color: #0b0b0c; }
-:root[data-theme="light"] .set-panel h4 .hint { color: var(--ink-dark-muted); }
+:root[data-theme="light"] .set-panel h4 { background: var(--band); color: var(--band-text); padding: 8px 10px; border-top: 0; }
+:root[data-theme="light"] .set-panel h4 .part { background: var(--band-hover); color: var(--band-hover-ink); }
+:root[data-theme="light"] .set-panel h4 .hint { color: var(--band-muted); }
 :root[data-theme="light"] .action .eyebrow { color: var(--t-text); }
 /* Dark theme: labels a step brighter too. */
-:root[data-theme="dark"] .field { color: #d4d3cf; }
+/* (Graphite dark labels: see the end of the file.) */
 .set-panel h4 { padding-left: 0; }
 
 /* 0.19.0 sign-in: who is signed in (sidebar) and Settings > People. */
 .signed-in { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--t-line); }
-.signed-in b { color: var(--t-text); font-weight: 600; }
+.signed-in b { color: inherit; font-weight: 600; }
 .people-wrap { margin-top: 14px; max-height: 300px; overflow: auto; border: 1px solid var(--t-line-strong); scrollbar-gutter: stable; }
 .people-wrap td { vertical-align: middle; }
 .people-wrap td.actions { width: 1%; white-space: nowrap; text-align: right; }
@@ -445,3 +460,20 @@ dialog form { display: grid; gap: 12px; }
 #confirmBody { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .post-foot .message:empty { min-height: 0; }
 .post-foot .row { margin-top: 0; }
+
+/* 0.20.0 Settings › Colours (karty, 21 Dec 2026): Graphite, Black, Blue and green, Custom. */
+.palette-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0 4px; }
+.palette .swatches { flex: none; display: inline-flex; border: 1px solid var(--t-line-strong); }
+.palette .swatches i { display: block; width: 16px; height: 26px; }
+.nav-button.palette:hover .swatches, .nav-button.palette.current .swatches { border-color: currentColor !important; }
+.mode-pick[aria-pressed="true"] { background: var(--t-brand-fill); color: var(--t-brand-ink); border-color: var(--t-brand-fill); }
+.custom-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; margin: 10px 0; }
+.color-field { display: flex; align-items: center; gap: 10px; }
+.color-field input[type=color] { width: 64px; min-width: 64px; height: 42px; padding: 3px; cursor: pointer; }
+.color-field code { font-family: var(--font-mono); font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--t-text); }
+.theme-preview { margin-top: 14px; border: 1px solid var(--t-line-strong); background: var(--t-surface); }
+.tp-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--t-line); }
+.tp-title { flex: 1; font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--t-muted); }
+.theme-preview tr.tp-picked td { background: var(--t-selected); }
+.theme-preview tr.tp-picked td:first-child { box-shadow: inset 3px 0 var(--t-brand); }
+:root[data-theme="dark"][data-palette="graphite"] .field { color: #d4d3cf; }

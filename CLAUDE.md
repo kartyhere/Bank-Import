@@ -43,8 +43,15 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`
   dark (default) and light, square hairline blocks, Inter/Archivo/Geist Mono woff2 in `src/fonts/` (SIL OFL,
   `src/fonts/OFL.txt`; never load fonts from the web). The light theme adds dark sidebar, top bar, table headers and
-  section bands (karty, 19 Dec 2026: light was too white). The choice is kept in localStorage `brc-theme` (old
-  day/night values map to light/dark); one toggle `#themeToggle` in the top bar. Check both themes after any style change.
+  section bands (karty, 19 Dec 2026: light was too white), coloured by `--band-*`. Colours (0.20.0, karty 21 Dec 2026):
+  `src/theme.js` (loaded in the head of the main, sign-in and license windows; `window.BRCTheme`, and module.exports for
+  `test/theme.test.cjs`) keeps `brc-theme` (dark/light; old day/night map), `brc-palette` (graphite default, black,
+  ocean = Blue and green, custom) and `brc-custom` ({bg, primary, highlight}) in localStorage. Graphite's colours are in
+  style.css; the others are derived (`derive`) and set as inline CSS variables on <html>, every text pair checked to
+  4.5:1. Custom's light/dark follows its background, so `#themeToggle` is off there. Settings panel `look`.
+  Contrast check: `test/contrast-audit.cjs` (`PAGE_AUDIT`, copies :hover rules onto a test class) runs in the check
+  smoke (11 colour sets) and the login smoke; any text under 4.5:1 (3:1 large) at rest or hovered fails. Never give a
+  child of an inverted (hovered, current, open) control its own fill without clearing it there.
 - Bank accounts (0.18.0, karty 19 Dec 2026): `settings.banks` [{id, name}] (`cleanBanks`, `newBankId`, max 12); ids
   'sbi' and 'other' for the first two, `bankN` later. Every per-bank setting is `${id}Field` (`BANK_TEXT`: Ledger,
   VoucherType, LastSerial, TargetLedger, TransactionType; plus NarrationAmount, TypeRules, RefRules, BranchRules,

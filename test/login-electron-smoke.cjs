@@ -46,6 +46,20 @@ async function run() {
   const s1 = await js(lw, `({ title: document.getElementById('title').textContent, repeat: !document.getElementById('repeatField').hidden, forgot: !document.getElementById('forgot').hidden, booting: document.body.classList.contains('booting'), font: getComputedStyle(document.querySelector('h1')).fontFamily })`);
   if (s1.title !== 'Set up sign-in' || !s1.repeat || s1.forgot || s1.booting || !/Archivo/.test(s1.font)) throw new Error(`setup page wrong: ${JSON.stringify(s1)}`);
   await shot(lw, '0.19.0-setup-dark');
+  // Same colours as the main window (theme.js), readable in every palette, also with buttons hovered.
+  {
+    const { PAGE_AUDIT } = require('./contrast-audit.cjs');
+    const pal = await js(lw, `typeof window.BRCTheme + ' ' + document.documentElement.dataset.palette`);
+    if (pal !== 'object graphite') throw new Error(`sign-in window theme ${pal}`);
+    const bad = [];
+    for (const t of [{ palette: 'graphite', mode: 'light' }, { palette: 'black', mode: 'dark' }, { palette: 'ocean', mode: 'dark' }, { palette: 'ocean', mode: 'light' }, { palette: 'custom', custom: { bg: '#3b2a1e', primary: '#d9822b', highlight: '#c8a27a' } }, { palette: 'custom', custom: { bg: '#fff6c8', primary: '#ffe100', highlight: '#ffffff' } }, { palette: 'graphite', mode: 'dark' }]) {
+      await js(lw, `window.BRCTheme.apply(${JSON.stringify(t)}, false)`);
+      const r = await js(lw, PAGE_AUDIT);
+      bad.push(...r.bad.map((b) => ({ theme: JSON.stringify(t), ...b })));
+    }
+    if (bad.length) throw new Error(`sign-in window contrast: ${JSON.stringify(bad)}`);
+    steps.push('sign-in window readable in 7 colour sets');
+  }
   await fill(lw, { name: 'TEST USER', password: 'abcd', repeat: 'abcd' });
   await submit(lw); await wait(400);
   const weak = await js(lw, `document.getElementById('error').textContent`);

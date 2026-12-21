@@ -85,12 +85,34 @@ const tally = http.createServer((req, res) => {
 });
 
 const fail = (why) => { console.log('FAIL', why); app.exit(1); };
+const { PAGE_AUDIT } = require('./contrast-audit.cjs');
+const AUDIT_THEMES = [
+  ...['graphite', 'black', 'ocean'].flatMap((palette) => ['dark', 'light'].map((mode) => ({ name: `${palette} ${mode}`, mode, palette }))),
+  // Custom colours, including awkward ones: a mid-grey background, a pale yellow one and a strong red primary.
+  { name: 'custom default', palette: 'custom', custom: { bg: '#1b1a17', primary: '#e8b04a', highlight: '#58a6c9' } },
+  { name: 'custom mid grey', palette: 'custom', custom: { bg: '#777777', primary: '#2050ff', highlight: '#00ff88' } },
+  { name: 'custom pale yellow', palette: 'custom', custom: { bg: '#fff6c8', primary: '#ffe100', highlight: '#ffffff' } },
+  { name: 'custom brown', palette: 'custom', custom: { bg: '#3b2a1e', primary: '#d9822b', highlight: '#c8a27a' } },
+  { name: 'custom light blue', palette: 'custom', custom: { bg: '#cfe6ff', primary: '#cc0000', highlight: '#0050aa' } },
+];
 tally.listen(0, '127.0.0.1', () => {
   const port = tally.address().port;
   app.on('web-contents-created', (_e, wc) => wc.on('did-finish-load', async () => {
     try {
       const js = (s) => wc.executeJavaScript(s).catch((e) => { throw new Error(`${e.message} in: ${s.slice(0, 160)}`); });
       const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      // Contrast in every theme at a few points of the flow (karty, 21 Dec 2026: hover washed text out).
+      const contrastBad = [];
+      const contrast = async (label) => {
+        const was = await js(`window.BRCTheme ? JSON.stringify(window.BRCTheme.current()) : document.documentElement.dataset.theme`);
+        for (const t of AUDIT_THEMES) {
+          await js(`window.BRCTheme ? window.BRCTheme.apply(${JSON.stringify(t)}, false) : (document.documentElement.dataset.theme = ${JSON.stringify(t.mode)})`);
+          const r = await js(PAGE_AUDIT);
+          for (const b of r.bad) contrastBad.push({ where: label, theme: t.name || t.mode, ...b });
+          if (process.env.CONTRAST_LOG) console.log('contrast', label, t.name || t.mode, r.checked, 'texts', r.hovered, 'hoverable', r.bad.length, 'bad');
+        }
+        await js(`window.BRCTheme ? window.BRCTheme.apply(${was}, false) : (document.documentElement.dataset.theme = ${JSON.stringify(was)})`);
+      };
       await js(`window.brc.saveSettings({ host: '127.0.0.1', port: ${port}, sbiLedger: 'test bank', sbiVoucherType: 'Receipt', sbiLastSerial: 'RCT/0042', sbiTargetLedger: 'Test Receipts', sbiTransactionType: 'e-Fund Transfer' })`);
       const kept = await js(`window.brc.getSettings()`);
       if (kept.sbiLastSerial !== 'RCT/0042' || kept.sbiTargetLedger !== 'Test Receipts') return fail('import details not kept');
@@ -135,6 +157,7 @@ tally.listen(0, '127.0.0.1', () => {
       // Search the statement and set a transaction type for the found lines.
       await js(`(() => { const q = document.getElementById('search'); q.value = 'cash'; q.dispatchEvent(new Event('input')); const t = document.getElementById('searchType'); t.value = 'Cash'; t.dispatchEvent(new Event('input')); })()`);
       if (process.env.SHOT_SEARCH) fs.writeFileSync(process.env.SHOT_SEARCH, (await wc.capturePage()).toPNG());
+      await contrast('search with matches');
       const found = await js(`document.querySelectorAll('#table tbody tr').length + ' ' + document.getElementById('searchCount').textContent + ' ' + document.getElementById('applyType').disabled`);
       if (found !== '1 1 of 3 line(s) on 10/12/2026 match false') return fail(`search shows ${found}`);
       await js(`document.getElementById('applyType').click()`);
@@ -169,6 +192,20 @@ tally.listen(0, '127.0.0.1', () => {
       if (shown !== '1,1,1,1,1,0,1 2') return fail(`page shows ${shown}`);
       const summary = await js(`[...document.querySelectorAll('#summary .card strong')].map((e) => e.textContent).join(',')`);
       if (process.env.SHOT_PAGE) fs.writeFileSync(process.env.SHOT_PAGE, (await wc.capturePage()).toPNG());
+      for (const t of ['report', 'notEntered', 'toCheck', 'entered', 'tallyOnly']) { await js(`document.querySelector('[data-tab="${t}"]').click()`); await contrast(`page, ${t} tab`); }
+      await js(`document.querySelector('[data-tab="report"]').click()`);
+      // Pictures of the UTR report in each palette, the mouse over the first row (SHOT_THEMES=folder).
+      if (process.env.SHOT_THEMES) {
+        const was = await js(`JSON.stringify(window.BRCTheme.current())`);
+        for (const t of AUDIT_THEMES.filter((x) => !/mid grey|pale yellow|light blue/.test(x.name))) {
+          await js(`window.BRCTheme.apply(${JSON.stringify(t)}, false)`); await js(`document.getElementById('tabs').scrollIntoView({ block: 'start' })`); await wait(150);
+          const at = await js(`(() => { const r = document.querySelector('#table tbody tr').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+          wc.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y }); await wait(150);
+          fs.writeFileSync(path.join(process.env.SHOT_THEMES, `${t.name.replace(/\s+/g, '-')}.png`), (await wc.capturePage()).toPNG());
+        }
+        wc.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
+        await js(`window.BRCTheme.apply(${was}, false)`);
+      }
       if (summary !== '3,2,1,1,1,1') return fail(`summary shows ${summary}`);
       const cleared = await js(`(() => { document.querySelector('[data-tab="entered"]').click(); return document.querySelectorAll('#table .cleared').length; })()`);
       if (cleared !== 1) return fail(`cleared marks ${cleared}`);
@@ -199,6 +236,33 @@ tally.listen(0, '127.0.0.1', () => {
       const inSettings = await js(`(document.querySelector('#sbiSettings').hidden ? 'hidden ' : '') + document.querySelector('#sbiSettings .rule-lists').textContent`);
       if (!/Don't import 1"cash dep"/.test(inSettings)) return fail(`settings list ${inSettings}`);
       if (process.env.SHOT_SKIPSET) { await js(`document.querySelector('#sbiSettings .rule-lists').scrollIntoView({ block: 'center' })`); await wait(300); fs.writeFileSync(process.env.SHOT_SKIPSET, (await wc.capturePage()).toPNG()); }
+      await contrast('settings, bank');
+      for (const pnl of ['tally', 'pairs', 'utr', 'diag', 'fix', 'people', 'look']) { await js(`document.querySelector('#setNav [data-set-panel="${pnl}"]')?.click()`); await contrast(`settings, ${pnl}`); }
+      // Settings › Colours: palettes, light or dark, and custom colours, kept on this computer.
+      {
+        const before = await js(`JSON.stringify(window.BRCTheme.current())`);
+        const pick = async (key) => { await js(`document.querySelector('#paletteList [data-palette="${key}"]').click()`); await wait(80); };
+        await pick('black');
+        const blk = await js(`[document.documentElement.dataset.palette, document.documentElement.dataset.theme, localStorage.getItem('brc-palette'), getComputedStyle(document.body).backgroundColor, document.querySelector('#paletteList .current').dataset.palette, document.getElementById('customBox').hidden, document.getElementById('themeToggle').disabled].join(' ')`);
+        if (!/^black (dark|light) black rgb\((0, 0, 0|255, 255, 255)\) black true false$/.test(blk)) return fail(`black palette ${blk}`);
+        await js(`document.getElementById('modeLight').click()`); await wait(80);
+        const blkL = await js(`document.documentElement.dataset.theme + ' ' + getComputedStyle(document.body).backgroundColor + ' ' + localStorage.getItem('brc-theme')`);
+        if (blkL !== 'light rgb(255, 255, 255) light') return fail(`black light ${blkL}`);
+        await pick('ocean');
+        await js(`document.getElementById('modeDark').click()`); await wait(80);
+        const oc = await js(`document.documentElement.dataset.palette + ' ' + getComputedStyle(document.body).backgroundColor + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--t-brand-fill').trim()`);
+        if (oc !== 'ocean rgb(10, 18, 32) #8ee6b0') return fail(`blue and green ${oc}`);
+        await pick('custom');
+        await js(`(() => { const i = document.getElementById('customBg'); i.value = '#fff6c8'; i.dispatchEvent(new Event('input')); const p = document.getElementById('customPrimary'); p.value = '#cc0000'; p.dispatchEvent(new Event('input')); })()`); await wait(80);
+        const cu = await js(`[document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--t-brand-fill').trim(), getComputedStyle(document.documentElement).getPropertyValue('--t-brand-ink').trim(), JSON.parse(localStorage.getItem('brc-custom')).bg, document.getElementById('customBox').hidden, document.getElementById('themeToggle').disabled, document.getElementById('modeDark').hidden, document.getElementById('customBgHex').textContent].join(' ')`);
+        if (cu !== 'light rgb(255, 246, 200) #cc0000 #ffffff #fff6c8 false true true #fff6c8') return fail(`custom colours ${cu}`);
+        if (process.env.SHOT_LOOK) fs.writeFileSync(process.env.SHOT_LOOK, (await wc.capturePage()).toPNG());
+        await contrast('settings, look with custom box');
+        await pick('graphite');
+        const gr = await js(`document.documentElement.dataset.palette + ' ' + document.documentElement.style.getPropertyValue('--t-bg') + '|' + document.getElementById('themeToggle').disabled`);
+        if (gr !== 'graphite |false') return fail(`back to graphite ${gr}`);
+        await js(`window.BRCTheme.apply(${before}, true)`);
+      }
       await js(`document.getElementById('settings').close()`);
       await js(`document.querySelector('[data-remove-skip]').click()`); await wait(800);
       const unskipped = await js(`document.querySelector('[data-count="toCheck"]').textContent + ' ' + document.getElementById('skippedTab').hidden`);
@@ -240,12 +304,14 @@ tally.listen(0, '127.0.0.1', () => {
       if (!/^xRCT\/0046,xRCT\/0047 \| 2 of 2 ticked · ₹2,300\.00/.test(s3)) return fail(`both ticked ${s3}`);
       await sel("document.querySelectorAll('#postTable input[data-key]')[1].click()");
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
+      await contrast('posting preview');
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);
       await wait(400);
       if (requests.some((b) => /Import Data/.test(b))) return fail('posted before the confirmation');
       const conf = await js(`document.getElementById('confirmDialog').open + ' | ' + document.getElementById('confirmTitle').textContent + ' | ' + [...document.querySelectorAll('#confirmBody td')].map((t) => t.textContent).join(';')`);
       if (!/^true \| Post 1 entry into Tally\? \| Dr Test Bank \(bank\);1;₹2,000\.00;Cr Test Receipts;1;₹2,000\.00;e-Fund Transfer;1;₹2,000\.00$/.test(conf)) return fail(`confirm shows ${conf}`);
       if (process.env.SHOT_CONFIRM) fs.writeFileSync(process.env.SHOT_CONFIRM, (await wc.capturePage()).toPNG());
+      await contrast('post confirm');
       await js(`document.getElementById('confirmForm').requestSubmit()`);
       await wait(2000);
       const prog = await js(`document.querySelector('#postProgress .plabel').textContent + ' ' + document.querySelector('#postProgress .bar').getAttribute('aria-valuenow')`);
@@ -396,6 +462,7 @@ tally.listen(0, '127.0.0.1', () => {
         await wait(500); await js(`document.getElementById('recoView').scrollTop = 0`); await wait(200);
         fs.writeFileSync(process.env.SHOT_RECO, (await wc.capturePage()).toPNG());
       }
+      await js(`document.getElementById('recoView').scrollTop = 0`); await contrast('reconciliation');
       out = path.join(dir, 'reco-out.xlsx');
       await js(`document.getElementById('recoSave').click()`);
       await wait(800);
@@ -521,10 +588,11 @@ tally.listen(0, '127.0.0.1', () => {
         await js(`document.getElementById('settings').close()`);
       }
       if (process.env.SHOT_SET) { await js(`document.getElementById('openSettings').click()`); await wait(500); fs.writeFileSync(process.env.SHOT_SET, (await wc.capturePage()).toPNG()); }
+      if (contrastBad.length) { console.log(JSON.stringify(contrastBad, null, 1)); return fail(`${contrastBad.length} text(s) below the contrast floor`); }
       console.log('PASS', JSON.stringify(counts), `${readOnly} read-only requests, then 1 voucher posted and read back; second bank: ledger by search, pick, On Account posted; reconciliation 4 matched, 4 of 5 rows in Tally, totals differ by 358, read only`);
       app.exit(0);
     } catch (err) { fail(err.message); }
   }));
   require('../src/main.cjs');
 });
-setTimeout(() => fail('timeout'), 45000);
+setTimeout(() => fail('timeout'), 240000); // the contrast check in 11 colour sets takes most of it

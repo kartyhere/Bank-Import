@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <title>Bank Receipt Check</title>
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body class="booting">
 <div class="app-shell">
@@ -342,6 +343,34 @@
           </div>
           <p id="peopleMessage" class="message" role="status" aria-live="polite"></p>
           <p class="hint">Forgot a password and nobody else can sign in? On the sign-in window, press Forgot password? and enter this computer's license key to set a new one.</p>
+        </section>
+
+        <section class="set-panel" data-panel="look" aria-labelledby="setLookHead" hidden>
+          <p class="eyebrow">This computer</p>
+          <h3 id="setLookHead">Colours</h3>
+          <p class="hint">Pick the colours for this app. A choice shows at once, is kept on this computer, and also colours the sign-in and license windows. Every text stays readable on its background, also when the mouse is over it.</p>
+          <div id="paletteList" class="palette-list" role="radiogroup" aria-label="Colours"></div>
+          <h4>Light or dark</h4>
+          <div class="row left" id="modeRow">
+            <button id="modeDark" type="button" class="mode-pick" aria-pressed="true">Dark</button>
+            <button id="modeLight" type="button" class="mode-pick" aria-pressed="false">Light</button>
+            <span id="modeNote" class="hint inline"></span>
+          </div>
+          <div id="customBox" hidden>
+            <h4>Your own colours</h4>
+            <p class="hint">The background decides light or dark. The primary colour fills the main buttons, the open tab and the section you're on. The highlight colour marks rows the mouse is over, picked rows, links, the search box and the next step. Text colours are chosen for you so they read on whatever you pick.</p>
+            <div class="custom-grid">
+              <label class="field">Background<span class="color-field"><input id="customBg" type="color"><code id="customBgHex"></code></span></label>
+              <label class="field">Primary (buttons)<span class="color-field"><input id="customPrimary" type="color"><code id="customPrimaryHex"></code></span></label>
+              <label class="field">Highlight<span class="color-field"><input id="customHighlight" type="color"><code id="customHighlightHex"></code></span></label>
+            </div>
+            <div class="row left"><button id="customReset" type="button" class="small">Start again from the suggested colours</button></div>
+            <div class="theme-preview" aria-label="Preview">
+              <div class="tp-bar"><span class="tp-title">Preview</span><button type="button" class="primary small" tabindex="-1">Primary button</button><button type="button" class="small" tabindex="-1">Button</button></div>
+              <table><thead><tr><th>Voucher</th><th>UTR</th><th class="num">Amount</th></tr></thead>
+                <tbody><tr><td>RCT/0001</td><td>600000</td><td class="num">₹1,500.00</td></tr><tr class="tp-picked"><td>RCT/0002</td><td>600001</td><td class="num">₹2,000.00</td></tr><tr class="bad-row"><td>RCT/0003</td><td><span class="warn">none</span></td><td class="num result">Not in the statement</td></tr></tbody></table>
+            </div>
+          </div>
         </section>
       </div>
     </div>
