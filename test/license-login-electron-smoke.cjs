@@ -90,6 +90,24 @@ async function run() {
   await submit(lw);
   await until(() => mw.isVisible(), 5000, 'the main window after the reset');
   steps.push('reset with the license key');
+
+  // The people file deleted: setting up again needs this computer's license key (no skipping the sign-in).
+  await wait(600); // the old sign-in window closes 300 ms after signing in
+  fs.rmSync(path.join(app.getPath('userData'), 'users.json'));
+  await js(mw, `document.getElementById('signOut').click()`);
+  lw = await until(shown('login.html'), 8000, 'the sign-in window after the file was deleted');
+  await wait(300);
+  const s3 = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden, focus: document.activeElement.id })`);
+  if (s3.title !== 'Set up sign-in' || !s3.key || s3.focus !== 'key') throw new Error(`setup again without asking the key: ${JSON.stringify(s3)}`);
+  await fill(lw, { key: 'BRC-TEST-AAAA-BBBB-DDDD', name: 'INTRUDER', password: 'ab12', repeat: 'ab12' });
+  await submit(lw); await wait(400);
+  if (mw.isVisible()) throw new Error('setup went through with a wrong key');
+  const err3 = await js(lw, `document.getElementById('error').textContent`);
+  if (!/license key/.test(err3)) throw new Error(`wrong key at setup: ${err3}`);
+  await fill(lw, { key: KEY });
+  await submit(lw);
+  await until(() => mw.isVisible(), 5000, 'the main window after setting up again with the key');
+  steps.push('setup again after the file was deleted needs the license key');
 }
 
 server.listen(0, '127.0.0.1', () => {
@@ -103,7 +121,7 @@ server.listen(0, '127.0.0.1', () => {
       const ok = !problems.length;
       console.log(ok ? 'PASS' : 'FAIL', steps.join('; '), problems.join(' | '));
       app.exit(ok ? 0 : 1);
-    }, (err) => { console.log('FAIL', err.message, steps.join('; '), problems.join(' | ')); app.exit(1); });
+    }, (err) => { console.log('FAIL', err.stack, steps.join('; '), problems.join(' | ')); app.exit(1); });
   }, 100));
   require('../src/main.cjs');
 });

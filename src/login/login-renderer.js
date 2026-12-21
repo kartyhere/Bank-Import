@@ -31,7 +31,9 @@
     $('lead').textContent = w.lead;
     $('go').textContent = w.button;
     $('enterWord').textContent = w.enter;
-    $('keyField').hidden = mode !== 'reset';
+    const askKey = mode === 'reset' || (mode === 'setup' && info.setupNeedsKey);
+    $('keyField').hidden = !askKey;
+    if (mode === 'setup' && info.setupNeedsKey) $('lead').textContent = 'Sign-in needs to be set up again on this computer. Enter its license key, then choose a user name and password.';
     $('repeatField').hidden = mode === 'signin';
     $('hint').hidden = mode === 'signin';
     $('passLabel').textContent = mode === 'reset' ? 'New password' : 'Password';
@@ -41,7 +43,7 @@
     $('back').hidden = mode !== 'reset';
     if (!keepNotice) $('notice').hidden = true;
     $('error').textContent = '';
-    const first = mode === 'reset' ? $('key') : (mode === 'signin' && $('name').value ? $('password') : $('name'));
+    const first = askKey ? $('key') : (mode === 'signin' && $('name').value ? $('password') : $('name'));
     first.focus();
   }
 
@@ -79,7 +81,7 @@
     const name = $('name').value.trim();
     const password = $('password').value;
     const repeat = $('repeat').value;
-    if (mode === 'reset' && !$('key').value.trim()) return fail('Enter the license key of this computer.', 'key');
+    if (!$('keyField').hidden && !$('key').value.trim()) return fail('Enter the license key of this computer.', 'key');
     if (!name) return fail('Type your user name.', 'name');
     if (!password) return fail(mode === 'signin' ? 'Type your password.' : 'Type a password.', 'password');
     if (mode !== 'signin' && repeat !== password) return fail('The two passwords are not the same.', 'repeat');
@@ -90,7 +92,7 @@
     $('go').textContent = 'Checking…';
     let r;
     try {
-      if (mode === 'setup') r = await api.setUp(name, password, repeat);
+      if (mode === 'setup') r = await api.setUp(name, password, repeat, $('key').value);
       else if (mode === 'signin') r = await api.signIn(name, password);
       else r = await api.reset($('key').value, name, password, repeat);
     } catch {
@@ -118,7 +120,7 @@
       $('go').disabled = true;
       setTimeout(() => { $('go').disabled = false; $('error').textContent = ''; $('password').focus(); }, r.waitSeconds * 1000);
     }
-    fail(msg, mode === 'reset' && /license key/i.test(msg) ? 'key' : (/user name/i.test(msg) && mode !== 'signin' ? 'name' : 'password'));
+    fail(msg, !$('keyField').hidden && /license key/i.test(msg) ? 'key' : (/user name/i.test(msg) && mode !== 'signin' ? 'name' : 'password'));
   });
 
   $('forgot').addEventListener('click', () => show('reset'));

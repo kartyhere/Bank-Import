@@ -1,3 +1,9 @@
+# 0.19.1 — Deleting a file no longer skips the sign-in
+- If the file that keeps the people who can sign in was deleted or damaged, the app went back to first-time setup, so
+  anyone at the computer could choose a new user name and password (found by the weekly security check, 21 Dec 2026).
+  Setting up again now needs the license key activated on this computer. A new computer, where the key was typed just
+  before, still sets up the first person without typing it twice.
+
 # 0.19.0 — Sign-in after the license key, and a sign-out after 5 minutes without use
 - After the license key, the app asks for a user name and password every time it opens (karty, 21 Dec 2026). On a new
   computer, the first person chooses them. A password needs at least 4 characters, with letters and a number or symbol

@@ -394,12 +394,16 @@ handle('reco:save', async (bank) => {
 });
 
 // The sign-in window. canReset: a forgotten password can be reset with this computer's license key.
+// keyTypedNow: the license key was typed at this start (a new computer), so the first person needs no key for
+// setup. Otherwise setting up again (the people file deleted or damaged) asks for this computer's license key.
+let keyTypedNow = false;
 function askToSignIn(notice) {
   return signIn({
     appName: 'Bank Receipt Check',
     store: userStore(),
     notice,
     canReset: () => licenseInfo(LICENSE_OPTS).state === 'ok',
+    setupNeedsKey: () => !keyTypedNow && licenseInfo(LICENSE_OPTS).state === 'ok',
     keyMatches: (key) => licenseKeyMatches(LICENSE_OPTS, key),
   });
 }
@@ -449,11 +453,14 @@ function createWindow() {
 // License key: asked for once per computer before anything else. Off while src/license/config.json is empty.
 // Then the sign-in window, every time the app opens (first time on a computer: set a user name and password).
 app.whenReady().then(async () => {
+  const hadLicense = licenseInfo(LICENSE_OPTS).state === 'ok';
   const allowed = await ensureLicensed(LICENSE_OPTS);
   if (!allowed) { app.quit(); return; }
+  keyTypedNow = !hadLicense && licenseInfo(LICENSE_OPTS).state === 'ok';
   // Window tests only, never in the packaged app: skip the sign-in as a made-up user.
   const testUser = !app.isPackaged && process.env.LOGIN_TEST_USER;
   const name = testUser ? String(testUser) : await askToSignIn(null);
+  keyTypedNow = false; // only the first setup right after typing the key goes without it
   if (!name) { app.quit(); return; }
   currentUser = name;
   lastUse = Date.now();

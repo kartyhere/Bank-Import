@@ -26,7 +26,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 - Sign-in (0.19.0, karty 21 Dec 2026): after the license key (`src/license/`), `src/login/gate.cjs` shows the sign-in
   window every start (`login.html`, `login-renderer.js`, `login.css`, own preload; the license window uses the same
   css). `src/login/users.cjs` keeps people in `<userData>/users.json` (scrypt hash + salt, never the password; 4+ chars
-  of two kinds; 5 wrong tries then a 30 s wait). New computer = setup of the first person. Forgot password? resets with
+  of two kinds; 5 wrong tries then a 30 s wait). New computer = setup of the first person; setup at any other time (people file deleted or damaged) needs this computer's license key (`setupNeedsKey`, 0.19.1; `keyTypedNow` only for the start where the key was just typed). Forgot password? resets with
   this computer's activated license key (`keyMatches` in `client.cjs`, `licenseKeyMatches` in gate). main.cjs:
   `currentUser`; `handle()` answers "Sign in first." while nobody is signed in; `lock()` hides the main window (the page
   keeps its place) and shows the sign-in window; idle sign-out after `IDLE_MS` (5 min) with no input (`before-input-event`
