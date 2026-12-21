@@ -9,7 +9,7 @@ const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
-const { ensureLicensed, licenseInfo, licenseKeyMatches, licenseKeyTypedThisRun, licenseSignInSetUp } = require('./license/gate.cjs');
+const { ensureLicensed, licenseInfo, licenseKeyMatches, licenseExtra } = require('./license/gate.cjs');
 const { signIn } = require('./login/gate.cjs');
 const { createUserStore } = require('./login/users.cjs');
 
@@ -18,7 +18,11 @@ const LICENSE_OPTS = { appId: 'bank-receipt-check', appName: 'Bank Receipt Check
 // A window test can shorten the wait, but never in the packaged app.
 const IDLE_MS = (!app.isPackaged && Number(process.env.LOGIN_TEST_IDLE_MS)) || 5 * 60 * 1000;
 let users = null;
-const userStore = () => (users = users || createUserStore({ file: path.join(app.getPath('userData'), 'users.json') }));
+// A copy of the people is kept beside the license (0.20.1), so deleting users.json alone doesn't reset the sign-in.
+const userStore = () => (users = users || createUserStore({
+  file: path.join(app.getPath('userData'), 'users.json'),
+  backup: { save: (data) => licenseExtra(LICENSE_OPTS, 'people', data), load: () => licenseExtra(LICENSE_OPTS, 'people') },
+}));
 let currentUser = null;
 
 app.commandLine.appendSwitch('lang', 'en-IN');
@@ -394,24 +398,14 @@ handle('reco:save', async (bank) => {
 });
 
 // The sign-in window. canReset: a forgotten password can be reset with this computer's license key.
-// Setting sign-in up asks for the license key only when it could be a way round the sign-in (0.19.4, karty 21 Dec
-// 2026: a reinstall asked for the key twice). Not when the key was just typed in the key window, and not on a PC
-// where sign-in was never set up (first use after updating from a version before 0.19) with the key saved here.
-// It does ask when sign-in was set up here before (the people file was deleted) or when the key was only found
-// online by this PC (the license file was deleted too).
-let keyTypedNow = false;
-function setupNeedsKey() {
-  const info = licenseInfo(LICENSE_OPTS);
-  if (keyTypedNow || info.state !== 'ok') return false;
-  return licenseSignInSetUp(LICENSE_OPTS, false) || info.keySaved !== true;
-}
+// 0.20.1 (karty, 21 Dec 2026: a key can only be seen once, so it can't be typed again): setting sign-in up never asks
+// for the license key. The people come back from the copy beside the license if users.json is deleted.
 function askToSignIn(notice) {
   return signIn({
     appName: 'Bank Receipt Check',
     store: userStore(),
     notice,
     canReset: () => licenseInfo(LICENSE_OPTS).state === 'ok',
-    setupNeedsKey: () => setupNeedsKey(),
     keyMatches: (key) => licenseKeyMatches(LICENSE_OPTS, key),
   });
 }
@@ -428,7 +422,6 @@ async function lock(notice) {
   const name = await asked;
   locking = false;
   if (!name) { app.quit(); return; }
-  licenseSignInSetUp(LICENSE_OPTS, true);
   currentUser = name;
   lastUse = Date.now();
   if (win && !win.isDestroyed()) { win.show(); win.focus(); win.webContents.send('session', { name }); } else createWindow();
@@ -464,13 +457,11 @@ function createWindow() {
 app.whenReady().then(async () => {
   const allowed = await ensureLicensed(LICENSE_OPTS);
   if (!allowed) { app.quit(); return; }
-  keyTypedNow = licenseKeyTypedThisRun();
+
   // Window tests only, never in the packaged app: skip the sign-in as a made-up user.
   const testUser = !app.isPackaged && process.env.LOGIN_TEST_USER;
   const name = testUser ? String(testUser) : await askToSignIn(null);
-  keyTypedNow = false; // only the first setup right after typing the key goes without it
   if (!name) { app.quit(); return; }
-  licenseSignInSetUp(LICENSE_OPTS, true);
   currentUser = name;
   lastUse = Date.now();
   createWindow();

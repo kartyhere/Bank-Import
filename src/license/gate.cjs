@@ -252,4 +252,11 @@ function licenseSignInSetUp(opts, mark) {
   return lic.signInSetUpBefore();
 }
 
-module.exports = { ensureLicensed, licenseInfo, licenseKeyMatches, licenseKeyTypedThisRun, licenseSignInSetUp };
+/** A value kept beside this PC's license (Bank Receipt Check: a copy of the people who can sign in). */
+function licenseExtra(opts, name, value) {
+  const lic = getClient(opts);
+  if (value === undefined) return lic.getExtra(name);
+  return lic.setExtra(name, value);
+}
+
+module.exports = { ensureLicensed, licenseInfo, licenseKeyMatches, licenseKeyTypedThisRun, licenseSignInSetUp, licenseExtra };

@@ -1,7 +1,7 @@
 'use strict';
 // Run: xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/license-login-electron-smoke.cjs [--restore]
 // --restore (0.19.2): this PC's key is already active on the server, but the app's files are gone (deleted license
-// file): the app finds the key by itself, with no key window, and setting sign-in up again asks for the key.
+// file): the app finds the key by itself, with no key window, and sign-in is set up without the key (0.20.1).
 // License key, then sign-in (0.19.0), against a made-up key server on this computer: the key window hands over to the
 // sign-in window with no gap (the app must not quit in between), then Forgot password? with the license key.
 const { app, BrowserWindow } = require('electron');
@@ -18,6 +18,8 @@ const RESTORE = process.argv.includes('--restore');
 // once; after the new key, sign-in setup must not ask for the key a second time.
 const REINSTALL = process.argv.includes('--reinstall');
 const OLD_KEY = 'BRC-TEST-OLDD-OLDD-OLDD';
+// --update (0.20.1): a newer version over one in use, key still active: no key window, straight to sign-in.
+const UPDATE = process.argv.includes('--update');
 const { deviceHash } = require('../src/license/client.cjs');
 // The PC the key is locked to (as the server knows it). --restore starts with it already set.
 let lockedTo = RESTORE ? deviceHash('bank-receipt-check', 'test:test-pc') : '';
@@ -76,14 +78,11 @@ async function runRestore() {
   steps.push(`key found online (${requests.join(', ')})`);
   await wait(300);
   const s = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden })`);
-  if (s.title !== 'Set up sign-in' || !s.key) throw new Error(`setup after a restore didn't ask for the key: ${JSON.stringify(s)}`);
-  await fill(lw, { key: 'BRC-TEST-AAAA-BBBB-DDDD', name: 'TEST USER', password: 'ab12', repeat: 'ab12' });
-  await submit(lw); await wait(500);
-  if (!/license key/.test(await js(lw, `document.getElementById('error').textContent`))) throw new Error('wrong key not refused at setup');
-  await fill(lw, { key: KEY });
+  if (s.title !== 'Set up sign-in' || s.key) throw new Error(`setup after a restore: ${JSON.stringify(s)}`);
+  await fill(lw, { name: 'TEST USER', password: 'ab12', repeat: 'ab12' });
   await submit(lw);
   await until(shown('index.html'), 8000, 'the main window');
-  steps.push('setup with the key, app open');
+  steps.push('setup without the key, app open');
 }
 
 async function runReinstall() {
@@ -103,8 +102,23 @@ async function runReinstall() {
   steps.push('ended key asked once, new key typed, sign-in set up without the key again');
 }
 
+async function runUpdate() {
+  const lw = await until(shown('login.html'), 10000, 'the sign-in window');
+  if (BrowserWindow.getAllWindows().some((w) => page(w) === 'license.html')) throw new Error('the key window showed on an update');
+  await wait(400);
+  const s = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden, name: document.getElementById('name').value })`);
+  if (s.title !== 'Sign in' || s.key || s.name !== 'TEST USER') throw new Error(`update sign-in: ${JSON.stringify(s)}`);
+  await fill(lw, { password: '1234' });
+  await submit(lw);
+  await until(shown('index.html'), 8000, 'the main window');
+  await wait(1800);
+  if (!requests.includes('check')) throw new Error(`no online check of the key at start: ${requests.join(',')}`);
+  steps.push('update: no key asked, sign-in with the same password, key checked online at start');
+}
+
 async function run() {
   if (RESTORE) return runRestore();
+  if (UPDATE) return runUpdate();
   if (REINSTALL) return runReinstall();
   const kw = await until(shown('license.html'), 8000, 'the key window');
   await wait(300);
@@ -145,23 +159,18 @@ async function run() {
   await until(() => mw.isVisible(), 5000, 'the main window after the reset');
   steps.push('reset with the license key');
 
-  // The people file deleted: setting up again needs this computer's license key (no skipping the sign-in).
+  // The people file deleted: the people come back from the copy beside the license, so it still asks to sign in.
   await wait(600); // the old sign-in window closes 300 ms after signing in
   fs.rmSync(path.join(app.getPath('userData'), 'users.json'));
   await js(mw, `document.getElementById('signOut').click()`);
   lw = await until(shown('login.html'), 8000, 'the sign-in window after the file was deleted');
   await wait(300);
-  const s3 = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden, focus: document.activeElement.id })`);
-  if (s3.title !== 'Set up sign-in' || !s3.key || s3.focus !== 'key') throw new Error(`setup again without asking the key: ${JSON.stringify(s3)}`);
-  await fill(lw, { key: 'BRC-TEST-AAAA-BBBB-DDDD', name: 'INTRUDER', password: 'ab12', repeat: 'ab12' });
-  await submit(lw); await wait(400);
-  if (mw.isVisible()) throw new Error('setup went through with a wrong key');
-  const err3 = await js(lw, `document.getElementById('error').textContent`);
-  if (!/license key/.test(err3)) throw new Error(`wrong key at setup: ${err3}`);
-  await fill(lw, { key: KEY });
+  const s3 = await js(lw, `({ title: document.getElementById('title').textContent, key: !document.getElementById('keyField').hidden, name: document.getElementById('name').value })`);
+  if (s3.title !== 'Sign in' || s3.key) throw new Error(`after deleting the people file: ${JSON.stringify(s3)}`);
+  await fill(lw, { name: 'TEST USER', password: 'zz99' });
   await submit(lw);
-  await until(() => mw.isVisible(), 5000, 'the main window after setting up again with the key');
-  steps.push('setup again after the file was deleted needs the license key');
+  await until(() => mw.isVisible(), 5000, 'the main window after signing in again');
+  steps.push('people file deleted: people kept, sign-in still asked, no key');
 
   // The key is cancelled in Key Admin: the next start's online check brings the key window up at once.
   cancelled = true;
@@ -175,11 +184,21 @@ async function run() {
   steps.push('a cancelled key is noticed at start');
 }
 
-server.listen(0, '127.0.0.1', () => {
+server.listen(0, '127.0.0.1', async () => {
   process.env.LICENSE_TEST_SERVER = `http://127.0.0.1:${server.address().port}/license`;
   process.env.LICENSE_TEST_PUBLIC_KEY = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
   process.env.LICENSE_TEST_DEVICE_ID = 'test-pc';
   delete process.env.LICENSE_TEST_OFF;
+  if (UPDATE) {
+    // What the version in use left: an active key's license and the people who can sign in.
+    lockedTo = deviceHash('bank-receipt-check', 'test:test-pc');
+    const now = Math.floor(Date.now() / 1000);
+    const p = Buffer.from(JSON.stringify({ v: 1, typ: 'license', app: 'bank-receipt-check', dev: lockedTo, holder: 'TEST PARTY', hint: 'CCCC', exp: now + 300 * 86400, iat: now - 3600, off: now + 6 * 86400 })).toString('base64url');
+    const license = `${p}.${crypto.sign(null, Buffer.from(p), privateKey).toString('base64url')}`;
+    fs.writeFileSync(path.join(app.getPath('userData'), 'license.json'), JSON.stringify({ v: 1, license, lastRun: now - 3600, key: KEY }));
+    const { createUserStore } = require('../src/login/users.cjs');
+    await createUserStore({ file: path.join(app.getPath('userData'), 'users.json') }).setUp('TEST USER', '1234', '1234');
+  }
   if (REINSTALL) {
     // The license file an older version left: the old key and its license, ended yesterday.
     const now = Math.floor(Date.now() / 1000);

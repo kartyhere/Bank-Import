@@ -102,3 +102,21 @@ test('license key reset: only the key activated on this computer matches', async
   const off = createLicenseClient({ appId: 'bank-receipt-check', config: { server: '', publicKey: '' }, file: tmpFile(), deviceId: () => 'x' });
   assert.equal(await off.keyMatches('anything'), false);
 });
+
+test('the people come back from the copy beside the license when users.json is deleted', async () => {
+  const file = tmpFile();
+  let copy;
+  const backup = { save: (d) => { copy = JSON.parse(JSON.stringify(d)); }, load: () => copy };
+  const s = createUserStore({ file, backup });
+  await s.setUp('TEST USER', '1234', '1234');
+  await s.add('SECOND', '5678', '5678');
+  assert.deepEqual(copy.users.map((u) => u.name), ['TEST USER', 'SECOND']);
+  assert.ok(!JSON.stringify(copy).includes('1234'), 'the copy has no password');
+  fs.rmSync(file);
+  const again = createUserStore({ file, backup });
+  assert.equal(again.count(), 2, 'not a new computer');
+  assert.equal((await again.signIn('second', '5678')).ok, true);
+  assert.ok(fs.existsSync(file), 'the file is written back');
+  fs.writeFileSync(file, '{damaged');
+  assert.equal(createUserStore({ file, backup }).count(), 2);
+});

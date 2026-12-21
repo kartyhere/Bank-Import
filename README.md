@@ -128,4 +128,4 @@ Pushing to `main` runs `.github/workflows/build-windows.yml`: tests, then a port
 Local: `npm ci`, `npm test`, `npm start`. Electron smokes (Linux), with `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`:
 `xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/electron-smoke.cjs` and
 `test/check-electron-smoke.cjs` (runs the whole flow against a fake Tally). Sign-in: `test/login-electron-smoke.cjs`
-(with `LICENSE_TEST_OFF=1 LOGIN_TEST_IDLE_MS=4000`) and `test/license-login-electron-smoke.cjs` (own fake key server; run it again with `--restore` and with `--reinstall`).
+(with `LICENSE_TEST_OFF=1 LOGIN_TEST_IDLE_MS=4000`) and `test/license-login-electron-smoke.cjs` (own fake key server; run it again with `--restore`, `--reinstall` and `--update`).

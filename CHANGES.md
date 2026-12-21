@@ -1,11 +1,15 @@
-# 0.20.1 — The license key asked once on a reinstall, any password of 4 or more, a lighter page after posting
-- Reinstall on a PC already in use (karty, 21 Dec 2026): after a key that had ended was replaced in the key window,
-  setting up sign-in asked for the key a second time. Now the key typed in the key window counts, and a PC that used
-  the app before sign-in existed sets sign-in up without the key. Setting sign-in up again still asks for the key
-  when sign-in was set up on this PC before (the people file was deleted) or the key was only found online.
+# 0.20.1 — No license key asked on an update or reinstall while it's active, any password of 4 or more, smoother pages
+- An update or reinstall on a PC in use never asks for the license key while the key is active (karty, 21 Dec 2026:
+  Key Admin shows a key only once). The app checks the key online at each start and goes straight to sign-in. Only a
+  new PC, or a key that has ended or been cancelled, asks for a key.
+- Setting sign-in up never asks for the license key any more (it asked a second time after an ended key was
+  replaced). A copy of the people who can sign in (no passwords) is kept beside the license, so deleting the people
+  file alone brings them back instead of a new setup. Deleting both files starts sign-in from scratch.
 - Passwords: any 4 characters or more, only numbers, only letters or a mix.
 - After posting, the preview's table and its list of every ledger name were kept in the page and slowed typing and
   drawing (with 20,000 ledgers the page held twice as much). They are let go when the pop-up closes.
+- Scrolling: the big table is drawn as its own layer, so scrolling the page doesn't redraw every row (karty: scrolling
+  lagged after an import). Not reproduced on the test computer, which scrolled smoothly before and after.
 
 # 0.20.0 — Readable hover everywhere, and colour choices (Black, Blue and green, Custom)
 - In light mode the open tab (UTR report, when the page opens) was white text on a white tab, so it looked blank; in

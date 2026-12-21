@@ -9,6 +9,9 @@
 //   It is only meant to keep people who shouldn't use the app out of it, not to be strong.
 // - Anyone signed in can add people, change a password or remove someone in Settings > People. The last person
 //   can't be removed. A forgotten password can be reset with this computer's license key on the sign-in window.
+// - 0.20.1: a copy of the people (names, salts and hashes; never a password) is kept beside the license through
+//   opts.backup. When users.json is missing or damaged, the people come back from that copy, so deleting the one
+//   file doesn't bring back the first-time setup. The license key is never asked for to set sign-in up.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -61,7 +64,7 @@ function sameHash(a, b) {
 
 /**
  * The people of one computer.
- * opts: { file, now? () => ms }
+ * opts: { file, now? () => ms, backup?: { save(data), load() -> data } }
  */
 function createUserStore(opts) {
   const now = opts.now || (() => Date.now());
@@ -69,20 +72,33 @@ function createUserStore(opts) {
   let wrong = 0;
   let waitUntil = 0;
 
+  const clean = (data) => {
+    const users = data && Array.isArray(data.users) ? data.users.filter((u) => u && typeof u.name === 'string' && typeof u.salt === 'string' && typeof u.hash === 'string') : [];
+    return { users, last: data && typeof data.last === 'string' ? data.last : '' };
+  };
   function read() {
-    try {
-      const data = JSON.parse(fs.readFileSync(opts.file, 'utf8'));
-      const users = Array.isArray(data.users) ? data.users.filter((u) => u && typeof u.name === 'string' && typeof u.salt === 'string' && typeof u.hash === 'string') : [];
-      return { users, last: typeof data.last === 'string' ? data.last : '' };
-    } catch {
-      return { users: [], last: '' };
+    let state = { users: [], last: '' };
+    try { state = clean(JSON.parse(fs.readFileSync(opts.file, 'utf8'))); } catch { /* missing or damaged */ }
+    if (!state.users.length && opts.backup) {
+      // The file is gone or empty: bring the people back from the copy beside the license.
+      let copy = null;
+      try { copy = clean(opts.backup.load()); } catch { /* no copy */ }
+      if (copy && copy.users.length) {
+        try { writeFile(copy); } catch { /* still usable from the copy */ }
+        return copy;
+      }
     }
+    return state;
   }
-  function write(state) {
+  function writeFile(state) {
     fs.mkdirSync(path.dirname(opts.file), { recursive: true });
     const tmp = `${opts.file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ version: 1, users: state.users, last: state.last || '' }, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, opts.file);
+  }
+  function write(state) {
+    writeFile(state);
+    if (opts.backup) { try { opts.backup.save({ users: state.users, last: state.last || '' }); } catch { /* the file itself is saved */ } }
   }
   const find = (state, name) => state.users.find((u) => nameKey(u.name) === nameKey(name));
   async function entry(name, password) {

@@ -136,7 +136,10 @@ function createLicenseClient(opts) {
 
   function write(state) {
     const data = { v: 1, license: state.license || null, lastRun: state.lastRun || nowSec() };
-    if (state.signInSetUp || readRaw().signInSetUp === true) data.signInSetUp = true;
+    const raw = readRaw();
+    if (state.signInSetUp || raw.signInSetUp === true) data.signInSetUp = true;
+    // Extra values an app keeps beside its license (Bank Receipt Check: a copy of the people who can sign in).
+    if (raw.extra && typeof raw.extra === 'object') data.extra = raw.extra;
     if (state.key) {
       if (opts.protect) data.keyProtected = opts.protect.encrypt(state.key);
       else data.key = state.key;
@@ -331,7 +334,25 @@ function createLicenseClient(opts) {
   }
   const signInSetUpBefore = () => enabled && readRaw().signInSetUp === true;
 
-  return { enabled, status, restore, activate, renewInBackground, stillValid, info, keyMatches, markSignInSetUp, signInSetUpBefore, deviceHash: dev };
+  /** An extra value kept beside the license; only when licensing is on and a license file exists. */
+  function getExtra(name) {
+    if (!enabled) return undefined;
+    const raw = readRaw();
+    return raw.extra && typeof raw.extra === 'object' ? raw.extra[name] : undefined;
+  }
+  function setExtra(name, value) {
+    if (!enabled) return false;
+    const raw = readRaw();
+    if (raw.v !== 1) return false;
+    raw.extra = { ...(raw.extra && typeof raw.extra === 'object' ? raw.extra : {}), [name]: value };
+    fs.mkdirSync(path.dirname(opts.file), { recursive: true });
+    const tmp = `${opts.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(raw, null, 2));
+    fs.renameSync(tmp, opts.file);
+    return true;
+  }
+
+  return { enabled, status, restore, activate, renewInBackground, stillValid, info, keyMatches, markSignInSetUp, signInSetUpBefore, getExtra, setExtra, deviceHash: dev };
 }
 
 module.exports = { createLicenseClient, verifyToken, deviceHash, readMachineId, MESSAGES };
