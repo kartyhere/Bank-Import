@@ -1,5 +1,5 @@
 'use strict';
-// Run: xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/check-electron-smoke.cjs
+// Run: LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER' xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/check-electron-smoke.cjs
 // Whole flow against a fake Tally on this computer: settings, open a made-up statement, check, save the Excel.
 const { app, dialog } = require('electron');
 const http = require('node:http');

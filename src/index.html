@@ -25,6 +25,7 @@
     <div class="sidebar-note">
       <strong>Saved on this computer</strong>
       <span>Settings, statements and checks for each date stay on this computer. Tally is read one date at a time.</span>
+      <div class="signed-in"><span>Signed in as <b id="whoName">–</b></span><button id="signOut" type="button" class="small secondary">Sign out</button></div>
     </div>
   </aside>
 
@@ -313,6 +314,34 @@
             </div>
           </div>
           <p id="fixMessage" class="hint" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="set-panel" data-panel="people" aria-labelledby="setPeopleHead" hidden>
+          <p class="eyebrow">This computer</p>
+          <h3 id="setPeopleHead">People who can sign in</h3>
+          <p class="hint">The app asks for a user name and password each time it opens, and again after <span id="idleMinutes">5</span> minutes without use. People are kept on this computer only. A password needs at least 4 characters, with letters and a number or symbol, like ab12. Changes here are saved at once.</p>
+          <div class="people-wrap">
+            <table>
+              <thead><tr><th>User name</th><th>Password set</th><th></th></tr></thead>
+              <tbody id="peopleList"><tr><td colspan="3" class="empty">Nothing here.</td></tr></tbody>
+            </table>
+          </div>
+          <h4>Add someone</h4>
+          <div class="add-row">
+            <label class="field">User name<input id="personName" maxlength="30" autocomplete="off" spellcheck="false"></label>
+            <label class="field">Password<input id="personPassword" type="password" maxlength="64" autocomplete="off"></label>
+            <label class="field">Password again<input id="personRepeat" type="password" maxlength="64" autocomplete="off"></label>
+            <button id="personAdd" type="button">Add</button>
+          </div>
+          <h4>Change a password</h4>
+          <div class="add-row">
+            <label class="field">User name<select id="pwName"></select></label>
+            <label class="field">New password<input id="pwPassword" type="password" maxlength="64" autocomplete="off"></label>
+            <label class="field">New password again<input id="pwRepeat" type="password" maxlength="64" autocomplete="off"></label>
+            <button id="pwSave" type="button">Save password</button>
+          </div>
+          <p id="peopleMessage" class="message" role="status" aria-live="polite"></p>
+          <p class="hint">Forgot a password and nobody else can sign in? On the sign-in window, press Forgot password? and enter this computer's license key to set a new one.</p>
         </section>
       </div>
     </div>

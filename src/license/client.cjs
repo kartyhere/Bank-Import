@@ -256,7 +256,19 @@ function createLicenseClient(opts) {
     return { state: 'ok', holder: p.holder, hint: p.hint, expiresAt: new Date(p.exp * 1000).toISOString(), checkedAt: new Date(p.iat * 1000).toISOString() };
   }
 
-  return { enabled, status, activate, renewInBackground, info, deviceHash: dev };
+  /** True when the typed key is the one activated on this computer (dashes, spaces and case don't matter).
+   *  Bank Receipt Check uses it to let the owner of the key reset a forgotten sign-in password. */
+  function keyMatches(typedKey) {
+    if (!enabled) return false;
+    const saved = read();
+    if (!saved || !saved.key || !saved.license || !check(saved.license)) return false;
+    const flat = (k) => String(k || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+    const a = Buffer.from(flat(saved.key));
+    const b = Buffer.from(flat(typedKey));
+    return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  return { enabled, status, activate, renewInBackground, info, keyMatches, deviceHash: dev };
 }
 
 module.exports = { createLicenseClient, verifyToken, deviceHash, readMachineId, MESSAGES };

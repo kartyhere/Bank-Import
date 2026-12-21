@@ -1,0 +1,110 @@
+'use strict';
+// Run: xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu test/license-login-electron-smoke.cjs
+// License key, then sign-in (0.19.0), against a made-up key server on this computer: the key window hands over to the
+// sign-in window with no gap (the app must not quit in between), then Forgot password? with the license key.
+const { app, BrowserWindow } = require('electron');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+const http = require('node:http');
+const crypto = require('node:crypto');
+app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'brc-liclogin-')));
+
+const KEY = 'BRC-TEST-AAAA-BBBB-CCCC';
+const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+const server = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const q = JSON.parse(body || '{}');
+    res.setHeader('content-type', 'application/json');
+    if (String(q.key).replace(/[^0-9A-Z]/g, '') !== KEY.replace(/-/g, '')) { res.end(JSON.stringify({ ok: false, code: 'not_found' })); return; }
+    const now = Math.floor(Date.now() / 1000);
+    const p = Buffer.from(JSON.stringify({ v: 1, typ: 'license', app: q.app, dev: q.device, holder: 'TEST PARTY', hint: 'CCCC', exp: now + 86400, iat: now })).toString('base64url');
+    res.end(JSON.stringify({ ok: true, license: `${p}.${crypto.sign(null, Buffer.from(p), privateKey).toString('base64url')}` }));
+  });
+});
+
+const problems = [];
+const steps = [];
+let windowsSeen = new Set();
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('console-message', (e) => { const level = e.level ?? e; const msg = e.message ?? ''; if (level === 'error' || level === 3 || /Content Security Policy|Uncaught/i.test(msg)) problems.push(msg); });
+});
+let quitting = false;
+app.on('will-quit', (e) => { quitting = true; e.preventDefault(); });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const page = (w) => (w.isDestroyed() ? '' : path.basename(new URL(w.webContents.getURL() || 'file:///x').pathname));
+async function until(fn, ms, what) {
+  const end = Date.now() + ms;
+  for (;;) {
+    for (const w of BrowserWindow.getAllWindows()) windowsSeen.add(page(w));
+    if (BrowserWindow.getAllWindows().length === 0) throw new Error(`no window open while waiting for ${what}`);
+    if (quitting) throw new Error(`the app quit while waiting for ${what}`);
+    const v = fn(); if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await wait(25);
+  }
+}
+const shown = (name) => () => BrowserWindow.getAllWindows().find((w) => page(w) === name && w.isVisible());
+const js = (w, code) => w.webContents.executeJavaScript(code);
+const fill = (w, v) => js(w, `(() => { const v = ${JSON.stringify(v)}; for (const [id, val] of Object.entries(v)) { const el = document.getElementById(id); el.value = val; el.dispatchEvent(new Event('input')); } })()`);
+const submit = (w) => js(w, `document.getElementById('form').requestSubmit()`);
+
+async function run() {
+  const kw = await until(shown('license.html'), 8000, 'the key window');
+  await wait(300);
+  await fill(kw, { key: KEY });
+  await submit(kw);
+  const t0 = Date.now();
+  let lw = await until(shown('login.html'), 8000, 'the sign-in window after the key');
+  steps.push(`key accepted, sign-in window after ${Date.now() - t0} ms`);
+  await until(() => !BrowserWindow.getAllWindows().some((w) => page(w) === 'license.html'), 3000, 'the key window to close');
+  await wait(300);
+  const forgot0 = await js(lw, `document.getElementById('forgot').hidden`);
+  await fill(lw, { name: 'TEST USER', password: 'ab12', repeat: 'ab12' });
+  await submit(lw);
+  const mw = await until(shown('index.html'), 8000, 'the main window');
+  steps.push('set up and opened');
+
+  // Forgot password? with the license key.
+  await wait(500);
+  await js(mw, `document.getElementById('signOut').click()`);
+  lw = await until(shown('login.html'), 8000, 'the sign-in window after Sign out');
+  await wait(300);
+  if (!forgot0) throw new Error('Forgot password? shown on the setup page');
+  if (await js(lw, `document.getElementById('forgot').hidden`)) throw new Error('Forgot password? hidden with a license key on this computer');
+  await js(lw, `document.getElementById('forgot').click()`);
+  await fill(lw, { key: 'BRC-TEST-AAAA-BBBB-DDDD', name: 'TEST USER', password: 'zz99', repeat: 'zz99' });
+  await submit(lw); await wait(300);
+  const wrongKey = await js(lw, `document.getElementById('error').textContent`);
+  if (!/license key activated/.test(wrongKey)) throw new Error(`wrong key not refused: ${wrongKey}`);
+  await fill(lw, { key: KEY.toLowerCase(), password: 'zz99', repeat: 'zz99' });
+  await submit(lw); await wait(300);
+  const back = await js(lw, `({ title: document.getElementById('title').textContent, notice: document.getElementById('notice').textContent })`);
+  if (back.title !== 'Sign in' || !/New password saved/.test(back.notice)) throw new Error(`after reset: ${JSON.stringify(back)}`);
+  await fill(lw, { password: 'ab12' });
+  await submit(lw); await wait(300);
+  if (mw.isVisible()) throw new Error('old password still works after the reset');
+  await fill(lw, { password: 'zz99' });
+  await submit(lw);
+  await until(() => mw.isVisible(), 5000, 'the main window after the reset');
+  steps.push('reset with the license key');
+}
+
+server.listen(0, '127.0.0.1', () => {
+  process.env.LICENSE_TEST_SERVER = `http://127.0.0.1:${server.address().port}/license`;
+  process.env.LICENSE_TEST_PUBLIC_KEY = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+  process.env.LICENSE_TEST_DEVICE_ID = 'test-pc';
+  delete process.env.LICENSE_TEST_OFF;
+  delete process.env.LOGIN_TEST_USER;
+  app.whenReady().then(() => setTimeout(() => {
+    run().then(() => {
+      const ok = !problems.length;
+      console.log(ok ? 'PASS' : 'FAIL', steps.join('; '), problems.join(' | '));
+      app.exit(ok ? 0 : 1);
+    }, (err) => { console.log('FAIL', err.message, steps.join('; '), problems.join(' | ')); app.exit(1); });
+  }, 100));
+  require('../src/main.cjs');
+});
+setTimeout(() => { console.log('FAIL timeout', steps.join('; ')); app.exit(1); }, 60000);

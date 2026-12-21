@@ -1,3 +1,16 @@
+# 0.19.0 — Sign-in after the license key, and a sign-out after 5 minutes without use
+- After the license key, the app asks for a user name and password every time it opens (karty, 21 Dec 2026). On a new
+  computer, the first person chooses them. A password needs at least 4 characters, with letters and a number or symbol
+  (like ab12): it only keeps out people who shouldn't use the app.
+- After 5 minutes with no key, click or scroll in the app, it signs out on its own and shows the sign-in window. It
+  never signs out while a check, posting, reconciliation or file pop-up is still running. Signing in again shows the
+  page where it was. The sidebar shows who is signed in, with a Sign out button. Closing the sign-in window closes the app.
+- Settings › People: add someone, change a password, remove someone (not yourself, not the last person). People are kept
+  on this computer only, with each password stored only as a salted hash (scrypt). After 5 wrong passwords in a row the
+  sign-in waits 30 seconds.
+- Forgot password? on the sign-in window sets a new password with the license key activated on this computer.
+- The license key window has the same block look as the rest of the app, and follows the app's light or dark theme.
+
 # 0.18.0 — Settings for each bank account, add bank accounts, a ledger per line for every bank, a new look
 - Each bank account has its own settings (karty, 19 Dec 2026): name, Tally bank ledger, voucher type, last serial,
   default ledger, default transaction type, the amount in the narration and the Inter Bank tick, and its own rules.

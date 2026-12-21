@@ -502,10 +502,12 @@
       + `<p class="eyebrow">Bank accounts</p>${setBanks.map((b, i) => { const nameBox = $(`${b.id}Name`); return item(`bank:${b.id}`, String(i + 1), (nameBox && clean(nameBox.value)) || b.name, 'Its own settings and rules'); }).join('')}`
       + (setBanks.length < 12 ? item('addBank', '+', 'Add bank account', '', 'add') : '')
       + `<p class="eyebrow">Every bank account</p>${item('pairs', 'I', 'Inter Bank Transfer')}${item('utr', 'U', 'UTR search')}`
-      + `<p class="eyebrow">Tools</p>${item('diag', 'C', 'Compare two vouchers')}${item('fix', 'F', 'Fix receipts posted earlier')}`;
+      + `<p class="eyebrow">Tools</p>${item('diag', 'C', 'Compare two vouchers')}${item('fix', 'F', 'Fix receipts posted earlier')}`
+      + `<p class="eyebrow">This computer</p>${item('people', 'P', 'People', 'Who can sign in')}`;
   }
   function showPanel(panel) {
     setPanel = panel;
+    if (panel === 'people') showPeople();
     document.querySelectorAll('#settings .set-panel').forEach((p) => { p.hidden = p.dataset.panel !== panel; });
     showSetNav();
     const shown = document.querySelector(`#settings .set-panel[data-panel="${CSS.escape(panel)}"]`);
@@ -850,8 +852,9 @@
 
   function openSettings(panel) {
     opener = document.activeElement; sayIn('settingsMessage', '');
-    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix'].includes(panel) ? panel : `bank:${panel}`;
+    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix', 'people'].includes(panel) ? panel : `bank:${panel}`;
     fill(settings);
+    if (setPanel === 'people') showPeople();
     if (!$('diagType').value) $('diagType').value = (settings && settings[`${bank()}VoucherType`]) || '';
     if (bankById(bank())) $('fixBank').value = bank();
     if (!$('fixDate').value && $('diagDate').value) $('fixDate').value = $('diagDate').value;
@@ -1523,6 +1526,60 @@
   api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : p.phase === 'reco' ? 'recoProgress' : 'checkProgress', p));
 
   // ---------- start: ask for the date first ----------
+  // ---------- sign-in (0.19.0): who is signed in, Sign out, Settings > People ----------
+  // The app signs out on its own after some minutes without use. Keys count in the main process; clicks, scrolling
+  // and mouse moves are reported from here, at most every 20 seconds.
+  let lastPing = 0;
+  const ping = () => { const t = Date.now(); if (t - lastPing < 20000) return; lastPing = t; api.active().catch(() => {}); };
+  for (const ev of ['pointerdown', 'wheel', 'mousemove']) window.addEventListener(ev, ping, { passive: true, capture: true });
+  const showWho = (name) => { $('whoName').textContent = name || '–'; };
+  api.who().then((w) => { showWho(w.name); $('idleMinutes').textContent = String(w.idleMinutes); }).catch(() => {});
+  api.onSession((p) => { showWho(p.name); lastPing = 0; if (setPanel === 'people' && $('settings').open) showPeople(); });
+  $('signOut').addEventListener('click', () => { api.signOut().catch((err) => say(err.message, 'bad')); });
+
+  let people = [];
+  let removingPerson = '';
+  async function showPeople() {
+    try { people = await api.listUsers(); } catch (err) { sayIn('peopleMessage', err.message, 'bad'); return; }
+    const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–'; };
+    $('peopleList').innerHTML = people.length ? people.map((u) => `<tr><td>${esc(u.name)}${u.you ? '<span class="you">You</span>' : ''}</td><td>${esc(when(u.changedAt))}</td>`
+      + `<td class="actions">${u.you || people.length <= 1 ? '' : `<button type="button" class="small danger" data-remove-person="${esc(u.name)}">${removingPerson === u.name ? 'Press again to remove' : 'Remove…'}</button>`}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="empty">Nothing here.</td></tr>';
+    const keep = $('pwName').value;
+    $('pwName').innerHTML = people.map((u) => `<option value="${esc(u.name)}">${esc(u.name)}</option>`).join('');
+    if (people.some((u) => u.name === keep)) $('pwName').value = keep;
+  }
+  $('peopleList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-remove-person]'); if (!b) return;
+    const name = b.dataset.removePerson;
+    if (removingPerson !== name) { removingPerson = name; sayIn('peopleMessage', `Press again to remove ${name}. They won't be able to sign in on this computer.`); showPeople(); return; }
+    removingPerson = '';
+    try { await api.removeUser(name); sayIn('peopleMessage', `Removed ${name}.`, 'ok'); } catch (err) { sayIn('peopleMessage', err.message, 'bad'); }
+    showPeople();
+  });
+  async function addPerson() {
+    try {
+      const name = await api.addUser($('personName').value, $('personPassword').value, $('personRepeat').value);
+      ['personName', 'personPassword', 'personRepeat'].forEach((id) => { $(id).value = ''; });
+      sayIn('peopleMessage', `Added ${name}. They can sign in now.`, 'ok');
+      showPeople();
+    } catch (err) { sayIn('peopleMessage', err.message, 'bad'); }
+  }
+  async function savePassword() {
+    try {
+      const name = await api.setUserPassword($('pwName').value, $('pwPassword').value, $('pwRepeat').value);
+      ['pwPassword', 'pwRepeat'].forEach((id) => { $(id).value = ''; });
+      sayIn('peopleMessage', `New password saved for ${name}.`, 'ok');
+      showPeople();
+    } catch (err) { sayIn('peopleMessage', err.message, 'bad'); }
+  }
+  $('personAdd').addEventListener('click', addPerson);
+  $('pwSave').addEventListener('click', savePassword);
+  // Enter in these boxes adds the person or saves the password, never the whole Settings form.
+  for (const [ids, fn] of [[['personName', 'personPassword', 'personRepeat'], addPerson], [['pwPassword', 'pwRepeat'], savePassword]]) {
+    for (const id of ids) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fn(); } });
+  }
+
   Promise.all([api.getSettings(), api.today()]).then(async ([s, t]) => {
     fill(s); today = t;
     $('todayNote').textContent = `Today: ${dmy(today)}`;

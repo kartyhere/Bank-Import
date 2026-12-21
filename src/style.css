@@ -421,3 +421,12 @@ dialog form { display: grid; gap: 12px; }
 /* Dark theme: labels a step brighter too. */
 :root[data-theme="dark"] .field { color: #d4d3cf; }
 .set-panel h4 { padding-left: 0; }
+
+/* 0.19.0 sign-in: who is signed in (sidebar) and Settings > People. */
+.signed-in { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--t-line); }
+.signed-in b { color: var(--t-text); font-weight: 600; }
+.people-wrap { margin-top: 14px; max-height: 300px; overflow: auto; border: 1px solid var(--t-line-strong); scrollbar-gutter: stable; }
+.people-wrap td { vertical-align: middle; }
+.people-wrap td.actions { width: 1%; white-space: nowrap; text-align: right; }
+.people-wrap td.empty { text-align: center; padding: 32px; color: var(--t-muted); }
+.people-wrap .you { margin-left: 8px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--t-brand); }

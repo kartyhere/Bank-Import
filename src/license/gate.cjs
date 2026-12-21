@@ -11,7 +11,7 @@
 
 const path = require('node:path');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, safeStorage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage } = require('electron');
 const { createLicenseClient } = require('./client.cjs');
 
 const PAGE = path.join(__dirname, 'license.html');
@@ -91,7 +91,7 @@ function askForKey(lic, opts, first) {
       title: `${opts.appName}: license key`,
       icon: opts.icon,
       show: false,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#14161a' : '#f6f7f9',
+      backgroundColor: '#121316',
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -178,4 +178,9 @@ function licenseInfo(opts) {
   return getClient(opts).info();
 }
 
-module.exports = { ensureLicensed, licenseInfo };
+/** True when the typed key is this computer's activated key (used to reset a forgotten sign-in password). */
+function licenseKeyMatches(opts, typedKey) {
+  return getClient(opts).keyMatches(typedKey);
+}
+
+module.exports = { ensureLicensed, licenseInfo, licenseKeyMatches };

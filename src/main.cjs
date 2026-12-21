@@ -9,7 +9,17 @@ const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
 const { readLines } = require('./statement.cjs');
-const { ensureLicensed } = require('./license/gate.cjs');
+const { ensureLicensed, licenseInfo, licenseKeyMatches } = require('./license/gate.cjs');
+const { signIn } = require('./login/gate.cjs');
+const { createUserStore } = require('./login/users.cjs');
+
+const LICENSE_OPTS = { appId: 'bank-receipt-check', appName: 'Bank Receipt Check', contact: 'Ask Karthik for one.' };
+// Sign-in (0.19.0): asked every time the app opens, after the license key, and again after 5 minutes without use.
+// A window test can shorten the wait, but never in the packaged app.
+const IDLE_MS = (!app.isPackaged && Number(process.env.LOGIN_TEST_IDLE_MS)) || 5 * 60 * 1000;
+let users = null;
+const userStore = () => (users = users || createUserStore({ file: path.join(app.getPath('userData'), 'users.json') }));
+let currentUser = null;
 
 app.commandLine.appendSwitch('lang', 'en-IN');
 
@@ -55,13 +65,28 @@ function bankOf(bank) {
   return b;
 }
 
-// Only the main window may call; errors go back as plain messages.
+// Only the main window may call, and only while someone is signed in; errors go back as plain messages.
+// Every call counts as use of the app, and a call still running (a check, posting, a file dialog) keeps the app
+// from signing out on its own until it ends.
+let running = 0;
+let lastUse = Date.now();
 function handle(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!win || event.sender !== win.webContents) throw new Error('Not allowed.');
-    try { return { ok: true, value: await fn(...args) }; } catch (error) { return { ok: false, error: String(error && error.message || error) }; }
+    if (!currentUser) return { ok: false, error: 'Sign in first.' };
+    running += 1; lastUse = Date.now();
+    try { return { ok: true, value: await fn(...args) }; } catch (error) { return { ok: false, error: String(error && error.message || error) }; } finally { running -= 1; lastUse = Date.now(); }
   });
 }
+
+// Signed in, the people who may sign in here, and signing out (Settings > People, sidebar).
+handle('session:who', () => ({ name: currentUser, idleMinutes: Math.max(1, Math.round(IDLE_MS / 60000)) }));
+handle('session:active', () => true);
+handle('session:signOut', () => { setTimeout(() => lock(null), 0); return true; });
+handle('users:list', () => userStore().list().map((u) => ({ ...u, you: u.name.toUpperCase() === String(currentUser).toUpperCase() })));
+handle('users:add', (name, password, repeat) => userStore().add(String(name ?? '').slice(0, 60), String(password ?? '').slice(0, 80), String(repeat ?? '').slice(0, 80)));
+handle('users:password', (name, password, repeat) => userStore().setPassword(String(name ?? '').slice(0, 60), String(password ?? '').slice(0, 80), String(repeat ?? '').slice(0, 80)));
+handle('users:remove', (name) => userStore().remove(String(name ?? '').slice(0, 60), currentUser));
 
 handle('settings:get', () => loadSettings());
 handle('settings:save', (input) => saveSettings(input));
@@ -368,6 +393,41 @@ handle('reco:save', async (bank) => {
   return { saved: path.basename(pick.filePath) };
 });
 
+// The sign-in window. canReset: a forgotten password can be reset with this computer's license key.
+function askToSignIn(notice) {
+  return signIn({
+    appName: 'Bank Receipt Check',
+    store: userStore(),
+    notice,
+    canReset: () => licenseInfo(LICENSE_OPTS).state === 'ok',
+    keyMatches: (key) => licenseKeyMatches(LICENSE_OPTS, key),
+  });
+}
+
+// Signing out hides the main window (the page keeps its place) and shows the sign-in window. Signing in again shows
+// the main window where it was; closing the sign-in window quits the app.
+let locking = false;
+async function lock(notice) {
+  if (locking || !currentUser || !win) return;
+  locking = true;
+  currentUser = null;
+  const asked = askToSignIn(notice);
+  if (win && !win.isDestroyed()) win.hide();
+  const name = await asked;
+  locking = false;
+  if (!name) { app.quit(); return; }
+  currentUser = name;
+  lastUse = Date.now();
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); win.webContents.send('session', { name }); } else createWindow();
+}
+
+// 5 minutes with no key, click or scroll in the main window and nothing running: sign out on its own.
+setInterval(() => {
+  if (!currentUser || !win || locking) return;
+  if (running > 0) { lastUse = Date.now(); return; }
+  if (Date.now() - lastUse >= IDLE_MS) lock(`Signed out after ${Math.round(IDLE_MS / 60000)} minutes without use. Sign in again to carry on where you were.`);
+}, Math.min(15 * 1000, Math.ceil(IDLE_MS / 4))).unref();
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
@@ -379,17 +439,26 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.once('ready-to-show', () => win.show());
+  // Any key in the window counts as use (clicks and scrolling are reported by the page).
+  win.webContents.on('before-input-event', () => { lastUse = Date.now(); });
+  win.once('ready-to-show', () => { if (currentUser) win.show(); });
   win.on('closed', () => { win = null; });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
-// License key: asked for once per computer before the main window opens. Off while
-// src/license/config.json is empty (it is until the key server is set up).
+// License key: asked for once per computer before anything else. Off while src/license/config.json is empty.
+// Then the sign-in window, every time the app opens (first time on a computer: set a user name and password).
 app.whenReady().then(async () => {
-  const allowed = await ensureLicensed({ appId: 'bank-receipt-check', appName: 'Bank Receipt Check', contact: 'Ask Karthik for one.' });
+  const allowed = await ensureLicensed(LICENSE_OPTS);
   if (!allowed) { app.quit(); return; }
+  // Window tests only, never in the packaged app: skip the sign-in as a made-up user.
+  const testUser = !app.isPackaged && process.env.LOGIN_TEST_USER;
+  const name = testUser ? String(testUser) : await askToSignIn(null);
+  if (!name) { app.quit(); return; }
+  currentUser = name;
+  lastUse = Date.now();
   createWindow();
 });
-app.on('window-all-closed', () => app.quit());
+// While the sign-in window replaces the main window nothing closes, so this only fires when the app is really closed.
+app.on('window-all-closed', () => { if (!locking) app.quit(); });
 app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (e) => e.preventDefault()));

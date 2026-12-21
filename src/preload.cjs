@@ -32,5 +32,13 @@ contextBridge.exposeInMainWorld('brc', {
   recoOpenStatement: (bank) => call('reco:openStatement', bank),
   recoRun: (bank, from, to) => call('reco:run', bank, from, to),
   recoSave: (bank) => call('reco:save', bank),
+  who: () => call('session:who'),
+  active: () => call('session:active'),
+  signOut: () => call('session:signOut'),
+  listUsers: () => call('users:list'),
+  addUser: (name, password, repeat) => call('users:add', name, password, repeat),
+  setUserPassword: (name, password, repeat) => call('users:password', name, password, repeat),
+  removeUser: (name) => call('users:remove', name),
+  onSession: (fn) => { ipcRenderer.removeAllListeners('session'); ipcRenderer.on('session', (_e, p) => fn({ name: String((p && p.name) || '') })); },
   onProgress: (fn) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (_e, p) => fn({ phase: String(p.phase), done: Number(p.done) || 0, total: Number(p.total) || 0, label: String(p.label || '') })); }
 });

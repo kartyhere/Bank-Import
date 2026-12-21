@@ -1,28 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>License key</title>
-  <link rel="stylesheet" href="license.css">
+  <!-- 0.19.0: the same block look as the sign-in window. -->
+  <link rel="stylesheet" href="../login/login.css">
 </head>
-<body>
+<body class="booting">
   <main class="card">
-    <div class="mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm5.65-4A6 6 0 1 0 12.65 14H17v3h3v-3h1v-4h-8.35Z"/></svg>
+    <div class="brand">
+      <div class="mark-key" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm5.65-4A6 6 0 1 0 12.65 14H17v3h3v-3h1v-4h-8.35Z"/></svg>
+      </div>
+      <div><p class="eyebrow" id="appName">Bank Receipt Check</p><h1 id="title">License key</h1></div>
     </div>
-    <h1 id="title">License key</h1>
     <p class="lead" id="lead">Enter the license key you were given. It works on this computer only.</p>
 
-    <div class="notice" id="notice" hidden></div>
+    <div class="notice warn" id="notice" hidden></div>
 
     <form id="form" autocomplete="off">
-      <label for="key">License key</label>
-      <input id="key" name="key" spellcheck="false" autocapitalize="characters" maxlength="40"
-             placeholder="XXX-XXXX-XXXX-XXXX-XXXX" aria-describedby="hint">
+      <label class="field" for="key">License key
+        <input id="key" name="key" class="code" spellcheck="false" autocapitalize="characters" maxlength="40"
+               placeholder="XXX-XXXX-XXXX-XXXX-XXXX" aria-describedby="hint">
+      </label>
       <p class="hint" id="hint">Letters and numbers. Dashes and spaces don't matter.</p>
-      <div class="error" id="error" role="alert" hidden></div>
+      <p class="error" id="error" role="alert" hidden></p>
       <button type="submit" id="go" class="primary">Activate</button>
     </form>
 

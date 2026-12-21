@@ -15,12 +15,23 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 
 ## Release workflow (every change)
 1. Bump the version in `package.json`; add a line to the top of `CHANGES.md`.
-2. `npm test` and both Electron smokes (`test/electron-smoke.cjs`, `test/check-electron-smoke.cjs`) must pass.
+2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs` and `test/check-electron-smoke.cjs` with
+   `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`; `test/login-electron-smoke.cjs` with `LICENSE_TEST_OFF=1
+   LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server).
 3. Push to `main` without asking (Karthik's standing preference). The Windows build puts
    `Bank-Receipt-Check-<version>.exe` on Releases as `v<version>`; check the run and the release, and fix and push again
    if it fails. End commit messages with the attribution lines the session gives.
 
 ## Map
+- Sign-in (0.19.0, karty 21 Dec 2026): after the license key (`src/license/`), `src/login/gate.cjs` shows the sign-in
+  window every start (`login.html`, `login-renderer.js`, `login.css`, own preload; the license window uses the same
+  css). `src/login/users.cjs` keeps people in `<userData>/users.json` (scrypt hash + salt, never the password; 4+ chars
+  of two kinds; 5 wrong tries then a 30 s wait). New computer = setup of the first person. Forgot password? resets with
+  this computer's activated license key (`keyMatches` in `client.cjs`, `licenseKeyMatches` in gate). main.cjs:
+  `currentUser`; `handle()` answers "Sign in first." while nobody is signed in; `lock()` hides the main window (the page
+  keeps its place) and shows the sign-in window; idle sign-out after `IDLE_MS` (5 min) with no input (`before-input-event`
+  keys, renderer `session:active` pings for clicks/scroll at most every 20 s) and no IPC call running. Settings panel
+  `people`, sidebar `#whoName`/`#signOut`. Test-only (unpackaged): `LOGIN_TEST_USER` skips sign-in, `LOGIN_TEST_IDLE_MS`.
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
 - `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`

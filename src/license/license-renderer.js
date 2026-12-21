@@ -2,10 +2,15 @@
 (async () => {
   const $ = (id) => document.getElementById(id);
   const api = window.licenseApi;
+  // Same theme as the main window (localStorage brc-theme).
+  try {
+    const t = localStorage.getItem('brc-theme');
+    document.documentElement.dataset.theme = t === 'light' || t === 'day' ? 'light' : 'dark';
+  } catch { /* dark */ }
   const info = await api.info();
 
   document.title = `${info.appName}: license key`;
-  $('title').textContent = info.appName;
+  $('appName').textContent = info.appName;
   $('computer').textContent = info.computer;
   if (info.message) {
     $('notice').textContent = info.message;
@@ -14,6 +19,7 @@
   if (info.contact) $('lead').textContent += ` No key yet? ${info.contact}`;
 
   const input = $('key');
+  document.body.classList.remove('booting');
   input.focus();
 
   // Groups the key as XXX-XXXX-XXXX-XXXX-XXXX while typing or pasting.
