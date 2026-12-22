@@ -1,3 +1,20 @@
+# 0.22.0 — Several days in one statement
+- A new section in the sidebar, Several days (under Import), for a bank statement that holds more than one day (karty,
+  22 Dec 2026). It reads both layouts, and a mix of them: a workbook with one sheet per day, and one sheet whose lines
+  carry different dates. Every line keeps its own date. A line that is on two sheets is kept once.
+- Open statement lists each date with its sheet, number of credit lines and total, and what that date's page holds
+  now. Nothing is saved until Bring in ticked dates. Each ticked date's lines then go onto that date's own page, as if
+  that day's statement had been uploaded there, so the date check, the check with Tally and posting work as they do
+  every day. A date whose page already has a statement for this bank is left unticked; ticking it replaces that
+  statement, and lines posted from it stay marked as posted.
+- Check each date with Tally runs one date at a time, each finished before the next starts, with the same one-date
+  requests as the daily check and a short pause between dates. It stops at the first date that fails, so a Tally that
+  stopped answering isn't asked again and again.
+- Post next date opens the earliest date that still has lines to post, on its own page, with its own preview and
+  confirmation. Each date is posted on its own run, with its own date, and serial numbers go up with the dates. When
+  the preview closes the section comes back, ready for the next date.
+- The daily Upload statement is unchanged.
+
 # 0.21.0 — Save filters to one file and load them back
 - Settings > Save and load filters (karty, 22 Dec 2026): Save filters to a file puts every filter into one file, and
   Load filters from a file brings them all back with one import, for example on another computer or after a reinstall.

@@ -151,7 +151,7 @@
     }).join('');
     $('addBankNav').hidden = banks().length >= 12;
     const opts = banks().map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
-    for (const id of ['recoBank', 'fixBank']) { const sel = $(id); const was = sel.value; sel.innerHTML = opts; if (bankById(was)) sel.value = was; }
+    for (const id of ['recoBank', 'fixBank', 'multiBank']) { const sel = $(id); const was = sel.value; sel.innerHTML = opts; if (bankById(was)) sel.value = was; }
   }
   $('bankNav').addEventListener('click', (e) => { const b = e.target.closest('[data-bank]'); if (b) showView('daily', b.dataset.bank); });
 
@@ -199,7 +199,7 @@
     }
     showSearch();
     const st = e.statement;
-    $('fileInfo').textContent = `${st.fileName} · sheet "${st.sheet}"${st.sheets && st.sheets.length > 1 ? ` (1 of ${st.sheets.length} sheets, picked for this date)` : ''}, table starts on row ${st.headingRow} · ${st.credits.length} credit line(s), ${money(st.credits.reduce((s, c) => s + c.amount, 0))}${st.skipped.debit ? ` · ${st.skipped.debit} debit line(s) left out` : ''}`;
+    $('fileInfo').textContent = `${st.fileName} · ${st.multiDay ? `several-days file (${dmy(st.multiDay.from)} to ${dmy(st.multiDay.to)}), sheet ${st.sheet}` : `sheet "${st.sheet}"${st.sheets && st.sheets.length > 1 ? ` (1 of ${st.sheets.length} sheets, picked for this date)` : ''}, table starts on row ${st.headingRow}`} · ${st.credits.length} credit line(s), ${money(st.credits.reduce((s, c) => s + c.amount, 0))}${st.skipped.debit ? ` · ${st.skipped.debit} debit line(s) left out` : ''}`;
     showIssue(e.dateCheck);
     showSummary(e);
     if (e.result) {
@@ -1376,20 +1376,33 @@
   function showView(v, b = currentBank) {
     $('dailyView').hidden = v !== 'daily';
     $('recoView').hidden = v !== 'reco';
+    $('multiView').hidden = v !== 'multi';
     $('workingBar').hidden = v !== 'daily';
-    $('viewEyebrow').textContent = v === 'reco' ? 'Report · read only' : 'Daily check';
+    $('viewEyebrow').textContent = v === 'reco' ? 'Report · read only' : v === 'multi' ? 'Import' : 'Daily check';
     if (v === 'daily' && b !== currentBank) {
       currentBank = b; search = ''; tab = 'report';
       $('search').value = ''; $('searchLedger').value = ''; $('searchType').value = '';
       say('');
     }
     if (v === 'daily') { $('bankTitle').textContent = bankLabel(); if (working) showPage(); else showSetupNote(); }
-    else $('bankTitle').textContent = 'Bank reconciliation';
+    else $('bankTitle').textContent = v === 'multi' ? 'Several days' : 'Bank reconciliation';
     showNav();
+    $('navMulti').classList.toggle('current', v === 'multi');
+    if (v === 'multi') $('navMulti').setAttribute('aria-current', 'page'); else $('navMulti').removeAttribute('aria-current');
     $('navReco').classList.toggle('current', v === 'reco');
     if (v === 'reco') { $('navReco').setAttribute('aria-current', 'page'); if (bankById(currentBank)) $('recoBank').value = currentBank; } else $('navReco').removeAttribute('aria-current');
     if (v === 'reco') openReco();
+    window.dispatchEvent(new CustomEvent('brc-view', { detail: { view: v, bank: currentBank } }));
   }
+  // The several-days section (multi.js) opens a date's page and its posting preview through this hook.
+  window.BRCPage = {
+    banks: () => banks().map((b) => ({ id: b.id, name: b.name })),
+    bank: () => currentBank,
+    show: (v) => showView(v),
+    openDay: async (date, b) => { if (bankById(b)) currentBank = b; await openDate(date); showView('daily', b); },
+    previewPost: () => { if (!$('postTally').disabled) { $('postTally').click(); return true; } return false; },
+    busy: (fn) => busy(fn)
+  };
   $('navReco').addEventListener('click', () => showView('reco'));
   // Step 03 takes the eye to the search and its boxes.
   $('goSort').addEventListener('click', () => { $('filterBar').scrollIntoView({ block: 'start' }); $('search').focus({ preventScroll: true }); });
@@ -1628,7 +1641,7 @@
     box.querySelector('.bar').setAttribute('aria-valuenow', String(pct));
     box.querySelector('.plabel').textContent = p.label;
   }
-  api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : p.phase === 'reco' ? 'recoProgress' : 'checkProgress', p));
+  api.onProgress((p) => setProgress(p.phase === 'post' ? 'postProgress' : p.phase === 'reco' ? 'recoProgress' : p.phase === 'multi' ? 'multiProgress' : 'checkProgress', p));
 
   // ---------- start: ask for the date first ----------
   // ---------- sign-in (0.19.0): who is signed in, Sign out, Settings > People ----------

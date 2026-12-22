@@ -208,9 +208,10 @@ async function lastFor(s, b, fetched, date) {
   } catch (err) { return { found: false, error: err.message }; }
 }
 
-handle('statement:check', async (date, bank) => {
+handle('statement:check', async (date, bank) => checkDay(date, bankOf(bank)));
+// One date's check with Tally (one date per request). Also used by the several-days section, one date after another.
+async function checkDay(date, b) {
   Days.checkDate(date);
-  const b = bankOf(bank);
   const day = days().load(date);
   const entry = day.banks[b];
   const s0 = loadSettings();
@@ -235,7 +236,7 @@ handle('statement:check', async (date, bank) => {
   const saved = days().setResult(date, b, result);
   progress('check', 3, 3, 'Done');
   return withSkip(saved);
-});
+}
 
 handle('result:save', async (date, bank) => {
   Days.checkDate(date);
@@ -344,6 +345,9 @@ async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLe
     day: withSkip(days().load(date))
   };
 }
+
+// ---------- Several days in one statement (0.21.0): src/multi-ipc.cjs ----------
+require('./multi-ipc.cjs').register({ handle, dialog, getWin: () => win, days, loadSettings, bankOf, checkDay, withSkip, progress, MAX_FILE, Post, Tally });
 
 // ---------- Bank reconciliation (read only) ----------
 // The statement opened for the reconciliation is kept per bank in <userData>/reco/<bank>.json, with the last result.

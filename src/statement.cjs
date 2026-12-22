@@ -304,4 +304,5 @@ function readLines(buffer, fileName = '') {
   };
 }
 
-module.exports = { referenceUtr, readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };
+// rowsFromBuffer, usable and sheetCredits are also used by multiday.cjs (several days in one file, 0.21.0).
+module.exports = { rowsFromBuffer, usable, sheetCredits, HEADING_HELP, headingError, referenceUtr, readLines, toBalance, readStatement, findHeading, findColumns, extractUtr, toIsoDate, toPaise };

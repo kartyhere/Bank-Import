@@ -15,7 +15,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 
 ## Release workflow (every change)
 1. Bump the version in `package.json`; add a line to the top of `CHANGES.md`.
-2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs`, `test/check-electron-smoke.cjs` and `test/filters-electron-smoke.cjs` with
+2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs`, `test/check-electron-smoke.cjs`, `test/filters-electron-smoke.cjs` and `test/multi-electron-smoke.cjs` with
    `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`; `test/login-electron-smoke.cjs` with `LICENSE_TEST_OFF=1
    LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server), and again with `--restore`, `--reinstall` and `--update`.
 3. Push to `main` without asking (Karthik's standing preference). The Windows build puts
@@ -42,6 +42,16 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   or damaged. Deleting both files (or a fresh Windows profile) does reset sign-in: then the key is found online and
   the first person sets up again. Password rule: 4+ characters of any kind. `.table-wrap` is its own layer
   (`will-change: transform; contain: layout paint`) for page scrolling.
+- Several days in one statement (0.22.0, karty 22 Dec 2026): sidebar `#navMulti`, view `#multiView`, page script
+  `src/multi.js` (uses the `window.BRCPage` hook in renderer.js to open a date's page and its posting preview; comes
+  back to the section when `#postDialog` closes). `src/multiday.cjs` `readDays` reads every sheet (both layouts), keeps
+  a line on two sheets once, groups credits by row date (max 62 dates); `dayStatement` is one date's page statement
+  (`multiDay` marks it); `carryPosted` keeps posted marks by date+amount+description+UTR when a page is replaced.
+  `src/multi-ipc.cjs` IPC `multi:get/open/drop/add/check`: the file is staged in memory until Bring in; the list of
+  dates is kept in `<userData>/multi/<bank>.json`; `multi:check` calls main's `checkDay` one date after another
+  (stops at the first error, 400 ms pause, progress phase `multi`). Posting stays the daily page's `post:preview`/
+  `post:run`, one date per run, earliest date first (karty: one day per check and one day per import, never all at once).
+  Smoke: `test/multi-electron-smoke.cjs` (fake Tally counts requests at once and dates per request).
 - Save and load filters (0.21.0, karty 22 Dec 2026): `src/filters.cjs` (`build`, `read`, `plan`, `join`). The file
   (kind `bank-receipt-check-filters`, format 1, JSON) holds per bank id, name, Tally bank ledger and the five rule lists
   (LedgerRules, TypeRules, RefRules, BranchRules, SkipWords), plus utrLabels and interBankPairs. Never the Tally

@@ -487,3 +487,8 @@ dialog form { display: grid; gap: 12px; }
    own layer, so scrolling the page moves it without drawing every row again, and its rows don't affect the rest. */
 .view { will-change: scroll-position; }
 .table-wrap { contain: layout paint; will-change: transform; }
+
+/* 0.21.0 Several days in one statement (karty, 22 Dec 2026). */
+.multi-tools .hint { margin: 4px 0 0; max-width: 980px; }
+.multi-table { height: auto; min-height: 220px; max-height: calc(100vh - 330px); }
+.multi-table tfoot td { position: sticky; bottom: 0; background: var(--t-sunken); border-top: 1px solid var(--t-line-strong); }

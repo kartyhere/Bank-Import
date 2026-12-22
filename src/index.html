@@ -17,6 +17,10 @@
     <p class="eyebrow">Bank accounts</p>
     <nav id="bankNav" class="side-nav" aria-label="Bank accounts"></nav>
     <button id="addBankNav" class="nav-button add" type="button"><span class="nav-no" aria-hidden="true">+</span><span class="nav-text">Add bank account</span></button>
+    <p class="eyebrow">Import</p>
+    <nav class="side-nav" aria-label="Import">
+      <button id="navMulti" class="nav-button" type="button"><span class="nav-no" aria-hidden="true">D</span><span class="nav-text">Several days<small>One statement, many dates</small></span></button>
+    </nav>
     <p class="eyebrow">Reports</p>
     <nav class="side-nav" aria-label="Reports">
       <button id="navReco" class="nav-button" type="button"><span class="nav-no" aria-hidden="true">R</span><span class="nav-text">Bank reconciliation<small>Statement next to Tally</small></span></button>
@@ -148,6 +152,24 @@
       </nav>
 
       <div id="table" class="table-wrap"></div>
+    </div>
+
+    <div class="view" id="multiView" hidden>
+      <section class="panel multi-tools">
+        <p class="eyebrow">Several days in one statement · the daily upload stays as it is</p>
+        <div class="tool-row">
+          <label class="field">Bank account<select id="multiBank"></select></label>
+          <button id="multiOpen" type="button" class="primary">1. Open statement</button>
+          <button id="multiAdd" type="button" disabled>2. Bring in ticked dates</button>
+          <button id="multiCheck" type="button" disabled>3. Check each date with Tally</button>
+          <button id="multiPost" type="button" disabled>4. Post next date</button>
+        </div>
+        <p class="hint">For a file with one sheet per day, or many dates on one sheet. Each line keeps its own date and goes onto that date's page, as if that day's statement was uploaded there. Tally is checked one date at a time, each finished before the next. Each date is posted on its own, with its own preview, serial numbers and date.</p>
+      </section>
+      <div id="multiProgress" class="progress" hidden><div class="bar" role="progressbar" aria-label="Checking each date with Tally" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span class="plabel"></span></div>
+      <p id="multiMessage" class="message" role="status" aria-live="polite"></p>
+      <p id="multiInfo" class="info"></p>
+      <div id="multiTable" class="table-wrap multi-table"></div>
     </div>
 
     <div class="view" id="recoView" hidden>
@@ -524,5 +546,6 @@
   </section>
 </template>
 <script src="renderer.js"></script>
+<script src="multi.js"></script>
 </body>
 </html>

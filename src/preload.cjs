@@ -43,6 +43,11 @@ contextBridge.exposeInMainWorld('brc', {
   addUser: (name, password, repeat) => call('users:add', name, password, repeat),
   setUserPassword: (name, password, repeat) => call('users:password', name, password, repeat),
   removeUser: (name) => call('users:remove', name),
+  multiGet: (bank) => call('multi:get', bank),
+  multiOpen: (bank) => call('multi:open', bank),
+  multiDrop: (bank) => call('multi:drop', bank),
+  multiAdd: (bank, dates) => call('multi:add', bank, dates),
+  multiCheck: (bank, dates) => call('multi:check', bank, dates),
   onSession: (fn) => { ipcRenderer.removeAllListeners('session'); ipcRenderer.on('session', (_e, p) => fn({ name: String((p && p.name) || '') })); },
   onProgress: (fn) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (_e, p) => fn({ phase: String(p.phase), done: Number(p.done) || 0, total: Number(p.total) || 0, label: String(p.label || '') })); }
 });
