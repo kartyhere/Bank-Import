@@ -15,7 +15,7 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
 
 ## Release workflow (every change)
 1. Bump the version in `package.json`; add a line to the top of `CHANGES.md`.
-2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs`, `test/check-electron-smoke.cjs`, `test/filters-electron-smoke.cjs` and `test/multi-electron-smoke.cjs` with
+2. `npm test` and the Electron smokes must pass: `test/electron-smoke.cjs`, `test/check-electron-smoke.cjs`, `test/filters-electron-smoke.cjs`, `test/multi-electron-smoke.cjs` and `test/utr-rules-electron-smoke.cjs` with
    `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`; `test/login-electron-smoke.cjs` with `LICENSE_TEST_OFF=1
    LOGIN_TEST_IDLE_MS=4000`; `test/license-login-electron-smoke.cjs` with no settings (its own fake key server), and again with `--restore`, `--reinstall` and `--update`.
 3. Push to `main` without asking (Karthik's standing preference). The Windows build puts
@@ -52,6 +52,18 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   (stops at the first error, 400 ms pause, progress phase `multi`). Posting stays the daily page's `post:preview`/
   `post:run`, one date per run, earliest date first (karty: one day per check and one day per import, never all at once).
   Smoke: `test/multi-electron-smoke.cjs` (fake Tally counts requests at once and dates per request).
+- UTR search and column rules (0.23.0, karty 22 Dec 2026: entries in Tally with their reference were missed). Cause:
+  one number per statement line (`extractUtr` of the description only) and Tally read only in narration + bank
+  instrument no. Now `matchCredits` step 1c tries `statementUtrs` (the UTR, then every 6+ digit number of the
+  description and the Ref No. column, same amount only, after the primary UTR and posted steps) and `utrHit`/`tallyUtr`
+  read `tallyTexts` (narration, instruments, voucher REFERENCE, bill names; `ledgerVouchersRequest` fetches `Reference`
+  and `AllLedgerEntries.BillAllocations.Name`). Settings `utrSearch` ({refColumn, everyNumber, instrument, reference,
+  bills}, all true by default, `cleanUtrSearch`), `utrIgnore` (numbers after these words are never a UTR); main calls
+  `setUtrSearch(s)` on load/save. Entered lines matched in 1c carry `matchedUtr`/`matchedFrom`. Column rules: a rule's
+  text may start with "[Ref No.] " or "[Description] " (`ruleScope`, `scopedMatch`, `ruleMatches` in tally.cjs; the same
+  in renderer.js `ruleScope`/`ruleHit`); every rule kind and the don't-import list use it. UI `#searchIn` (Look in) and
+  `[data-r="in"]` in Settings. Filters file adds `utrIgnore` and `utrSearch` (format still 1; null when absent). Smoke:
+  `test/utr-rules-electron-smoke.cjs`.
 - Save and load filters (0.21.0, karty 22 Dec 2026): `src/filters.cjs` (`build`, `read`, `plan`, `join`). The file
   (kind `bank-receipt-check-filters`, format 1, JSON) holds per bank id, name, Tally bank ledger and the five rule lists
   (LedgerRules, TypeRules, RefRules, BranchRules, SkipWords), plus utrLabels and interBankPairs. Never the Tally

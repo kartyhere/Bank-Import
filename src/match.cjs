@@ -1,22 +1,34 @@
 'use strict';
 // Matches the statement's credits to the receipts already in Tally's bank ledger, by UTR (last six digits) and amount.
 
-const { BUILT_IN_UTR_LABELS, cleanUtrLabels, skipWordFor } = require('./tally.cjs');
+const { BUILT_IN_UTR_LABELS, cleanUtrLabels, cleanUtrSearch, skipWordFor } = require('./tally.cjs');
 
-// How the statement's UTR (its last six digits) is looked for in a Tally receipt, in the narration and the bank
-// allocation's instrument number. Two ways, shown in Settings:
+// How the statement's UTR (its last six digits) is looked for in a Tally receipt. Shown in Settings › UTR search.
+// Where in Tally: the narration, and (each can be turned off) the bank details' cheque/instrument no., the voucher's
+// Ref. No. and the bill names. How a number counts:
 // 1. A number written after a label: "UTR :97612", "UTR NO. 123456789012", "Ref-SBIN0012345678" (built-in labels plus
 //    the user's). A number of 6 digits or more matches when it ends with the six; a shorter one (4 or 5 digits) matches
 //    when the six end with it, because people often type only the last few digits.
-// 2. Any run of 6 or more digits that ends with the six (the full UTR written in Tally).
-let userLabels = [];
+// 2. Any run of 6 or more digits that ends with the six (the full UTR written in Tally), except a number written right
+//    after one of the user's "not a UTR" words (MOB, A/C...).
+// Which six digits (0.23.0, karty 22 Dec 2026: entries in Tally with their reference were missed): the line's UTR first,
+// then, if no receipt with the same amount has it, every other reference number in the description and the Ref No.
+// column. Before 0.23.0 only one number was tried, taken from the description alone, so when the bank put the transfer's
+// reference in the Ref No. column, or the description had a longer number (an account or phone number), the receipt in
+// Tally never matched.
+let userLabels = []; let ignoreWords = []; let searchOpts = cleanUtrSearch({});
 function setUtrLabels(list) { userLabels = cleanUtrLabels(list); }
+// All of Settings › UTR search at once (main calls it whenever settings are read or saved).
+function setUtrSearch(s = {}) { userLabels = cleanUtrLabels(s.utrLabels); ignoreWords = cleanUtrLabels(s.utrIgnore, []); searchOpts = cleanUtrSearch(s.utrSearch); }
 const utrLabels = () => [...BUILT_IN_UTR_LABELS, ...userLabels];
+const current = () => ({ labels: utrLabels(), ignore: ignoreWords, ...searchOpts });
+// A labels array (older calls) or a full options object; missing parts come from the saved settings.
+const optsOf = (o) => (Array.isArray(o) ? { ...current(), labels: o } : { ...current(), ...(o || {}) });
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
-function labelledIn(text, labels = utrLabels()) {
+function afterWords(text, words) {
   const t = String(text || ''); const out = [];
-  // Longer labels first, so "UTR NO" is taken before "UTR".
-  for (const label of [...labels].sort((a, b) => b.length - a.length)) {
+  // Longer words first, so "UTR NO" is taken before "UTR".
+  for (const label of [...words].sort((a, b) => b.length - a.length)) {
     const re = new RegExp(`(?:^|[^A-Z0-9])${escapeRe(label).replace(/ /g, '\\s*')}\\s*[:.#=\\-]*\\s*([A-Z]{0,6}\\d{4,})`, 'gi');
     for (const m of t.matchAll(re)) {
       const digits = m[1].replace(/\D/g, '');
@@ -25,30 +37,59 @@ function labelledIn(text, labels = utrLabels()) {
   }
   return out;
 }
-function utrsIn(text) {
-  return (String(text || '').match(/\d{6,}/g) || []);
+function labelledIn(text, labels = utrLabels()) { return afterWords(text, labels); }
+// Runs of 6 or more digits, without those written right after a "not a UTR" word.
+function utrsIn(text, o = current()) {
+  const skip = new Set(afterWords(text, o.ignore || []).map((x) => x.digits));
+  return (String(text || '').match(/\d{6,}/g) || []).filter((run) => !skip.has(run));
 }
 const labelMatches = (digits, utr) => (digits.length >= 6 ? digits.endsWith(utr) : utr.endsWith(digits));
-// How a receipt carries the UTR, or null: { how: 'label' | 'number', found, label }.
-function utrHit(receipt, utr, labels = utrLabels()) {
+// The receipt's texts the search reads, by Settings: [where, text].
+function tallyTexts(receipt, o = current()) {
+  const out = [['narration', receipt.narration]];
+  if (o.instrument !== false) for (const t of receipt.instruments || []) out.push(['cheque/instrument no.', t]);
+  if (o.reference !== false && receipt.reference) out.push(['Ref. No.', receipt.reference]);
+  if (o.bills !== false) for (const t of receipt.bills || []) out.push(['bill name', t]);
+  return out.filter(([, t]) => String(t || '').trim());
+}
+// How a receipt carries the UTR, or null: { how: 'label' | 'number', found, label, where }.
+function utrHit(receipt, utr, opts) {
   if (!utr) return null;
-  const texts = [receipt.narration, ...(receipt.instruments || [])];
-  for (const t of texts) for (const x of labelledIn(t, labels)) if (labelMatches(x.digits, utr)) return { how: 'label', found: x.text, label: x.label };
-  for (const t of texts) for (const run of utrsIn(t)) if (run.endsWith(utr)) return { how: 'number', found: run };
+  const o = optsOf(opts);
+  const texts = tallyTexts(receipt, o);
+  for (const [where, t] of texts) for (const x of labelledIn(t, o.labels)) if (labelMatches(x.digits, utr)) return { how: 'label', found: x.text, label: x.label, ...(where === 'narration' ? {} : { where }) };
+  for (const [where, t] of texts) for (const run of utrsIn(t, o)) if (run.endsWith(utr)) return { how: 'number', found: run, ...(where === 'narration' ? {} : { where }) };
   return null;
 }
-function hasUtr(receipt, utr) { return !!utrHit(receipt, utr); }
-// For the Settings page: what the search finds in a narration, and whether it matches a statement UTR.
-function explainUtr(narration, utr, labels) {
-  const list = labels ? [...BUILT_IN_UTR_LABELS, ...cleanUtrLabels(labels)] : utrLabels();
-  const six = String(utr || '').replace(/\D/g, '').slice(-6);
+function hasUtr(receipt, utr, opts) { return !!utrHit(receipt, utr, opts); }
+// The six-digit numbers tried for one statement line, in order: its UTR, then the other reference numbers of the
+// description and the Ref No. column (Settings › UTR search). [{ utr, from }].
+function statementUtrs(credit, opts) {
+  const o = optsOf(opts); const out = [];
+  const add = (six, from) => { if (/^\d{6}$/.test(six || '') && !out.some((x) => x.utr === six)) out.push({ utr: six, from }); };
+  add(String(credit.utr || ''), 'UTR');
+  if (o.everyNumber !== false) for (const run of utrsIn(credit.description, o)) add(run.slice(-6), 'description');
+  if (o.refColumn !== false) for (const run of utrsIn(credit.ref, o)) add(run.slice(-6), 'Ref No.');
+  return out;
+}
+// For the Settings page: what the search finds in a Tally narration, and whether it matches a statement UTR or line.
+// statement: six digits, or a statement line (description and Ref No.) whose numbers are all tried.
+function explainUtr(narration, statement, labels, extra = {}) {
+  const o = optsOf({ ...extra, ...(labels ? { labels: [...BUILT_IN_UTR_LABELS, ...cleanUtrLabels(labels)] } : {}) });
+  const typed = String(statement || '').replace(/\s+/g, ' ').trim();
+  const line = /^\d{1,}$/.test(typed) ? null : typed;
+  const tried = line ? statementUtrs({ utr: require('./statement.cjs').extractUtr(line).utr, description: line, ref: '' }, { ...o, everyNumber: true }) : typed ? [{ utr: typed.slice(-6), from: 'UTR' }] : [];
   const r = { narration };
+  let hit = null; let utr = '';
+  for (const t of tried) { const h = utrHit(r, t.utr, o); if (h) { hit = { ...h, from: t.from }; utr = t.utr; break; } }
   return {
-    labelled: labelledIn(narration, list).map((x) => ({ label: x.label, text: x.text, digits: x.digits })),
-    numbers: utrsIn(narration),
-    tallyUtr: tallyUtr(r, list),
-    utr: six,
-    hit: six ? utrHit(r, six, list) : null
+    labelled: labelledIn(narration, o.labels).map((x) => ({ label: x.label, text: x.text, digits: x.digits })),
+    numbers: utrsIn(narration, o),
+    ignored: afterWords(narration, o.ignore || []).map((x) => x.text),
+    tallyUtr: tallyUtr(r, o),
+    tried: tried.map((t) => t.utr),
+    utr: utr || (tried[0] ? tried[0].utr : ''),
+    hit
   };
 }
 
@@ -117,6 +158,19 @@ function matchCredits(credits, receipts, { skipWords = [], posted = null, keyOf 
     if (i >= 0) { used.add(i); result.entered.push({ ...c, tally: receipts[i], status: 'cleared', postedByApp: true }); } else rest.push(p ? { ...c, postedAs: p.number || 'a number from Tally' } : c);
   }
   left.length = 0; left.push(...rest);
+  // 1c. The line's other reference numbers (description and Ref No. column, Settings › UTR search), same amount.
+  const o = current();
+  const rest2 = [];
+  for (const c of left) {
+    let hit = null;
+    for (const t of statementUtrs(c, o)) {
+      if (t.utr === c.utr) continue;
+      const i = receipts.findIndex((r, k) => free(k) && sameDay(c, r) && r.amount === c.amount && hasUtr(r, t.utr, o));
+      if (i >= 0) { hit = { i, t }; break; }
+    }
+    if (hit) { used.add(hit.i); result.entered.push({ ...c, tally: receipts[hit.i], status: 'cleared', matchedUtr: hit.t.utr, matchedFrom: hit.t.from }); } else rest2.push(c);
+  }
+  left.length = 0; left.push(...rest2);
   // 2. Same UTR, other amount: to check. No UTR: to check. UTR not in Tally: not entered.
   for (const c of left) {
     if (!c.utr) {
@@ -144,16 +198,18 @@ function matchCredits(credits, receipts, { skipWords = [], posted = null, keyOf 
 
 // The UTR found in a Tally receipt, for the report: a labelled number first (last six digits, or all of a shorter one),
 // else the reference field, else the last six digits of the longest number, or '' when it has none.
-function tallyUtr(receipt, labels = utrLabels()) {
-  for (const t of [receipt.narration, ...(receipt.instruments || [])]) {
-    const x = labelledIn(t, labels)[0];
+function tallyUtr(receipt, opts) {
+  const o = optsOf(opts);
+  const texts = tallyTexts(receipt, o).map(([, t]) => t);
+  for (const t of texts) {
+    const x = labelledIn(t, o.labels)[0];
     if (x) return x.digits.length >= 6 ? x.digits.slice(-6) : x.digits;
   }
   const ref = require('./statement.cjs').referenceUtr(receipt.narration);
   if (ref) return ref;
   let best = '';
-  for (const t of [receipt.narration, ...(receipt.instruments || [])]) {
-    for (const run of utrsIn(t)) if (run.length > best.length) best = run;
+  for (const t of texts) {
+    for (const run of utrsIn(t, o)) if (run.length > best.length) best = run;
   }
   return best ? best.slice(-6) : '';
 }
@@ -161,11 +217,11 @@ function tallyUtr(receipt, labels = utrLabels()) {
 // Every Tally receipt of the date, set against the statement: UTR, Tally amount, statement amount and the result.
 function utrReport(result, receipts) {
   const byReceipt = new Map();
-  for (const c of result.entered) byReceipt.set(c.tally, { credit: c, result: 'Matches the statement', ok: true });
+  for (const c of result.entered) byReceipt.set(c.tally, { credit: c, result: c.matchedFrom ? `Matches the statement (number in its ${c.matchedFrom === 'Ref No.' ? 'Ref No. column' : 'description'})` : 'Matches the statement', ok: true });
   for (const c of result.toCheck) if (c.tally) byReceipt.set(c.tally, { credit: c, result: 'Amount differs from the statement', ok: false });
   return receipts.map((r) => {
     const hit = byReceipt.get(r);
-    const utr = hit ? hit.credit.utr : tallyUtr(r);
+    const utr = hit ? hit.credit.matchedUtr || hit.credit.utr : tallyUtr(r);
     const statementAmount = hit ? hit.credit.amount : null;
     return {
       date: r.date, voucher: r.voucher, type: r.type, parties: r.parties || [], narration: r.narration,
@@ -232,4 +288,4 @@ function workbook(result, { bank = '', ledger = '', date = '', otherDates = [] }
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { matchCredits, applySkip, hasUtr, utrHit, tallyUtr, labelledIn, explainUtr, setUtrLabels, workbook, money };
+module.exports = { matchCredits, applySkip, hasUtr, utrHit, tallyUtr, labelledIn, utrsIn, statementUtrs, tallyTexts, explainUtr, setUtrLabels, setUtrSearch, workbook, money };

@@ -1,3 +1,21 @@
+# 0.23.0 — UTR search you can see and change; rules for one statement column
+- Why entries already in Tally were missed in the UTR report (karty, 22 Dec 2026): the app tried only one number per
+  statement line, its "UTR", taken from the description alone. When the bank put the transfer's reference in the Ref
+  No. column, or the description had a longer number (an account or phone number, which then became the UTR), the
+  Tally entry that had the right reference never matched. In Tally it read only the narration and the bank details'
+  instrument no., so a reference typed in the voucher's Ref. No. or as a bill name was never seen.
+- Now, when no entry with the same amount has the line's UTR, every other reference number in the description and in
+  the Ref No. column is tried. Tally's Ref. No. and bill names are read too. The UTR report says when a match came from
+  the Ref No. column or the description.
+- Settings › UTR search shows each step of the search, with a tick for each new place it looks (all on), and your
+  rules: "the number after this word is a UTR" (the labels, as before) and new "the number after this word is not a
+  UTR" (for example MOB or A/C, so a phone or account number is never taken). The try box takes a pasted statement line
+  too and shows every number it tries.
+- Rules by search can look in one column: Look in "Description and Ref No." (as before), "Description only" or "Ref No.
+  only", beside the page's search box and in Settings when adding a rule. A word meant for the Ref No. column no longer
+  catches descriptions. The column shows as a small tag on the rule.
+- Save and load filters carries the new rules and ticks. Files from 0.21.0 and 0.22.0 still load.
+
 # 0.22.0 — Several days in one statement
 - A new section in the sidebar, Several days (under Import), for a bank statement that holds more than one day (karty,
   22 Dec 2026). It reads both layouts, and a mix of them: a workbook with one sheet per day, and one sheet whose lines

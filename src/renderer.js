@@ -231,28 +231,42 @@
   // ---------- search the statement; transaction type by search ----------
   let search = '';
   const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toUpperCase();
-  const lineText = (c) => norm(`${c.description || ''} ${c.ref || ''}`);
-  const matches = (c) => !search || lineText(c).includes(norm(search));
+  // Which column a rule looks in (0.23.0, karty 22 Dec 2026), the same as ruleScope in tally.cjs: a rule's text can start
+  // with "[Ref No.] " or "[Description] "; with neither it looks in both columns.
+  const SCOPE_RE = /^\s*\[\s*(ref(?:\s*no\.?)?|reference|desc(?:ription)?|narration)\s*\]\s*/i;
+  const MARK = { ref: '[Ref No.] ', desc: '[Description] ', any: '' };
+  function ruleScope(m) {
+    const t = String(m || ''); const x = SCOPE_RE.exec(t);
+    return x ? { where: /^ref/i.test(x[1]) ? 'ref' : 'desc', text: t.slice(x[0].length).trim() } : { where: 'any', text: t.trim() };
+  }
+  const colText = (c, where) => norm(where === 'ref' ? c.ref : where === 'desc' ? c.description : `${c.description || ''} ${c.ref || ''}`);
+  const ruleHit = (c, m) => { const r = ruleScope(m); return !!norm(r.text) && colText(c, r.where).includes(norm(r.text)); };
+  const COLUMN = { ref: 'the Ref No. column', desc: 'the description', any: 'the description or Ref No.' };
+  // How a rule reads in a chip: the column (when it has one), then its words in quotes.
+  const ruleLabel = (m) => { const r = ruleScope(m); return `${r.where === 'any' ? '' : `<small class="scope">${r.where === 'ref' ? 'Ref No.' : 'Description'}</small> `}"${esc(r.text)}"`; };
+  const searchIn = () => ($('searchIn') ? $('searchIn').value : 'any');
+  // The rule text for what is searched now: the column mark, then the words.
+  const searchRule = () => `${MARK[searchIn()] || ''}${search.replace(/\s+/g, ' ').trim()}`;
+  const matches = (c) => !search || colText(c, searchIn()).includes(norm(search));
   const rulesOf = () => (settings && settings[`${bank()}TypeRules`]) || [];
   const defaultType = () => (settings && settings[`${bank()}TransactionType`]) || '';
   function typeOf(c) {
-    const r = rulesOf().find((x) => lineText(c).includes(norm(x.match)));
+    const r = rulesOf().find((x) => ruleHit(c, x.match));
     return r ? { type: r.type, rule: r.match } : { type: defaultType(), rule: '' };
   }
   // Reference / cheque number in the narration for lines found by search (kept per bank, used on every date).
   const refRulesOf = () => (settings && settings[`${bank()}RefRules`]) || [];
-  const refOn = (c) => !!String(c.ref || '').trim() && refRulesOf().some((m) => lineText(c).includes(norm(m)));
+  const refOn = (c) => !!String(c.ref || '').trim() && refRulesOf().some((m) => ruleHit(c, m));
   // Branch in the narration for lines found by search (karty, 15 Dec 2026: a cash deposit has no UTR, and each branch
   // makes one cash deposit a day, so the branch code tells which payment it was). Kept per bank, used on every date.
   const branchRulesOf = () => (settings && settings[`${bank()}BranchRules`]) || [];
-  const branchOn = (c) => !!String(c.branch || '').trim() && branchRulesOf().some((m) => lineText(c).includes(norm(m)));
+  const branchOn = (c) => !!String(c.branch || '').trim() && branchRulesOf().some((m) => ruleHit(c, m));
   const branchCell = (c) => `<td>${c.branch ? esc(c.branch) : '–'}${branchOn(c) ? ' <span class="flag" title="Added to the narration when posted">in narration</span>' : ''}</td>`;
   // Don't-import list (per bank, kept in Settings): words found in a line keep it from being imported.
   const skipWordsOf = () => (settings && settings[`${bank()}SkipWords`]) || [];
   function skipHit(c, words = skipWordsOf()) {
-    const text = lineText(c);
     return words.find((w) => {
-      const x = norm(w);
+      const sc = ruleScope(w); const text = colText(c, sc.where); const x = norm(sc.text);
       if (/^\d+$/.test(x)) { const core = x.replace(/^0+/, ''); return !!core && new RegExp(`(?<![0-9])0*${core}(?![0-9])`).test(text); }
       return text.includes(x);
     }) || '';
@@ -273,20 +287,20 @@
   function ledgerOf(c) {
     const e = entry(); const pick = e && e.ledgers && c.key ? e.ledgers[c.key] : '';
     if (pick) return { ledger: pick, from: 'pick', rule: '' };
-    const r = ledgerRulesOf().find((x) => lineText(c).includes(norm(x.match)));
+    const r = ledgerRulesOf().find((x) => ruleHit(c, x.match));
     return r ? { ledger: r.ledger, from: 'search', rule: r.match } : { ledger: defaultLedger(), from: 'default', rule: '' };
   }
   const ledgerCell = (c) => { const l = ledgerOf(c); return `<td class="lcell ${l.from === 'default' ? '' : 'by-rule'}" title="${l.from === 'pick' ? 'Picked for this line when posting' : l.from === 'search' ? `Set by search: ${esc(l.rule)}` : 'Default from Settings'}">${l.ledger ? esc(l.ledger) : '<span class="warn">none set</span>'}${l.from === 'pick' ? ' <small>picked</small>' : ''}</td>`; };
   const highlight = (text) => {
     const t = String(text || ''); const q = search.trim();
-    if (!q) return esc(t);
+    if (!q || searchIn() === 'ref') return esc(t);
     const i = norm(t).indexOf(norm(q));
     return i < 0 || t !== t.replace(/\s+/g, ' ').trim() ? esc(t) : `${esc(t.slice(0, i))}<mark>${esc(t.slice(i, i + q.length))}</mark>${esc(t.slice(i + q.length))}`;
   };
   // How many of the date's lines a rule catches, so a word that catches every line stands out (karty, 19 Dec 2026: a
   // keyword found in every line put the Ref No. in every narration).
   function hitText(match, lines, need = () => true) {
-    const n = lines.filter((c) => need(c) && lineText(c).includes(norm(match))).length;
+    const n = lines.filter((c) => need(c) && ruleHit(c, match)).length;
     const all = lines.length > 2 && n === lines.length;
     return ` <small class="hits${all ? ' all' : n ? '' : ' none'}" title="Lines on this date this rule catches">${all ? `every line (${n})` : `${n} line${n === 1 ? '' : 's'}`}</small>`;
   }
@@ -298,24 +312,24 @@
     $('searchCount').textContent = search.trim() ? `${n} of ${lines.length} line(s) on ${dmy(working)} match` : `${lines.length} line(s) on ${dmy(working)}`;
     $('applyType').disabled = !(search.trim().length >= 2 && n && $('searchType').value.trim());
     const withRef = lines.filter(matches).filter((c) => String(c.ref || '').trim()).length;
-    $('applyRef').disabled = !(search.trim().length >= 2 && withRef && !refRulesOf().some((m) => norm(m) === norm(search)));
+    $('applyRef').disabled = !(search.trim().length >= 2 && withRef && !refRulesOf().some((m) => norm(m) === norm(searchRule())));
     $('applyRef').title = search.trim().length >= 2 ? `${withRef} matching line(s) on ${dmy(working)} have a reference or cheque number` : 'Search the statement first';
     const withBranch = lines.filter(matches).filter((c) => String(c.branch || '').trim()).length;
-    $('applyBranch').disabled = !(search.trim().length >= 2 && withBranch && !branchRulesOf().some((m) => norm(m) === norm(search)));
+    $('applyBranch').disabled = !(search.trim().length >= 2 && withBranch && !branchRulesOf().some((m) => norm(m) === norm(searchRule())));
     $('applyBranch').title = search.trim().length >= 2 ? `${withBranch} matching line(s) on ${dmy(working)} have a branch in the statement` : 'Search the statement first';
-    const onList = skipWordsOf().some((w) => norm(w) === norm(search));
+    const onList = skipWordsOf().some((w) => norm(w) === norm(searchRule()));
     $('applySkip').disabled = !(search.trim().length >= 2 && !onList);
-    $('applySkip').title = onList ? 'Already on the don\'t-import list' : search.trim().length >= 2 ? `Lines containing "${search.trim()}" will not be imported, on this date and later ones` : 'Search the statement first';
+    $('applySkip').title = onList ? 'Already on the don\'t-import list' : search.trim().length >= 2 ? `Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will not be imported, on this date and later ones` : 'Search the statement first';
     const hitWords = [...new Set(lines.map((c) => skipHit(c)).filter(Boolean))];
     const others = skipWordsOf().length - hitWords.length;
     $('skipRules').innerHTML = skipWordsOf().length
-      ? `<span>Not imported, from the don't-import list:</span>${hitWords.map((w) => `<span class="rule">"${esc(w)}"<button type="button" data-remove-skip="${esc(w)}" aria-label="Take ${esc(w)} off the don't-import list">×</button></span>`).join('')}${hitWords.length ? '' : '<span>no line on this date.</span>'}${others > 0 ? `<span>${others} more on the list (Settings).</span>` : ''}`
+      ? `<span>Not imported, from the don't-import list:</span>${hitWords.map((w) => `<span class="rule">${ruleLabel(w)}<button type="button" data-remove-skip="${esc(w)}" aria-label="Take ${esc(w)} off the don't-import list">×</button></span>`).join('')}${hitWords.length ? '' : '<span>no line on this date.</span>'}${others > 0 ? `<span>${others} more on the list (Settings).</span>` : ''}`
       : '';
     $('refRules').innerHTML = refRulesOf().length
-      ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"${hitText(m, lines, (c) => String(c.ref || '').trim())}<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
+      ? `<span>Ref/Cheque no. added to the narration for lines with (used on every date):</span>${refRulesOf().map((m, i) => `<span class="rule">${ruleLabel(m)}${hitText(m, lines, (c) => String(c.ref || '').trim())}<button type="button" data-remove-ref="${i}" aria-label="Stop adding the reference for ${esc(m)}">×</button></span>`).join('')}`
       : '';
     $('branchRules').innerHTML = branchRulesOf().length
-      ? `<span>Branch added to the narration for lines with (used on every date):</span>${branchRulesOf().map((m, i) => `<span class="rule">"${esc(m)}"${hitText(m, lines, (c) => String(c.branch || '').trim())}<button type="button" data-remove-branch="${i}" aria-label="Stop adding the branch for ${esc(m)}">×</button></span>`).join('')}`
+      ? `<span>Branch added to the narration for lines with (used on every date):</span>${branchRulesOf().map((m, i) => `<span class="rule">${ruleLabel(m)}${hitText(m, lines, (c) => String(c.branch || '').trim())}<button type="button" data-remove-branch="${i}" aria-label="Stop adding the branch for ${esc(m)}">×</button></span>`).join('')}`
       : '';
     // Step 3's boxes light up once the search finds lines, so it is clear what to fill in next.
     const live = search.trim().length >= 2 && n > 0;
@@ -335,24 +349,26 @@
     $('applyLedger').disabled = !(perEntry() && search.trim().length >= 2 && n && $('searchLedger').value.trim());
     $('applyLedger').title = search.trim().length >= 2 ? `The ${n} matching line(s) go to this ledger when posted, on this date and later ones, unless a line is picked otherwise in the posting preview` : 'Search the statement first';
     $('ledgerRules').innerHTML = perEntry() && ledgerRulesOf().length
-      ? `<span>Ledger set by search (newest first, used on every date):</span>${ledgerRulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.ledger)}</b>${hitText(r.match, lines)}<button type="button" data-remove-ledger="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultLedger() ? esc(defaultLedger()) : '<span class="warn">no ledger set in Settings</span>'}</span>`
+      ? `<span>Ledger set by search (newest first, used on every date):</span>${ledgerRulesOf().map((r, i) => `<span class="rule">${ruleLabel(r.match)} → <b>${esc(r.ledger)}</b>${hitText(r.match, lines)}<button type="button" data-remove-ledger="${i}" aria-label="Remove the ledger rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultLedger() ? esc(defaultLedger()) : '<span class="warn">no ledger set in Settings</span>'}</span>`
       : '';
     $('rules').innerHTML = rulesOf().length
-      ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">"${esc(r.match)}" → <b>${esc(r.type)}</b>${hitText(r.match, lines)}<button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
+      ? `<span>Set by search (newest first, used on every date):</span>${rulesOf().map((r, i) => `<span class="rule">${ruleLabel(r.match)} → <b>${esc(r.type)}</b>${hitText(r.match, lines)}<button type="button" data-remove="${i}" aria-label="Remove the rule for ${esc(r.match)}">×</button></span>`).join('')}<span>Other lines: ${defaultType() ? esc(defaultType()) : '<span class="warn">no default set</span>'}</span>`
       : '';
   }
   $('table').addEventListener('scroll', () => moreRows($('table')), { passive: true });
+  const searchChanged = () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); };
+  $('searchIn').addEventListener('change', searchChanged);
   $('search').addEventListener('input', () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); });
   $('searchType').addEventListener('input', showSearch);
   $('searchLedger').addEventListener('input', showSearch);
   $('applyLedger').addEventListener('click', () => busy(async () => {
-    const match = search.replace(/\s+/g, ' ').trim(); const ledger = $('searchLedger').value.replace(/\s+/g, ' ').trim();
-    if (!perEntry() || match.length < 2 || !ledger) return;
+    const match = searchRule(); const ledger = $('searchLedger').value.replace(/\s+/g, ' ').trim();
+    if (!perEntry() || search.trim().length < 2 || !ledger) return;
     const rules = [{ match, ledger }, ...ledgerRulesOf().filter((r) => norm(r.match) !== norm(match))];
     try {
       settings = await api.saveSettings({ [`${bank()}LedgerRules`]: rules });
       $('searchLedger').value = '';
-      say(`Lines containing "${match}" will be posted to ${ledger}. The posting preview checks that Tally has this ledger.`, 'ok');
+      say(`Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will be posted to ${ledger}. The posting preview checks that Tally has this ledger.`, 'ok');
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }).then(showSearch));
@@ -363,32 +379,32 @@
     busy(async () => { try { settings = await api.saveSettings({ [`${bank()}LedgerRules`]: rules }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
   });
   $('applyType').addEventListener('click', () => busy(async () => {
-    const match = search.replace(/\s+/g, ' ').trim(); const type = $('searchType').value.replace(/\s+/g, ' ').trim();
-    if (match.length < 2 || !type) return;
+    const match = searchRule(); const type = $('searchType').value.replace(/\s+/g, ' ').trim();
+    if (search.trim().length < 2 || !type) return;
     const rules = [{ match, type }, ...rulesOf().filter((r) => norm(r.match) !== norm(match))];
     try {
       settings = await api.saveSettings({ [`${bank()}TypeRules`]: rules });
-      say(`Lines containing "${match}" will be posted with transaction type ${type}.`, 'ok');
+      say(`Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will be posted with transaction type ${type}.`, 'ok');
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }));
   $('applyRef').addEventListener('click', () => busy(async () => {
-    const match = search.replace(/\s+/g, ' ').trim();
-    if (match.length < 2) return;
+    const match = searchRule();
+    if (search.trim().length < 2) return;
     const list = [match, ...refRulesOf().filter((m) => norm(m) !== norm(match))];
     try {
       settings = await api.saveSettings({ [`${bank()}RefRules`]: list });
-      say(`Lines containing "${match}" will have their Ref/Cheque no. added to the narration, before the amount.`, 'ok');
+      say(`Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will have their Ref/Cheque no. added to the narration, before the amount.`, 'ok');
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }).then(showSearch));
   $('applyBranch').addEventListener('click', () => busy(async () => {
-    const match = search.replace(/\s+/g, ' ').trim();
-    if (match.length < 2) return;
+    const match = searchRule();
+    if (search.trim().length < 2) return;
     const list = [match, ...branchRulesOf().filter((m) => norm(m) !== norm(match))];
     try {
       settings = await api.saveSettings({ [`${bank()}BranchRules`]: list });
-      say(`Lines containing "${match}" will have their branch added to the narration, before the amount.`, 'ok');
+      say(`Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will have their branch added to the narration, before the amount.`, 'ok');
       showPage();
     } catch (err) { say(err.message, 'bad'); }
   }).then(showSearch));
@@ -399,10 +415,10 @@
     busy(async () => { try { settings = await api.saveSettings({ [`${bank()}BranchRules`]: list }); showPage(); } catch (err) { say(err.message, 'bad'); } }).then(showSearch);
   });
   $('applySkip').addEventListener('click', () => busy(async () => {
-    const word = search.replace(/\s+/g, ' ').trim();
-    if (word.length < 2) return;
+    const word = searchRule();
+    if (search.trim().length < 2) return;
     const list = [word, ...skipWordsOf().filter((w) => norm(w) !== norm(word))];
-    try { await saveSkipWords(list, `Lines containing "${word}" will not be imported. They are listed under "Skipped (not imported)".`); } catch (err) { say(err.message, 'bad'); }
+    try { await saveSkipWords(list, `Lines with "${search.trim()}" in ${COLUMN[searchIn()]} will not be imported. They are listed under "Skipped (not imported)".`); } catch (err) { say(err.message, 'bad'); }
   }).then(showSearch));
   $('skipRules').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-remove-skip]');
@@ -534,14 +550,15 @@
       ruleEdit[b.id] = Object.fromEntries(RULE_KINDS.map((k) => [k.key, [...(s[`${b.id}${k.key}`] || [])]]));
       showRuleValue(b.id); showRuleLists(b.id);
     }
-    utrLabels = [...(s.utrLabels || [])];
+    utrLabels = [...(s.utrLabels || [])]; utrIgnore = [...(s.utrIgnore || [])];
+    UTR_TICKS.forEach(([id, k]) => { $(id).checked = !s.utrSearch || s.utrSearch[k] !== false; });
     ibPairs = [...(s.interBankPairs || [])]; showPairs();
     showUtrLabels();
     if (setPanel.startsWith('bank:') && !setBanks.some((b) => `bank:${b.id}` === setPanel)) setPanel = 'tally';
     showPanel(setPanel);
   }
   const formValues = () => {
-    const out = { host: $('host').value, port: Number($('port').value), company: $('company').value, utrLabels, interBankPairs: ibPairs };
+    const out = { host: $('host').value, port: Number($('port').value), company: $('company').value, utrLabels, utrIgnore, utrSearch: utrTicks(), interBankPairs: ibPairs };
     out.banks = setBanks.map((b) => ({ id: b.id, name: clean($(`${b.id}Name`).value) || b.name }));
     for (const b of setBanks) {
       BANK_FIELDS.forEach((f) => { out[`${b.id}${f}`] = $(`${b.id}${f}`).value; });
@@ -565,7 +582,7 @@
     node.querySelector('.rule-lists').innerHTML = RULE_KINDS.map((k) => {
       const items = lists[k.key] || [];
       const chip = (r, i) => {
-        const text = typeof r === 'string' ? `"${esc(r)}"` : `"${esc(r.match)}" → <b>${esc(r.ledger || r.type)}</b>`;
+        const text = typeof r === 'string' ? ruleLabel(r) : `${ruleLabel(r.match)} → <b>${esc(r.ledger || r.type)}</b>`;
         return `<span class="rule">${text}<button type="button" data-drop-rule="${k.key}" data-i="${i}" aria-label="Remove this rule">×</button></span>`;
       };
       return `<div class="rule-list"><p class="eyebrow">${esc(k.title)} <span class="count">${items.length}</span></p><div class="rules">${items.length ? items.map(chip).join('') : '<span class="hint">None yet.</span>'}</div></div>`;
@@ -574,19 +591,21 @@
   function addRule(id) {
     const node = bankSet(id);
     const kind = node.querySelector('[data-r="kind"]').value;
-    const match = clean(node.querySelector('[data-r="match"]').value);
+    const where = node.querySelector('[data-r="in"]').value;
+    const words = clean(node.querySelector('[data-r="match"]').value);
+    const match = `${MARK[where] || ''}${words}`;
     const value = clean(node.querySelector('[data-r="value"]').value);
     const lists = ruleEdit[id]; const list = lists[kind];
     const k = RULE_KINDS.find((x) => x.key === kind);
-    if (match.length < 2) { sayIn('settingsMessage', 'Type the text in the statement line (at least 2 letters).', 'bad'); return; }
+    if (words.length < 2) { sayIn('settingsMessage', 'Type the text in the statement line (at least 2 letters).', 'bad'); return; }
     if (k.value && !value) { sayIn('settingsMessage', `Type the ${k.value.toLowerCase()} for this rule.`, 'bad'); return; }
     if (kind === 'SkipWords') {
-      let words = match.split(/[,;]/).map((w) => w.trim()).filter(Boolean).flatMap((w) => (/^\d+( \d+)+$/.test(w) ? w.split(' ') : [w]));
-      const bad = words.filter((w) => w.length < 2 || /^0+$/.test(w));
-      words = words.filter((w) => !bad.includes(w) && !list.some((x) => norm(x) === norm(w)));
-      const seen = new Set(); words = words.filter((w) => !seen.has(norm(w)) && seen.add(norm(w)));
-      if (!words.length) { sayIn('settingsMessage', bad.length ? 'A word needs at least 2 characters, and a number cannot be only zeros.' : 'Already on the list.', 'bad'); return; }
-      lists[kind] = [...words.reverse(), ...list];
+      let parts = words.split(/[,;]/).map((w) => w.trim()).filter(Boolean).flatMap((w) => (/^\d+( \d+)+$/.test(w) ? w.split(' ') : [w]));
+      const bad = parts.filter((w) => w.length < 2 || /^0+$/.test(w));
+      parts = parts.filter((w) => !bad.includes(w)).map((w) => `${MARK[where] || ''}${w}`).filter((w) => !list.some((x) => norm(x) === norm(w)));
+      const seen = new Set(); parts = parts.filter((w) => !seen.has(norm(w)) && seen.add(norm(w)));
+      if (!parts.length) { sayIn('settingsMessage', bad.length ? 'A word needs at least 2 characters, and a number cannot be only zeros.' : 'Already on the list.', 'bad'); return; }
+      lists[kind] = [...parts.reverse(), ...list];
     } else if (kind === 'LedgerRules') lists[kind] = [{ match, ledger: value }, ...list.filter((r) => norm(r.match) !== norm(match))];
     else if (kind === 'TypeRules') lists[kind] = [{ match, type: value }, ...list.filter((r) => norm(r.match) !== norm(match))];
     else lists[kind] = [match, ...list.filter((m) => norm(m) !== norm(match))];
@@ -660,7 +679,10 @@
   $('customReset').addEventListener('click', () => Theme.apply({ ...Theme.current(), custom: { ...Theme.CUSTOM_DEFAULT } }, true));
 
   // UTR search labels: the built-in ones (fixed) and the user's own, saved with Save.
-  let utrLabels = [];
+  let utrLabels = []; let utrIgnore = [];
+  // Settings › UTR search ticks (0.23.0): ids on the page and keys in settings.utrSearch, all on by default.
+  const UTR_TICKS = [['utrEveryNumber', 'everyNumber'], ['utrRefColumn', 'refColumn'], ['utrInstrument', 'instrument'], ['utrReference', 'reference'], ['utrBills', 'bills']];
+  const utrTicks = () => Object.fromEntries(UTR_TICKS.map(([id, k]) => [k, $(id).checked]));
   // Post as Inter Bank Transfer: bank account and ledger pairs, saved with Save.
   let ibPairs = [];
   const ibKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -743,20 +765,25 @@
   });
   const BUILT_IN_LABELS = ['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN'];
   function showUtrLabels() {
-    $('utrLabels').innerHTML = '<span>Labels:</span>'
+    $('utrLabels').innerHTML = '<span>The number after it is a UTR:</span>'
       + BUILT_IN_LABELS.map((l) => `<span class="rule built-in" title="Built in">${esc(l)}</span>`).join('')
       + utrLabels.map((l, i) => `<span class="rule">${esc(l)}<button type="button" data-remove-label="${i}" aria-label="Remove the label ${esc(l)}">×</button></span>`).join('')
-      + (utrLabels.length ? '' : '<span>No labels of your own yet.</span>');
+      + (utrLabels.length ? '' : '<span>No words of your own yet.</span>');
+    $('utrIgnore').innerHTML = '<span>The number after it is not a UTR:</span>'
+      + utrIgnore.map((l, i) => `<span class="rule">${esc(l)}<button type="button" data-remove-ignore="${i}" aria-label="Remove the word ${esc(l)}">×</button></span>`).join('')
+      + (utrIgnore.length ? '' : '<span>None yet. Add MOB or A/C here if a phone or account number is taken as a UTR.</span>');
   }
   function addUtrLabel() {
     const label = $('utrLabelNew').value.replace(/\s+/g, ' ').replace(/[\s:#=.-]+$/, '').trim().toUpperCase();
-    if (!label) return;
-    if (!/^[A-Z0-9][A-Z0-9 ./-]*$/.test(label) || /^\d+$/.test(label)) { sayIn('settingsMessage', 'A label can have letters, digits, spaces, dots, slashes and dashes, and must not be only digits.', 'bad'); return; }
-    if (BUILT_IN_LABELS.includes(label) || utrLabels.includes(label)) { sayIn('settingsMessage', `"${label}" is already a label.`, 'bad'); return; }
-    utrLabels.push(label);
+    const ignore = $('utrRuleKind').value === 'ignore';
+    if (!label) { sayIn('settingsMessage', 'Type the word first.', 'bad'); return; }
+    if (!/^[A-Z0-9][A-Z0-9 ./-]*$/.test(label) || /^\d+$/.test(label)) { sayIn('settingsMessage', 'A word can have letters, digits, spaces, dots, slashes and dashes, and must not be only digits.', 'bad'); return; }
+    if (BUILT_IN_LABELS.includes(label) || utrLabels.includes(label) || utrIgnore.includes(label)) { sayIn('settingsMessage', `"${label}" already has a rule.`, 'bad'); return; }
+    if ((ignore ? utrIgnore : utrLabels).length >= 20) { sayIn('settingsMessage', 'That list is full (20 words). Remove one first.', 'bad'); return; }
+    if (ignore) utrIgnore.push(label); else utrLabels.push(label);
     $('utrLabelNew').value = '';
     showUtrLabels();
-    sayIn('settingsMessage', `Label "${label}" added. Press Save to keep it.`, 'ok');
+    sayIn('settingsMessage', ignore ? `A number right after "${label}" is no longer taken as a UTR. Press Save to keep it.` : `A number after "${label}" now counts as a UTR. Press Save to keep it.`, 'ok');
   }
   $('utrLabelAdd').addEventListener('click', addUtrLabel);
   $('utrLabelNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addUtrLabel(); } });
@@ -765,19 +792,28 @@
     if (!b) return;
     utrLabels = utrLabels.filter((_, i) => i !== Number(b.dataset.removeLabel));
     showUtrLabels();
-    sayIn('settingsMessage', 'Label removed. Press Save to keep the change.', 'ok');
+    sayIn('settingsMessage', 'Rule removed. Press Save to keep the change.', 'ok');
+  });
+  $('utrIgnore').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove-ignore]');
+    if (!b) return;
+    utrIgnore = utrIgnore.filter((_, i) => i !== Number(b.dataset.removeIgnore));
+    showUtrLabels();
+    sayIn('settingsMessage', 'Rule removed. Press Save to keep the change.', 'ok');
   });
   async function tryUtr() {
     const text = $('utrTryText').value;
     if (!text.trim()) { $('utrTryResult').textContent = 'Type or paste a narration from Tally first.'; return; }
     try {
-      const r = await api.utrTry(text, $('utrTryUtr').value, utrLabels);
+      const r = await api.utrTry(text, $('utrTryUtr').value, utrLabels, { ignore: utrIgnore, search: utrTicks() });
       const parts = [];
       if (r.labelled.length) parts.push(`After a label: ${r.labelled.map((x) => `"${x.text}" gives ${x.digits}`).join('; ')}.`);
       else parts.push('No number after a label.');
       parts.push(r.numbers.length ? `Numbers of 6 digits or more: ${r.numbers.join(', ')}.` : 'No number of 6 digits or more.');
+      if (r.ignored.length) parts.push(`Not taken, by your rules: ${r.ignored.map((x) => `"${x}"`).join(', ')}.`);
       parts.push(r.tallyUtr ? `The UTR report shows ${r.tallyUtr} for it.` : 'The UTR report would say it has no UTR.');
-      if (r.utr) parts.push(r.hit ? `It matches the statement UTR ${r.utr} (${r.hit.how === 'label' ? `after the label ${r.hit.label}` : 'as a long number'}).` : `It does not match the statement UTR ${r.utr}.`);
+      if (r.tried.length > 1) parts.push(`From the statement line it tries ${r.tried.join(', ')}.`);
+      if (r.utr) parts.push(r.hit ? `It matches the ${r.hit.from === 'UTR' ? 'statement UTR' : `number from the statement's ${r.hit.from}`} ${r.utr} (${r.hit.how === 'label' ? `after the label ${r.hit.label}` : 'as a long number'}).` : `It does not match ${r.tried.length > 1 ? 'any of these' : `the statement UTR ${r.utr}`}.`);
       $('utrTryResult').textContent = parts.join(' ');
     } catch (err) { $('utrTryResult').textContent = err.message; }
   }
@@ -925,7 +961,8 @@
   }
   function filtersLines(r) {
     const lines = (r.banks || []).map(filtersBankLine);
-    lines.push(`UTR labels: ${r.utrLabels.added ? howMany(r.utrLabels.added, 'new label', 'new labels') : 'nothing new'}${r.utrLabels.leftOut ? `, ${r.utrLabels.leftOut} left out because the list is full` : ''}`);
+    const utrBits = [r.utrLabels.added ? howMany(r.utrLabels.added, 'new rule', 'new rules') : '', r.utrLabels.ticks ? howMany(r.utrLabels.ticks, 'tick changed', 'ticks changed') : ''].filter(Boolean);
+    lines.push(`UTR search: ${utrBits.length ? utrBits.join(', ') : 'nothing new'}${r.utrLabels.leftOut ? `, ${r.utrLabels.leftOut} left out because the list is full` : ''}`);
     lines.push(`Inter Bank Transfer pairs: ${r.interBankPairs.added ? howMany(r.interBankPairs.added, 'new pair', 'new pairs') : 'nothing new'}${r.interBankPairs.leftOut ? `, ${r.interBankPairs.leftOut} left out because the list is full` : ''}`);
     return lines;
   }
@@ -937,7 +974,7 @@
       await keepSettingsFirst();
       const r = await api.saveFilters();
       if (!r) return;
-      sayIn('filtersMessage', `Saved ${howMany(r.rules, 'rule', 'rules')} for ${howMany(r.banks, 'bank account', 'bank accounts')}, ${howMany(r.utrLabels, 'UTR label', 'UTR labels')} and ${howMany(r.interBankPairs, 'Inter Bank Transfer pair', 'Inter Bank Transfer pairs')} to ${r.saved}.`, 'ok');
+      sayIn('filtersMessage', `Saved ${howMany(r.rules, 'rule', 'rules')} for ${howMany(r.banks, 'bank account', 'bank accounts')}, ${howMany(r.utrLabels, 'UTR search rule', 'UTR search rules')} and ${howMany(r.interBankPairs, 'Inter Bank Transfer pair', 'Inter Bank Transfer pairs')} to ${r.saved}.`, 'ok');
     } catch (err) { sayIn('filtersMessage', err.message, 'bad'); }
   }));
   $('filtersOpen').addEventListener('click', () => busy(async () => {

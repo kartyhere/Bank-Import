@@ -245,6 +245,9 @@ h4 .part { width: 24px; height: 24px; font-size: 12px; margin-right: 6px; }
 small.hits { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--t-muted); }
 small.hits.all { color: var(--t-danger); font-weight: 700; }
 small.hits.none { opacity: .7; }
+/* A rule that looks in one statement column (0.23.0): the column as a small tag before the words. */
+small.scope { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--t-muted); border: 1px solid var(--t-line-strong); padding: 0 4px; }
+.look-in select { height: 48px; min-width: 190px; }
 .rules-box.wide-rule { border-color: var(--t-danger); border-left-width: 4px; }
 .count { font-family: var(--font-mono); font-size: 10px; padding: 1px 6px; border: 1px solid var(--t-line-strong); background: var(--t-raised); margin-left: 6px; letter-spacing: .04em; }
 

@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('brc', {
   openFilters: () => call('filters:open'),
   applyFilters: () => call('filters:apply'),
   cancelFilters: () => call('filters:cancel'),
-  utrTry: (narration, utr, labels) => call('utr:try', narration, utr, labels),
+  utrTry: (narration, utr, labels, extra) => call('utr:try', narration, utr, labels, extra),
   diagVouchers: (day, voucherType) => call('diag:vouchers', day, voucherType),
   diagSave: (text) => call('diag:save', text),
   fixRead: (day, bank) => call('fix:read', day, bank),

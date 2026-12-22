@@ -81,6 +81,8 @@ function cleanSettings(input = {}) {
     // than the default.
     ...Object.fromEntries(ids.map((b) => [`${b}LedgerRules`, cleanLedgerRules(input[`${b}LedgerRules`])])),
     utrLabels: cleanUtrLabels(input.utrLabels),
+    utrIgnore: cleanUtrLabels(input.utrIgnore, []),
+    utrSearch: cleanUtrSearch(input.utrSearch),
     interBankPairs: cleanPairs(input.interBankPairs)
   };
 }
@@ -104,9 +106,9 @@ const pairListed = (pairs, bank, ledger) => (pairs || []).some((p) => ledgerKey(
 // Words written just before the UTR in Tally narrations ("UTR :97612", "Ref 123456"), added by the user in Settings.
 // Letters, digits, spaces, dots, slashes and dashes; a colon at the end is dropped (any colon is allowed when searching).
 const BUILT_IN_UTR_LABELS = Object.freeze(['UTR', 'UTR NO', 'UTR NUMBER', 'REF NO', 'RRN']);
-function cleanUtrLabels(list) {
+function cleanUtrLabels(list, builtIn = BUILT_IN_UTR_LABELS) {
   if (!Array.isArray(list)) return [];
-  const seen = new Set(BUILT_IN_UTR_LABELS); const out = [];
+  const seen = new Set(builtIn); const out = [];
   for (const raw of list) {
     const label = String(raw ?? '').replace(/\s+/g, ' ').replace(/[\s:#=.-]+$/, '').trim().toUpperCase().slice(0, 30);
     if (!label || !/^[A-Z0-9][A-Z0-9 ./-]*$/.test(label) || /^\d+$/.test(label) || seen.has(label)) continue;
@@ -115,15 +117,48 @@ function cleanUtrLabels(list) {
   }
   return out;
 }
+// Which statement column a rule looks in (0.23.0, karty 22 Dec 2026: a word meant for the Ref No. column also caught
+// descriptions, and the other way round). A rule's text can start with "[Ref No.] " or "[Description] "; with neither it
+// looks in both columns, as every rule did before. The mark is part of the text, so the filters file and older settings
+// need nothing new, and the same words in two columns are two rules.
+const SCOPE_RE = /^\s*\[\s*(ref(?:\s*no\.?)?|reference|desc(?:ription)?|narration)\s*\]\s*/i;
+const SCOPE_MARK = { ref: '[Ref No.] ', desc: '[Description] ', any: '' };
+function ruleScope(match) {
+  const text = String(match ?? '');
+  const m = SCOPE_RE.exec(text);
+  if (!m) return { where: 'any', text: text.replace(/\s+/g, ' ').trim() };
+  return { where: /^ref/i.test(m[1]) ? 'ref' : 'desc', text: text.slice(m[0].length).replace(/\s+/g, ' ').trim() };
+}
+// The rule's text in its stored form: the column mark (if any) written the same way every time, then the words.
+function scopedMatch(match, max = 100) {
+  const { where, text } = ruleScope(match);
+  return `${SCOPE_MARK[where]}${text.slice(0, max)}`;
+}
+const scopeText = (credit, where) => (where === 'ref' ? `${credit.ref || ''}` : where === 'desc' ? `${credit.description || ''}` : `${credit.description || ''} ${credit.ref || ''}`).replace(/\s+/g, ' ').toUpperCase();
+// Does a rule's text appear in the statement line, in the column the rule names?
+function ruleMatches(credit, match) {
+  const { where, text } = ruleScope(match);
+  const t = text.toUpperCase();
+  return !!t && scopeText(credit, where).includes(t);
+}
+// How the UTR search works (0.23.0, karty 22 Dec 2026: entries already in Tally with their reference were missed).
+// In the statement: the Ref No. column is read too, and every reference number of the line is tried, not only the one
+// shown as its UTR. In Tally: besides the narration, the bank details' cheque/instrument no., the voucher's own Ref. No.
+// and the bill names. All on unless turned off in Settings › UTR search.
+const UTR_SEARCH_KEYS = Object.freeze(['refColumn', 'everyNumber', 'instrument', 'reference', 'bills']);
+function cleanUtrSearch(input) {
+  const o = input && typeof input === 'object' ? input : {};
+  return Object.fromEntries(UTR_SEARCH_KEYS.map((k) => [k, o[k] !== false]));
+}
 // Transaction type by search: [{ match: text found in the statement line, type: Tally transaction type }], newest first.
 // Kept per bank so they apply again on later dates.
 function cleanRules(rules) {
   if (!Array.isArray(rules)) return [];
   const seen = new Set(); const out = [];
   for (const r of rules) {
-    const match = String(r?.match ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const match = scopedMatch(r?.match);
     const type = String(r?.type ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (!match || !type || seen.has(match.toUpperCase())) continue;
+    if (!ruleScope(match).text || !type || seen.has(match.toUpperCase())) continue;
     seen.add(match.toUpperCase()); out.push({ match, type });
     if (out.length >= 50) break;
   }
@@ -136,9 +171,9 @@ function cleanLedgerRules(rules) {
   if (!Array.isArray(rules)) return [];
   const seen = new Set(); const out = [];
   for (const r of rules) {
-    const match = String(r?.match ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const match = scopedMatch(r?.match);
     const ledger = String(r?.ledger ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (match.length < 2 || !ledger || seen.has(match.toUpperCase())) continue;
+    if (ruleScope(match).text.length < 2 || !ledger || seen.has(match.toUpperCase())) continue;
     seen.add(match.toUpperCase()); out.push({ match, ledger });
     if (out.length >= 200) break;
   }
@@ -146,8 +181,7 @@ function cleanLedgerRules(rules) {
 }
 // The first (newest) ledger rule whose text is in this statement line, or null.
 function ledgerRuleFor(credit, rules) {
-  const text = lineText(credit);
-  return (rules || []).find((r) => text.includes(r.match.replace(/\s+/g, ' ').toUpperCase())) || null;
+  return (rules || []).find((r) => ruleMatches(credit, r.match)) || null;
 }
 // Reference / cheque number in the narration by search: texts found in statement lines, per bank (karty, 14 Dec 2026:
 // some descriptions say too little, and the reference column carries the transfer's reference).
@@ -155,8 +189,8 @@ function cleanRefRules(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set(); const out = [];
   for (const raw of list) {
-    const match = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (match.length < 2 || seen.has(match.toUpperCase())) continue;
+    const match = scopedMatch(raw);
+    if (ruleScope(match).text.length < 2 || seen.has(match.toUpperCase())) continue;
     seen.add(match.toUpperCase()); out.push(match);
     if (out.length >= 50) break;
   }
@@ -165,15 +199,13 @@ function cleanRefRules(list) {
 // The search text that puts this line's reference in its narration, or '' when none matches or it has no reference.
 function refRuleFor(credit, rules) {
   if (!String(credit.ref || '').trim()) return '';
-  const text = lineText(credit);
-  return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
+  return (rules || []).find((m) => ruleMatches(credit, m)) || '';
 }
 // Branch in the narration by search, the same way (karty, 15 Dec 2026: cash deposits have no UTR, and each branch makes
 // one cash deposit a day, so the branch code tells which payment it was). '' when none matches or the line has no branch.
 function branchRuleFor(credit, rules) {
   if (!String(credit.branch || '').trim()) return '';
-  const text = lineText(credit);
-  return (rules || []).find((m) => text.includes(m.replace(/\s+/g, ' ').toUpperCase())) || '';
+  return (rules || []).find((m) => ruleMatches(credit, m)) || '';
 }
 // Don't-import list (karty, 15 Dec 2026): cheques taken at the counter are entered in Tally the day they come in, but
 // reach the statement 2 or 3 days later when they clear. Statement lines containing one of these words (cheque numbers,
@@ -183,8 +215,9 @@ function cleanSkipWords(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set(); const out = [];
   for (const raw of list) {
-    const word = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (word.length < 2 || /^0+$/.test(word) || seen.has(word.toUpperCase())) continue;
+    const word = scopedMatch(raw);
+    const core = ruleScope(word).text;
+    if (core.length < 2 || /^0+$/.test(core) || seen.has(word.toUpperCase())) continue;
     seen.add(word.toUpperCase()); out.push(word);
     if (out.length >= MAX_SKIP_WORDS) break;
   }
@@ -194,7 +227,7 @@ function cleanSkipWords(list) {
 // "000123456" but not a UTR such as "981234567". Any other word matches anywhere in the description or the Ref No.
 // column, capital letters or not.
 function skipWordMatches(text, word) {
-  const w = String(word || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const w = ruleScope(word).text.toUpperCase();
   if (!w) return false;
   if (/^\d+$/.test(w)) {
     const core = w.replace(/^0+/, '');
@@ -204,14 +237,12 @@ function skipWordMatches(text, word) {
 }
 // The first (newest) word on the list found in this statement line, or ''.
 function skipWordFor(credit, words) {
-  const text = lineText(credit);
-  return (words || []).find((w) => skipWordMatches(text, w)) || '';
+  return (words || []).find((w) => skipWordMatches(scopeText(credit, ruleScope(w).where), w)) || '';
 }
 const lineText = (c) => `${c.description || ''} ${c.ref || ''}`.replace(/\s+/g, ' ').toUpperCase();
 // A statement line's transaction type: the first (newest) search rule whose text is in the line, else the default.
 function typeFor(credit, rules, fallback) {
-  const text = lineText(credit);
-  const hit = (rules || []).find((r) => text.includes(r.match.replace(/\s+/g, ' ').toUpperCase()));
+  const hit = (rules || []).find((r) => ruleMatches(credit, r.match));
   return hit ? { type: hit.type, rule: hit.match } : { type: fallback || '', rule: '' };
 }
 
@@ -306,7 +337,8 @@ function ledgerVouchersRequest(day, company, ledger) {
   const fetch = ['Date', 'VoucherNumber', 'VoucherTypeName', 'Narration', 'IsCancelled', 'IsOptional',
     'AllLedgerEntries.LedgerName', 'AllLedgerEntries.Amount',
     'AllLedgerEntries.BankAllocations.InstrumentNumber', 'AllLedgerEntries.BankAllocations.InstrumentDate',
-    'AllLedgerEntries.BankAllocations.BankersDate', 'AllLedgerEntries.BankAllocations.TransactionType'].join(',');
+    'AllLedgerEntries.BankAllocations.BankersDate', 'AllLedgerEntries.BankAllocations.TransactionType',
+    'Reference', 'AllLedgerEntries.BillAllocations.Name'].join(',');
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>BRCLedgerVouchers</ID></HEADER>`
     + `<BODY><DESC>${staticVars(vars, company)}<TDL><TDLMESSAGE>`
     + `<COLLECTION NAME="BRCLedgerVouchers" ISMODIFY="No"><TYPE>Voucher</TYPE><FETCH>${fetch}</FETCH><FILTER>BRCInDates,BRCHasLedger</FILTER></COLLECTION>`
@@ -607,13 +639,15 @@ function readVouchers(root) {
       // without it does not show there until it is opened and saved again.
       const paymentModes = allocs.map((b) => val(b, 'PAYMENTMODE')).filter(Boolean);
       const transactionTypes = allocs.map((b) => val(b, 'TRANSACTIONTYPE')).filter(Boolean);
-      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates, allocations: allocs.length, paymentModes, transactionTypes };
+      const bills = kids(e, 'BILLALLOCATIONS.LIST').map((b) => val(b, 'NAME')).filter(Boolean);
+      return { ledger: val(e, 'LEDGERNAME'), amount: Math.abs(amount), side: side(amount), instruments, instrumentDates, bankersDates, allocations: allocs.length, paymentModes, transactionTypes, bills };
     }).filter((e) => e.ledger);
     return {
       date: tallyToIso(val(v, 'DATE')),
       number: val(v, 'VOUCHERNUMBER'),
       type: v.attrs.VCHTYPE || val(v, 'VOUCHERTYPENAME'),
       narration: val(v, 'NARRATION'),
+      reference: val(v, 'REFERENCE'),
       cancelled: yes(val(v, 'ISCANCELLED')) || yes(val(v, 'ISDELETED')),
       optional: yes(val(v, 'ISOPTIONAL')),
       entries
@@ -659,6 +693,8 @@ function receiptsFrom(vouchers, ledger, day) {
     out.push({
       date: v.date || day, voucher: v.number, type: v.type, narration: v.narration, amount: net,
       instruments: own.flatMap((e) => e.instruments || []), parties: [...new Set(others)],
+      // Where else the UTR may be typed (Settings › UTR search): the voucher's Ref. No. and the bill names.
+      reference: v.reference || '', bills: [...new Set(v.entries.flatMap((e) => e.bills || []))],
       // The transaction type Tally keeps on the bank line, to check after posting that it is the one sent.
       transactionType: [...new Set(own.flatMap((e) => e.transactionTypes || []))].join(', ')
     });
@@ -735,7 +771,7 @@ async function fetchLedgerDays(settings, ledger, days, pick, { tally = ask, onDa
 }
 
 module.exports = {
-  BUILT_IN_UTR_LABELS, cleanUtrLabels,
+  BUILT_IN_UTR_LABELS, cleanUtrLabels, cleanUtrSearch, UTR_SEARCH_KEYS, ruleScope, scopedMatch, ruleMatches,
   DEFAULTS, IMPORT_FIELDS, BANK_TEXT, LEGACY_BANKS, MAX_BANKS, cleanBanks, newBankId, bankIds, bankNameOf, cleanSettings, cleanPairs, pairListed, cleanRefRules, refRuleFor, branchRuleFor, cleanSkipWords, skipWordFor, skipWordMatches, MAX_SKIP_WORDS, cleanRules, cleanLedgerRules, ledgerRuleFor, typeFor, lineText, parseXml, readVouchers, readLedgers, readCompanies, receiptsFrom,
   companiesRequest, ledgersRequest, groupsRequest, readGroups, isBankGroup, bankGroupChecker, voucherTypesRequest, readVoucherTypes, assertCreateVouchersOnly, assertAlterOneVoucherOnly, alterXml, readImportResponse, postXml, dayBookRequest, ledgerVouchersRequest, assertReadOnly, decodeBody,
   typeVouchersRequest, fetchTypeVouchers, flattenVoucher, fetchFullVouchers, fetchVoucherDetails, kids, val, testConnection, listLedgers, fetchReceipts, fetchBankEntries, bankEntriesFrom, ledgerBalanceRequest, readLedgerBalance, ask, send, isoToTally, tallyToIso, ledgerKey, suggestLedgers

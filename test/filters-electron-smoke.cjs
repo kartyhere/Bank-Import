@@ -38,7 +38,7 @@ app.on('web-contents-created', (_e, wc) => {
         await js(`document.getElementById('filtersSave').click(); return true;`);
         await wait(800);
         const saved = await js(`return document.getElementById('filtersMessage').textContent;`);
-        check(/Saved 4 rules for 2 bank accounts, 1 UTR label and 1 Inter Bank Transfer pair/.test(saved), `save message: ${saved}`);
+        check(/Saved 4 rules for 2 bank accounts, 1 UTR search rule and 1 Inter Bank Transfer pair/.test(saved), `save message: ${saved}`);
         const text = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '';
         check(/"kind": "bank-receipt-check-filters"/.test(text) && /TEST PARTY/.test(text), 'file written with the rules');
         for (const left of ['10.0.0.5', 'Test Co', 'RCT/0045', 'password', 'TEST USER']) check(!text.includes(left), `file must not hold ${left}`);

@@ -100,6 +100,11 @@
         <div class="sort-a">
           <span class="part">A</span>
           <label class="field grow big-field">Search the statement<input id="search" type="search" placeholder="Type part of the description or Ref No., for example NEFT, CASH DEPOSIT or a payer's name" autocomplete="off"></label>
+          <label class="field look-in">Look in<select id="searchIn">
+            <option value="any">Description and Ref No.</option>
+            <option value="desc">Description only</option>
+            <option value="ref">Ref No. only</option>
+          </select></label>
           <span id="searchCount" class="search-count"></span>
         </div>
         <p class="hint sort-hint" id="sortHint">Type at least 2 letters. The table below shows only the lines that match, and the boxes under B light up.</p>
@@ -277,20 +282,37 @@
 
         <section class="set-panel" data-panel="utr" aria-labelledby="setUtrHead" hidden>
           <p class="eyebrow">For every bank account</p>
-          <h3 id="setUtrHead">UTR search in Tally narration</h3>
-          <p class="hint">A statement line counts as entered when a Tally receipt on that date carries its UTR (the last 6 digits of the bank's reference) in the narration or the instrument number, found one of two ways:</p>
+          <h3 id="setUtrHead">UTR search</h3>
+          <p class="hint">A statement line counts as already entered when a Tally entry on the same date, for the same amount, carries its UTR (the last 6 digits of the bank's reference). This is how the app looks for it. The UTR report, the daily check and the bank reconciliation all use it.</p>
+          <h4><span class="part">1</span> Numbers taken from the statement line</h4>
+          <p class="hint">First the line's UTR, as shown in the UTR column: the number after "UTR NO", else the reference after NEFT, RTGS, IMPS, UPI, IFT, SAK or BRN at the start, else the longest number in the description. If no entry has it:</p>
+          <label class="check"><input type="checkbox" id="utrEveryNumber"> Also try every other number of 6 digits or more in the description (an account or phone number can be longer than the reference, and then the wrong one is shown as the UTR)</label>
+          <label class="check"><input type="checkbox" id="utrRefColumn"> Also try the numbers in the statement's Ref No. column (some banks put the transfer's reference there)</label>
+          <h4><span class="part">2</span> Where it looks in Tally's entries</h4>
+          <p class="hint">Always in the narration. Also in:</p>
+          <label class="check"><input type="checkbox" id="utrInstrument"> The cheque or instrument no. in the bank details</label>
+          <label class="check"><input type="checkbox" id="utrReference"> The voucher's own Ref. No.</label>
+          <label class="check"><input type="checkbox" id="utrBills"> Bill names (bill-wise references)</label>
+          <h4><span class="part">3</span> How a number counts</h4>
           <ol class="utr-rules hint">
             <li><b>A number after a label</b>, such as "UTR :97612" or "UTR NO. 123456789012". A number of 6 digits or more must end with the statement's 6 digits; a shorter one (4 or 5 digits) must be the end of them. Spaces, a colon, dot, dash or # between the label and the number are fine, and letters just before the digits (SBIN…) are skipped.</li>
-            <li><b>Any number of 6 digits or more</b> that ends with the statement's 6 digits.</li>
+            <li><b>Any number of 6 digits or more</b> that ends with the statement's 6 digits, unless it comes right after one of your "not a UTR" words.</li>
           </ol>
+          <h4><span class="part">4</span> Your rules</h4>
           <div id="utrLabels" class="rules utr-labels" aria-label="Labels"></div>
+          <div id="utrIgnore" class="rules utr-labels" aria-label="Not a UTR"></div>
           <div class="add-row">
-            <label class="field">Add a label written before the UTR in your narrations<input id="utrLabelNew" autocomplete="off" placeholder="For example: Txn ID"></label>
-            <button id="utrLabelAdd" type="button">Add label</button>
+            <label class="field">Word in the narration or statement line<input id="utrLabelNew" autocomplete="off" placeholder="For example: Txn ID, or MOB"></label>
+            <label class="field">Rule<select id="utrRuleKind">
+              <option value="label">The number after it is a UTR</option>
+              <option value="ignore">The number after it is not a UTR</option>
+            </select></label>
+            <button id="utrLabelAdd" type="button">Add rule</button>
           </div>
+          <h4><span class="part">5</span> Try it</h4>
           <div class="add-row">
-            <label class="field wide">Try a Tally narration<input id="utrTryText" autocomplete="off" placeholder="For example: Received UTR :97612"></label>
-            <label class="field">Statement UTR (6 digits, optional)<input id="utrTryUtr" inputmode="numeric" autocomplete="off"></label>
+            <label class="field wide">Tally narration (or Ref. No., cheque no., bill name)<input id="utrTryText" autocomplete="off" placeholder="For example: Received UTR :97612"></label>
+            <label class="field wide">Statement UTR, or the statement line (optional)<input id="utrTryUtr" autocomplete="off" placeholder="6 digits, or paste the description and Ref No."></label>
             <button id="utrTryRun" type="button">Try</button>
           </div>
           <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
@@ -301,7 +323,7 @@
           <h3 id="setFiltersHead">Save and load filters</h3>
           <p class="hint">Puts every filter you have set into one file, so you can load them all back with one import, for example on another computer or after a reinstall. Your other changes in Settings are saved first.</p>
           <ul class="hint filters-what">
-            <li><b>In the file:</b> each bank account's name and Tally bank ledger, and its rules by search: send to ledger, transaction type, Ref/Cheque no. and branch in the narration, and the don't-import list. Also the UTR labels and the Inter Bank Transfer pairs.</li>
+            <li><b>In the file:</b> each bank account's name and Tally bank ledger, and its rules by search: send to ledger, transaction type, Ref/Cheque no. and branch in the narration, and the don't-import list. Also the UTR search (its rules and ticks) and the Inter Bank Transfer pairs.</li>
             <li><b>Not in the file:</b> the Tally computer, port and company, voucher types, serial numbers, default ledgers and types, the license, people and passwords, and colours.</li>
           </ul>
           <div class="row left">
@@ -527,9 +549,14 @@
     <label class="check"><input type="checkbox" data-f="NarrationAmount"> Add the credited amount to the narration (after the statement description)</label>
     <label class="check"><input type="checkbox" data-f="InterBank"> Post every line as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT), with its ledger as bank party, the way Tally saves them, so they show in Tally's bank reconciliation</label>
     <h4><span class="part">3</span> Rules by search&nbsp;<span class="hint inline">(used on every date)</span></h4>
-    <p class="hint">When a statement line contains the text, the rule applies. For ledgers and types the newest matching rule wins. One line can still be changed in the posting preview.</p>
+    <p class="hint">When a statement line has the text, in the column you pick, the rule applies. "Ref No. only" looks only in the statement's Ref No. column, so a word there no longer catches descriptions too. For ledgers and types the newest matching rule wins. One line can still be changed in the posting preview.</p>
     <div class="rule-add">
       <label class="field">Text in the statement line<input data-r="match" autocomplete="off" placeholder="For example: a payer's name, NEFT or CASH DEPOSIT"></label>
+      <label class="field">Look in<select data-r="in">
+        <option value="any">Description and Ref No.</option>
+        <option value="desc">Description only</option>
+        <option value="ref">Ref No. only</option>
+      </select></label>
       <label class="field">What happens<select data-r="kind">
         <option value="LedgerRules">Send to ledger</option>
         <option value="TypeRules">Set transaction type</option>

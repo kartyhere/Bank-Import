@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const Tally = require('./tally.cjs');
 const { readStatement } = require('./statement.cjs');
-const { matchCredits, applySkip, workbook, setUtrLabels, explainUtr } = require('./match.cjs');
+const { matchCredits, applySkip, workbook, setUtrSearch, explainUtr } = require('./match.cjs');
 const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
@@ -34,18 +34,18 @@ const Days = require('./days.cjs');
 const days = () => Days.store(path.join(app.getPath('userData'), 'days'));
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-// The user's UTR labels (Settings) are handed to the matching each time settings are read or saved.
+// Settings › UTR search (labels, not-a-UTR words, where to look) is handed to the matching each time settings are read or saved.
 function loadSettings() {
   let s;
   try { s = Tally.cleanSettings(JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); } catch { s = Tally.cleanSettings({}); }
-  setUtrLabels(s.utrLabels);
+  setUtrSearch(s);
   return s;
 }
 function saveSettings(input) {
   const s = Tally.cleanSettings({ ...loadSettings(), ...(input || {}) });
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
-  setUtrLabels(s.utrLabels);
+  setUtrSearch(s);
   return s;
 }
 // Progress to the page: { phase, done, total, label }.
@@ -154,10 +154,13 @@ handle('filters:apply', async () => {
   return { file, settings: saved, banks: p.banks, utrLabels: p.utrLabels, interBankPairs: p.interBankPairs, total: p.total };
 });
 handle('filters:cancel', () => { pendingFilters = null; return true; });
-// Settings › UTR search: what the search finds in a narration typed in, with the labels on screen (nothing is saved).
-handle('utr:try', (narration, utr, labels) => {
+// Settings › UTR search: what the search finds in a narration typed in, with the labels, not-a-UTR words and ticks on
+// screen (nothing is saved). utr: six digits, or a statement line whose numbers are all tried.
+handle('utr:try', (narration, utr, labels, extra) => {
   loadSettings();
-  return { builtIn: [...Tally.BUILT_IN_UTR_LABELS], ...explainUtr(String(narration || '').slice(0, 500), String(utr || '').slice(0, 40), Array.isArray(labels) ? labels : []) };
+  const x = extra && typeof extra === 'object' ? extra : {};
+  const opts = { ignore: Tally.cleanUtrLabels(x.ignore, []), ...Tally.cleanUtrSearch(x.search) };
+  return { builtIn: [...Tally.BUILT_IN_UTR_LABELS], ...explainUtr(String(narration || '').slice(0, 500), String(utr || '').slice(0, 300), Array.isArray(labels) ? labels : [], opts) };
 });
 handle('tally:test', async (input) => Tally.testConnection(saveSettings(input)));
 handle('tally:ledgers', async (input) => Tally.listLedgers(saveSettings(input)));

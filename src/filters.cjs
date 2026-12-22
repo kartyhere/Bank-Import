@@ -3,7 +3,8 @@
 // they can all be loaded back with one import, for example on another computer or after a reinstall.
 // In the file: each bank account's name and Tally bank ledger (to find or make the same account here) and its five
 // rule lists (send to ledger, transaction type, Ref/Cheque no. and branch in the narration, don't import), plus the
-// UTR labels and the Inter Bank Transfer pairs, which every bank account uses.
+// UTR search (its labels, its not-a-UTR words and where it looks, 0.23.0) and the Inter Bank Transfer pairs, which every
+// bank account uses. A rule's column mark ("[Ref No.] ", "[Description] ") is part of its text, so it travels as is.
 // Never in the file: the Tally computer, port and company, voucher types, serial numbers, default ledgers and types,
 // the license, people and passwords, colours, and anything read from a statement or from Tally.
 const Tally = require('./tally.cjs');
@@ -36,13 +37,15 @@ function build(settings, { savedAt = new Date().toISOString(), app = '' } = {}) 
       ...Object.fromEntries(LISTS.map((l) => [l.key, s[`${b.id}${l.key}`] || []]))
     })),
     utrLabels: s.utrLabels || [],
+    utrIgnore: s.utrIgnore || [],
+    utrSearch: s.utrSearch,
     interBankPairs: s.interBankPairs || []
   };
 }
 // How many rules a file (or a saved settings' file) holds.
 function count(file) {
   const banks = (file.banks || []).reduce((t, b) => t + LISTS.reduce((n, l) => n + (b[l.key] || []).length, 0), 0);
-  return { banks: (file.banks || []).length, rules: banks, utrLabels: (file.utrLabels || []).length, interBankPairs: (file.interBankPairs || []).length };
+  return { banks: (file.banks || []).length, rules: banks, utrLabels: (file.utrLabels || []).length + (file.utrIgnore || []).length, interBankPairs: (file.interBankPairs || []).length };
 }
 
 // Reads a file's text. Refuses anything that is not a filters file saved by this app, in plain words.
@@ -59,7 +62,10 @@ function read(text) {
     if (!name) continue;
     banks.push({ id: /^[a-z][a-z0-9]{1,15}$/.test(String(b?.id ?? '')) ? b.id : '', name, ledger: line(b?.ledger, 200), ...Object.fromEntries(LISTS.map((l) => [l.key, l.clean(b?.[l.key])])) });
   }
-  return { savedAt: line(data.savedAt, 40), app: line(data.app, 20), banks, utrLabels: Tally.cleanUtrLabels(data.utrLabels), interBankPairs: Tally.cleanPairs(data.interBankPairs) };
+  return { savedAt: line(data.savedAt, 40), app: line(data.app, 20), banks, utrLabels: Tally.cleanUtrLabels(data.utrLabels), utrIgnore: Tally.cleanUtrLabels(data.utrIgnore, []),
+    // Files saved before 0.23.0 have no UTR search ticks: loading them leaves this computer's ticks as they are.
+    utrSearch: data.utrSearch && typeof data.utrSearch === 'object' ? Tally.cleanUtrSearch(data.utrSearch) : null,
+    interBankPairs: Tally.cleanPairs(data.interBankPairs) };
 }
 
 // Joins a file's list into this computer's list: the file's entries first (an entry with the same text takes the
@@ -122,9 +128,12 @@ function plan(settings, file) {
   }
   const utr = join({ id: (r) => r, same: () => true, clean: Tally.cleanUtrLabels }, s.utrLabels || [], file.utrLabels || []);
   const pairs = join({ id: (p) => `${Tally.ledgerKey(p.bank)}|${Tally.ledgerKey(p.ledger)}`, same: () => true, clean: Tally.cleanPairs }, s.interBankPairs || [], file.interBankPairs || []);
-  out.utrLabels = utr.merged; out.interBankPairs = pairs.merged;
-  const total = report.reduce((t, r) => t + (r.added || 0) + (r.changed || 0), 0) + utr.added + pairs.added;
-  return { settings: out, banks: report, utrLabels: { added: utr.added, leftOut: utr.leftOut }, interBankPairs: { added: pairs.added, leftOut: pairs.leftOut }, total };
+  const ignore = join({ id: (r) => r, same: () => true, clean: (l) => Tally.cleanUtrLabels(l, []) }, s.utrIgnore || [], file.utrIgnore || []);
+  out.utrLabels = utr.merged; out.utrIgnore = ignore.merged; out.interBankPairs = pairs.merged;
+  const ticks = file.utrSearch ? Tally.UTR_SEARCH_KEYS.filter((k) => file.utrSearch[k] !== s.utrSearch[k]).length : 0;
+  if (file.utrSearch) out.utrSearch = file.utrSearch;
+  const total = report.reduce((t, r) => t + (r.added || 0) + (r.changed || 0), 0) + utr.added + ignore.added + pairs.added + ticks;
+  return { settings: out, banks: report, utrLabels: { added: utr.added + ignore.added, leftOut: utr.leftOut + ignore.leftOut, ticks }, interBankPairs: { added: pairs.added, leftOut: pairs.leftOut }, total };
 }
 
 // A short default name for the saved file: "Bank Receipt Check filters 22-12-2026.json".
