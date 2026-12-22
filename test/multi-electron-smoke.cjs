@@ -107,14 +107,18 @@ tally.listen(0, '127.0.0.1', () => {
       if (maxInFlight !== 1) return fail(`${maxInFlight} requests to Tally at once`);
       const datesIn = (b) => [...new Set(b.match(/2026\d{4}/g) || [])];
       if (asked.some((b) => datesIn(b).length > 1)) return fail('a request named more than one date');
-      // The statement dates come in order, each finished before the next starts.
-      const seq = asked.map((b) => datesIn(b)[0]).filter((d) => ['20261210', '20261211', '20261212'].includes(d));
-      const firstOf = (d) => seq.indexOf(d); const lastOf = (d) => seq.lastIndexOf(d);
-      if (!(lastOf('20261210') < firstOf('20261211') && lastOf('20261211') < firstOf('20261212'))) return fail(`dates interleaved ${seq.join(' ')}`);
+      // The dates are checked in order, each finished before the next starts. (The last-entry look reads earlier and
+      // later dates one at a time too, so the order is taken from each date's own check time.)
+      const times = await js(`Promise.all(['2026-12-10','2026-12-11','2026-12-12'].map((d) => window.brc.openDay(d).then((x) => x.banks.sbi.result.checkedAt)))`);
+      if (!(times[0] < times[1] && times[1] < times[2])) return fail(`dates not checked in order ${times.join(' ')}`);
       const list = await js(`[...document.querySelectorAll('#multiTable tbody tr')].map((r) => [...r.children].slice(1, 9).map((c) => c.textContent.trim()).join('/')).join(' ; ')`);
       if (!/10\/12\/2026\/2\/₹3,500\.00\/1\/1\/0\/–.* ; .*11\/12\/2026\/2\/₹1,000\.00\/0\/2\/0\/–.* ; .*12\/12\/2026\/2\/₹1,500\.00\/0\/2\/0\/–/.test(list)) return fail(`list ${list}`);
       if (!/Post this date next/.test(await js(`document.querySelector('#multiTable tbody tr').textContent`))) return fail('10 Dec not next to post');
-      const r1 = await js(PAGE_AUDIT); if (r1.bad.length) return fail(`contrast list ${JSON.stringify(r1.bad[0])}`);
+      for (const t of [{ mode: 'dark', palette: 'graphite' }, { mode: 'light', palette: 'graphite' }, { mode: 'dark', palette: 'ocean' }, { mode: 'light', palette: 'black' }]) {
+        await js(`window.BRCTheme.apply(${JSON.stringify(t)}, false)`);
+        const r1 = await js(PAGE_AUDIT); if (r1.bad.length) return fail(`contrast list ${t.palette} ${t.mode} ${JSON.stringify(r1.bad[0])}`);
+      }
+      await js(`window.BRCTheme.apply({ mode: 'dark', palette: 'graphite' }, false)`);
       if (process.env.SHOT) { await wait(1600); fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG()); }
 
       // Post next date: 10 Dec's own preview, its own date; nothing posts until Post and the confirmation.
@@ -138,8 +142,8 @@ tally.listen(0, '127.0.0.1', () => {
       if (!/^Sat 12\/12\/2026 RCT\/0054@12\/12\/2026 RCT\/0055@12\/12\/2026$/.test(p12)) return fail(`12 Dec preview ${p12}`);
       const dated = imported.map((v) => /<DATE>(\d+)<\/DATE>/.exec(v)[1] + ':' + /<VOUCHERNUMBER>([^<]+)</.exec(v)[1]).join(',');
       if (dated !== '20261210:RCT/0051,20261211:RCT/0052,20261211:RCT/0053,20261212:RCT/0054,20261212:RCT/0055') return fail(`posted ${dated}`);
-      const end = await js(`document.getElementById('multiPost').disabled + ' ' + [...document.querySelectorAll('#multiTable tbody tr')].map((r) => r.children[8].textContent).join(',')`);
-      if (end !== 'true 1,2,2') return fail(`after posting ${end}`);
+      const end = await js(`document.getElementById('multiPost').disabled + ' ' + [...document.querySelectorAll('#multiTable tbody tr')].map((r) => r.children[7].textContent + ':' + r.children[8].textContent).join(',')`);
+      if (end !== 'true 1:All posted,2:All posted,2:All posted') return fail(`after posting ${end}`);
 
       // Opening the same file again: every date's page already has these lines, so nothing is ticked, and Bring in
       // with 11 Dec ticked keeps its posted marks (the duplicate check still knows them).
@@ -149,8 +153,8 @@ tally.listen(0, '127.0.0.1', () => {
       await js(`document.querySelector('#multiTable input[data-add="2026-12-11"]').click()`);
       await js(`document.getElementById('multiAdd').click()`);
       if (!(await until(`document.querySelectorAll('#multiTable input[data-check]').length === 3`))) return fail('list after re-add');
-      const again = await js(`window.brc.previewPost('2026-12-11', 'sbi').then((p) => p.vouchers.length + ' ' + p.postedBefore)`);
-      if (again !== '0 2') return fail(`11 Dec after re-adding the same lines offers ${again}`);
+      const again = await js(`Promise.all([window.brc.previewPost('2026-12-11', 'sbi'), window.brc.openDay('2026-12-11')]).then(([p, d]) => p.vouchers.length + ' ' + p.cleared + ' ' + Object.keys(d.banks.sbi.posted).length)`);
+      if (again !== '0 2 2') return fail(`11 Dec after re-adding the same lines: offers, cleared, posted marks ${again}`);
       if (requests.some((b) => /SVFROMDATE[^>]*>(\d+)<\/SVFROMDATE><SVTODATE[^>]*>(?!\1)/.test(b))) return fail('asked Tally for a date range');
       console.log('PASS', `${asked.length} one-date requests for the check, at most 1 at a time; 3 dates posted on their own runs (1+2+2 vouchers, own dates, numbers in date order); re-adding kept posted marks`);
       app.exit(0);

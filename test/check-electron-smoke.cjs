@@ -270,8 +270,8 @@ tally.listen(0, '127.0.0.1', () => {
       if (requests.length !== asked) return fail('the skip list asked Tally again');
       await js(`document.querySelector('[data-tab="report"]').click()`);
       // The date's page is kept: change to the 11th (empty), then back to the 10th with the arrow.
-      // The sidebar has the sections, not a list of dates.
-      if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 3 || !/10\\/12\\/2026/.test(document.querySelector('#nav-sbi small').textContent)`)) return fail('sidebar still lists dates');
+      // The sidebar has the sections (two banks, Several days, the reconciliation), not a list of dates.
+      if (await js(`!!document.getElementById('dayList') || document.querySelectorAll('.side-nav button').length !== 4 || !/10\\/12\\/2026/.test(document.querySelector('#nav-sbi small').textContent)`)) return fail('sidebar still lists dates');
       await js(`document.getElementById('nextDay').click()`);
       await wait(600);
       const empty = await js(`document.querySelector('#table .empty') ? 1 : 0`);
