@@ -120,6 +120,25 @@ tally.listen(0, '127.0.0.1', () => {
       }
       await js(`window.BRCTheme.apply({ mode: 'dark', palette: 'graphite' }, false)`);
       if (process.env.SHOT) { await wait(1600); fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG()); }
+      // Mouse wheel (0.23.1): the top bar scrolls the section; at the list's top the wheel goes back to the section.
+      {
+        const wheelAt = async (x, y, down) => {
+          wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) }); await wait(60);
+          wc.sendInputEvent({ type: 'mouseWheel', x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY: down ? -120 : 120, wheelTicksY: down ? -1 : 1, canScroll: true });
+          await wait(450);
+        };
+        const tops = () => js(`[Math.round(document.getElementById('multiView').scrollTop), Math.round(document.getElementById('multiTable').scrollTop)]`);
+        const filled = await js(`(() => { const b = document.querySelector('#multiTable tbody'); for (let i = 0; i < 80; i++) b.insertAdjacentHTML('beforeend', '<tr class="wheel-filler"><td>filler ' + i + '</td></tr>'); const v = document.getElementById('multiView'); v.style.paddingBottom = '900px'; v.scrollTop = 0; document.getElementById('multiTable').scrollTop = 0; const bar = document.querySelector('.topbar').getBoundingClientRect(); return { bx: (bar.left + bar.right) / 2, by: (bar.top + bar.bottom) / 2 }; })()`);
+        await wait(150);
+        let a = await tops(); await wheelAt(filled.bx, filled.by, true); let b = await tops();
+        if (!(b[0] > a[0])) return fail(`wheel over the top bar didn't scroll Several days ${a} ${b}`);
+        await js(`(() => { const v = document.getElementById('multiView'); const t = document.getElementById('multiTable'); v.scrollTop = t.getBoundingClientRect().top - v.getBoundingClientRect().top - 60; t.scrollTop = 0; })()`); await wait(150);
+        const tb = await js(`(() => { const r = document.getElementById('multiTable').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: r.top + 80 }; })()`);
+        a = await tops(); await wheelAt(tb.x, tb.y, false); b = await tops();
+        if (!(b[0] < a[0] && b[1] === 0)) return fail(`wheel up at the list's top didn't scroll Several days ${a} ${b}`);
+        await js(`document.querySelectorAll('#multiTable tr.wheel-filler').forEach((r) => r.remove()); document.getElementById('multiView').style.paddingBottom = ''; document.getElementById('multiView').scrollTop = 0`);
+        wc.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
+      }
 
       // Post next date: 10 Dec's own preview, its own date; nothing posts until Post and the confirmation.
       const post = async (want) => {

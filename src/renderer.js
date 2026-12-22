@@ -356,6 +356,30 @@
       : '';
   }
   $('table').addEventListener('scroll', () => moreRows($('table')), { passive: true });
+  // The mouse wheel anywhere on the page scrolls the page (0.23.1, karty 22 Dec 2026: over the top bar and the space
+  // around the entries table nothing scrolled, and the table kept the wheel, so getting back up to Post to Tally meant
+  // finding the page's scrollbar). Over a table, scrolling down first brings the whole table into view, then scrolls
+  // the table; at the table's top or bottom the page carries on. The table still scrolls by itself (fast path).
+  function pageWheel(area, pageOf, tables) {
+    const can = (el, down) => (down ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0);
+    area.addEventListener('wheel', (e) => {
+      if (!e.deltaY || e.ctrlKey || e.defaultPrevented) return;
+      const page = pageOf(); if (!page) return;
+      const down = e.deltaY > 0;
+      if (!can(page, down)) return;
+      if (page.contains(e.target)) {
+        const table = e.target.closest(tables);
+        if (!table) return; // the page scrolls by itself here
+        const hidden = down && table.getBoundingClientRect().bottom > page.getBoundingClientRect().bottom + 1;
+        if (!hidden && can(table, down)) return;
+      }
+      e.preventDefault();
+      const dy = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * page.clientHeight : e.deltaY;
+      page.scrollBy({ top: dy });
+    }, { passive: false });
+  }
+  pageWheel(document.querySelector('.main'), () => [...document.querySelectorAll('.main > .view')].find((v) => !v.hidden), '#table, #multiTable');
+  pageWheel($('postDialog'), () => $('postBody'), '#postTable');
   const searchChanged = () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); };
   $('searchIn').addEventListener('change', searchChanged);
   $('search').addEventListener('input', () => { search = $('search').value; showSearch(); const e = entry(); if (e && e.result) showTab(); else if (e && e.statement) showCredits(e.statement.credits); });

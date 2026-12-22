@@ -73,6 +73,11 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   IPC `filters:save`, `filters:open` (plan only, kept in `pendingFilters`), `filters:apply` (re-plans, saves),
   `filters:cancel`. Settings panel `filters`; `#rulesFile` in the rules box opens it. Smoke:
   `test/filters-electron-smoke.cjs` with `LICENSE_TEST_OFF=1 LOGIN_TEST_USER='TEST USER'`.
+- Page wheel (0.23.1, karty 22 Dec 2026): `.main` has no side padding, `.view` has it (wheel there scrolls natively);
+  renderer.js `pageWheel(area, pageOf, tables)` on `.main` (shown `.view`, `#table, #multiTable`) and `#postDialog`
+  (`#postBody`, `#postTable`): outside the page = scroll the page; over a table, down scrolls the page until the table's
+  bottom is in view, then the table, then the page; up scrolls the table, then the page. Reco keeps its own handler
+  (it calls preventDefault first, so pageWheel skips it).
 - `src/main.cjs` window and IPC, `src/preload.cjs` bridge, `src/index.html` + `renderer.js` + `style.css` page (strict
   CSP, no inline script or handlers, escape every shown value).
 - `src/style.css` karty's simple block design (as BOH and CSD Receipt, 0.18.0): `--t-*` tokens on `html[data-theme]`

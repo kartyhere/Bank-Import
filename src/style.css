@@ -87,8 +87,9 @@ button:not(:disabled):hover .badge { background: transparent !important; color: 
 .sidebar-note { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--t-line); display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--t-muted); }
 .sidebar-note strong { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--t-text); font-weight: 500; }
 
-.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; padding: 20px 30px 0; }
-.topbar { flex: none; display: flex; align-items: center; gap: 18px; min-height: 78px; padding: 14px 18px; margin-bottom: 18px; border: 1px solid var(--t-line); background: var(--t-surface); }
+/* The side space is part of .view (0.23.1) so the wheel scrolls the page there too. */
+.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; padding: 20px 0 0; }
+.topbar { flex: none; display: flex; align-items: center; gap: 18px; min-height: 78px; padding: 14px 18px; margin: 0 30px 18px; border: 1px solid var(--t-line); background: var(--t-surface); }
 .topbar-title { min-width: 0; flex: 1; }
 .topbar-title .eyebrow { margin-bottom: 4px; }
 .page-title { font-size: 29px; font-weight: 560; letter-spacing: -.035em; line-height: 1.05; font-stretch: 108%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -96,7 +97,7 @@ button:not(:disabled):hover .badge { background: transparent !important; color: 
 .working .label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--t-muted); }
 .working strong { font-family: var(--font-display); font-size: 18px; font-weight: 560; min-width: 130px; text-align: center; }
 .today { color: var(--t-muted); font-size: 12px; }
-.view { flex: 1; min-height: 0; overflow: auto; padding-bottom: 40px; display: flex; flex-direction: column; }
+.view { flex: 1; min-height: 0; overflow: auto; padding: 0 30px 40px; display: flex; flex-direction: column; }
 .panel { border: 1px solid var(--t-line); background: var(--t-surface); padding: 18px; margin: 0 0 16px; }
 .workspace-card { position: relative; }
 .workspace-card::before, .workspace-card::after { content: ""; position: absolute; width: 11px; height: 11px; border: 0 solid var(--t-line-strong); }

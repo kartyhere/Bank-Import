@@ -192,6 +192,46 @@ tally.listen(0, '127.0.0.1', () => {
       if (shown !== '1,1,1,1,1,0,1 2') return fail(`page shows ${shown}`);
       const summary = await js(`[...document.querySelectorAll('#summary .card strong')].map((e) => e.textContent).join(',')`);
       if (process.env.SHOT_PAGE) fs.writeFileSync(process.env.SHOT_PAGE, (await wc.capturePage()).toPNG());
+      // The mouse wheel (0.23.1, karty 22 Dec 2026): the page scrolls from the top bar, the space under it and the space
+      // left and right of the table; over the table, the page first until the whole table shows, then the table, and at
+      // the table's top the page again. Real wheel input; made-up filler rows make the table long enough to scroll.
+      const wheelAt = async (x, y, down) => {
+        wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) }); await wait(60);
+        wc.sendInputEvent({ type: 'mouseWheel', x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY: down ? -120 : 120, wheelTicksY: down ? -1 : 1, canScroll: true });
+        await wait(450);
+      };
+      const tops = () => js(`({ page: Math.round(document.getElementById('dailyView').scrollTop), table: Math.round(document.getElementById('table').scrollTop) })`);
+      const box = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; })()`);
+      await js(`(() => { const b = document.querySelector('#table tbody'); for (let i = 0; i < 120; i++) b.insertAdjacentHTML('beforeend', '<tr class="wheel-filler"><td>filler ' + i + '</td></tr>'); const v = document.getElementById('dailyView'); const t = document.getElementById('table'); t.scrollTop = 0; v.scrollTop = 0; v.scrollTop = t.getBoundingClientRect().top - v.getBoundingClientRect().top - 300; })()`);
+      await wait(200);
+      const wheelBad = [];
+      let t0 = await tops(); let tb = await box('#table');
+      await wheelAt(tb.x, Math.min(tb.y, tb.top + 40), true);
+      let t1 = await tops();
+      if (!(t1.page > t0.page && t1.table === 0)) wheelBad.push(`down over a half-shown table should move the page first: ${JSON.stringify([t0, t1])}`);
+      for (let i = 0; i < 20 && (await box('#table')).bottom > (await box('#dailyView')).bottom + 1; i++) await wheelAt(tb.x, (await box('#table')).top + 40, true);
+      t0 = await tops(); tb = await box('#table');
+      await wheelAt(tb.x, tb.y, true);
+      t1 = await tops();
+      if (!(t1.table > t0.table)) wheelBad.push(`down over a fully shown table should scroll the table: ${JSON.stringify([t0, t1])}`);
+      t0 = t1; await wheelAt(tb.x, tb.y, false); t1 = await tops();
+      if (!(t1.table < t0.table && t1.page === t0.page)) wheelBad.push(`up over a scrolled table should scroll the table: ${JSON.stringify([t0, t1])}`);
+      await js(`document.getElementById('table').scrollTop = 0`); await wait(100);
+      t0 = await tops(); await wheelAt(tb.x, tb.y, false); t1 = await tops();
+      if (!(t1.page < t0.page && t1.table === 0)) wheelBad.push(`up at the table's top should scroll the page: ${JSON.stringify([t0, t1])}`);
+      const side = await box('.sidebar'); const bar = await box('.topbar');
+      const spots = [['left of the table', side.right + 12, tb.y], ['right of the table', tb.right + 12, tb.y], ['top bar', bar.x, bar.y], ['under the top bar', bar.x, bar.bottom + 9], ['above the top bar', bar.x, bar.top - 9]];
+      for (const [name, x, y] of spots) {
+        await js(`document.getElementById('dailyView').scrollTop = 1e6`); await wait(100);
+        t0 = await tops(); await wheelAt(x, y, false); t1 = await tops();
+        if (!(t1.page < t0.page)) wheelBad.push(`wheel up ${name} should scroll the page: ${JSON.stringify([t0, t1])}`);
+        await js(`document.getElementById('dailyView').scrollTop -= 200`); await wait(100);
+        t0 = await tops(); await wheelAt(x, y, true); t1 = await tops();
+        if (!(t1.page > t0.page)) wheelBad.push(`wheel down ${name} should scroll the page: ${JSON.stringify([t0, t1])}`);
+      }
+      await js(`document.querySelectorAll('#table tr.wheel-filler').forEach((r) => r.remove()); document.getElementById('dailyView').scrollTop = 0; document.getElementById('table').scrollTop = 0`);
+      wc.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
+      if (wheelBad.length) return fail(`mouse wheel: ${wheelBad.join('; ')}`);
       for (const t of ['report', 'notEntered', 'toCheck', 'entered', 'tallyOnly']) { await js(`document.querySelector('[data-tab="${t}"]').click()`); await contrast(`page, ${t} tab`); }
       await js(`document.querySelector('[data-tab="report"]').click()`);
       // Pictures of the UTR report in each palette, the mouse over the first row (SHOT_THEMES=folder).
@@ -304,6 +344,25 @@ tally.listen(0, '127.0.0.1', () => {
       if (!/^xRCT\/0046,xRCT\/0047 \| 2 of 2 ticked · ₹2,300\.00/.test(s3)) return fail(`both ticked ${s3}`);
       await sel("document.querySelectorAll('#postTable input[data-key]')[1].click()");
       if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, (await wc.capturePage()).toPNG());
+      // Mouse wheel in Check before posting (0.23.1): over the heading the pop-up's body scrolls; at the table's top too.
+      {
+        const wheelAt = async (x, y, down) => {
+          wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) }); await wait(60);
+          wc.sendInputEvent({ type: 'mouseWheel', x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY: down ? -120 : 120, wheelTicksY: down ? -1 : 1, canScroll: true });
+          await wait(450);
+        };
+        const pos = await js(`(() => { const b = document.querySelector('#postTable tbody'); for (let i = 0; i < 80; i++) b.insertAdjacentHTML('beforeend', '<tr class="wheel-filler"><td>filler ' + i + '</td></tr>'); const body = document.getElementById('postBody'); const pad = document.createElement('div'); pad.id = 'wheelPad'; pad.style.height = '900px'; body.appendChild(pad); body.scrollTop = 0; const h = document.querySelector('#postDialog .dialog-head').getBoundingClientRect(); return { x: (h.left + h.right) / 2, y: (h.top + h.bottom) / 2 }; })()`);
+        await wait(150);
+        const pt = () => js(`[Math.round(document.getElementById('postBody').scrollTop), Math.round(document.getElementById('postTable').scrollTop)]`);
+        let a = await pt(); await wheelAt(pos.x, pos.y, true); let b = await pt();
+        if (!(b[0] > a[0])) return fail(`wheel over the pop-up heading didn't scroll it ${a} ${b}`);
+        await js(`(() => { const body = document.getElementById('postBody'); const t = document.getElementById('postTable'); body.scrollTop += t.getBoundingClientRect().top - body.getBoundingClientRect().top - 40; t.scrollTop = 0; })()`); await wait(150);
+        const tp = await js(`(() => { const r = document.getElementById('postTable').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: r.top + 60 }; })()`);
+        a = await pt(); await wheelAt(tp.x, tp.y, false); b = await pt();
+        if (!(b[0] < a[0] && b[1] === 0)) return fail(`wheel up at the preview table's top didn't scroll the pop-up ${a} ${b}`);
+        await js(`document.querySelectorAll('#postTable tr.wheel-filler').forEach((r) => r.remove()); document.getElementById('wheelPad').remove(); document.getElementById('postBody').scrollTop = 0`);
+        wc.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 });
+      }
       await contrast('posting preview');
       await js(`(() => { const c = document.getElementById('backupConfirmed'); c.checked = true; c.dispatchEvent(new Event('change')); document.getElementById('postForm').requestSubmit(); })()`);
       await wait(400);

@@ -1,3 +1,11 @@
+# 0.23.1 — The mouse wheel scrolls the page from anywhere around the entries table
+- The page didn't scroll with the wheel over the top bar, the space under it, or the space left and right of the
+  entries table (karty, 22 Dec 2026). Those were outside the part of the window that scrolls. The side space is now part
+  of the page, and the wheel over the top bar or the space under it scrolls the page.
+- Over the entries table (daily page, Several days, and the Check before posting table), scrolling down first brings
+  the whole table into view, then scrolls the table, and at the table's top or bottom the page carries on, so the
+  wheel gets you back up to Post to Tally without finding the scrollbar. Drawing 200 rows at a time is unchanged.
+
 # 0.23.0 — UTR search you can see and change; rules for one statement column
 - Why entries already in Tally were missed in the UTR report (karty, 22 Dec 2026): the app tried only one number per
   statement line, its "UTR", taken from the description alone. When the bank put the transfer's reference in the Ref
