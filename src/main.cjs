@@ -8,6 +8,7 @@ const { matchCredits, applySkip, workbook, setUtrLabels, explainUtr } = require(
 const Post = require('./post.cjs');
 const Fix = require('./fix.cjs');
 const Reco = require('./reco.cjs');
+const Filters = require('./filters.cjs');
 const { readLines } = require('./statement.cjs');
 const { ensureLicensed, licenseInfo, licenseKeyMatches, licenseExtra } = require('./license/gate.cjs');
 const { signIn } = require('./login/gate.cjs');
@@ -112,6 +113,47 @@ handle('bank:remove', (id) => {
   if (s.banks.length <= 1) throw new Error('Keep at least one bank account.');
   return saveSettings({ banks: s.banks.filter((b) => b.id !== id) });
 });
+// Settings › Save and load filters (karty, 22 Dec 2026): every search rule in one file, and back again. The file holds
+// no Tally connection, serial numbers, license, people or passwords (see filters.cjs). Loading shows what would change
+// first (filters:open); nothing is saved until filters:apply, which works it out again from the settings saved then.
+let pendingFilters = null;
+handle('filters:save', async () => {
+  const s = loadSettings();
+  const data = Filters.build(s, { app: app.getVersion() });
+  const n = Filters.count(data);
+  if (!n.rules && !n.utrLabels && !n.interBankPairs) throw new Error('There are no filters to save yet.');
+  const pick = await dialog.showSaveDialog(win, {
+    title: 'Save the filters to a file',
+    defaultPath: Filters.fileName(Days.today()),
+    filters: [{ name: 'Bank Receipt Check filters', extensions: ['json'] }]
+  });
+  if (pick.canceled || !pick.filePath) return null;
+  fs.writeFileSync(pick.filePath, JSON.stringify(data, null, 2), 'utf8');
+  return { saved: path.basename(pick.filePath), ...n };
+});
+handle('filters:open', async () => {
+  pendingFilters = null;
+  const pick = await dialog.showOpenDialog(win, {
+    title: 'Load filters from a file',
+    properties: ['openFile'],
+    filters: [{ name: 'Bank Receipt Check filters', extensions: ['json'] }]
+  });
+  if (pick.canceled || !pick.filePaths.length) return null;
+  const file = pick.filePaths[0];
+  if (fs.statSync(file).size > Filters.MAX_FILE_BYTES) throw new Error('That file is too big to be a filters file.');
+  const data = Filters.read(fs.readFileSync(file, 'utf8'));
+  const p = Filters.plan(loadSettings(), data);
+  pendingFilters = { data, file: path.basename(file) };
+  return { file: pendingFilters.file, savedAt: data.savedAt, banks: p.banks, utrLabels: p.utrLabels, interBankPairs: p.interBankPairs, total: p.total };
+});
+handle('filters:apply', async () => {
+  if (!pendingFilters) throw new Error('Choose the filters file again.');
+  const { data, file } = pendingFilters; pendingFilters = null;
+  const p = Filters.plan(loadSettings(), data);
+  const saved = saveSettings(p.settings);
+  return { file, settings: saved, banks: p.banks, utrLabels: p.utrLabels, interBankPairs: p.interBankPairs, total: p.total };
+});
+handle('filters:cancel', () => { pendingFilters = null; return true; });
 // Settings › UTR search: what the search finds in a narration typed in, with the labels on screen (nothing is saved).
 handle('utr:try', (narration, utr, labels) => {
   loadSettings();

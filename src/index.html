@@ -133,6 +133,7 @@
           <div id="branchRules" class="rules" aria-label="Lines whose narration gets the branch"></div>
           <div id="skipRules" class="rules" aria-label="Words on the don't-import list found on this date"></div>
           <p class="hint">You can also add, change or remove these in Settings, under this bank account.</p>
+          <div class="row left"><button id="rulesFile" type="button" class="small">Save or load filters…</button></div>
         </details>
       </section>
 
@@ -271,6 +272,30 @@
             <button id="utrTryRun" type="button">Try</button>
           </div>
           <p id="utrTryResult" class="hint" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="set-panel" data-panel="filters" aria-labelledby="setFiltersHead" hidden>
+          <p class="eyebrow">For every bank account</p>
+          <h3 id="setFiltersHead">Save and load filters</h3>
+          <p class="hint">Puts every filter you have set into one file, so you can load them all back with one import, for example on another computer or after a reinstall. Your other changes in Settings are saved first.</p>
+          <ul class="hint filters-what">
+            <li><b>In the file:</b> each bank account's name and Tally bank ledger, and its rules by search: send to ledger, transaction type, Ref/Cheque no. and branch in the narration, and the don't-import list. Also the UTR labels and the Inter Bank Transfer pairs.</li>
+            <li><b>Not in the file:</b> the Tally computer, port and company, voucher types, serial numbers, default ledgers and types, the license, people and passwords, and colours.</li>
+          </ul>
+          <div class="row left">
+            <button id="filtersSave" type="button">Save filters to a file…</button>
+            <button id="filtersOpen" type="button">Load filters from a file…</button>
+          </div>
+          <p class="hint">Loading adds the file's filters to the ones here and keeps the rest. A rule with the same text takes the file's ledger or type. A bank account is matched by its name, then by its Tally bank ledger. A bank account here with no Tally bank ledger yet, in the same place, takes the file's name and ledger. Otherwise it is added.</p>
+          <div id="filtersConfirm" class="notice" hidden>
+            <p id="filtersConfirmHead" class="message"></p>
+            <ul id="filtersConfirmList" class="filters-list"></ul>
+            <div class="row left">
+              <button id="filtersNo" type="button" class="secondary">Cancel</button>
+              <button id="filtersYes" type="button" class="primary">Load these filters</button>
+            </div>
+          </div>
+          <p id="filtersMessage" class="hint" role="status" aria-live="polite"></p>
         </section>
 
         <section class="set-panel" data-panel="diag" aria-labelledby="setDiagHead" hidden>

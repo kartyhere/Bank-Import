@@ -1,3 +1,15 @@
+# 0.21.0 — Save filters to one file and load them back
+- Settings > Save and load filters (karty, 22 Dec 2026): Save filters to a file puts every filter into one file, and
+  Load filters from a file brings them all back with one import, for example on another computer or after a reinstall.
+  The Rules box on the page has a Save or load filters button that opens it.
+- In the file: each bank account's name and Tally bank ledger, and its rules by search (send to ledger, transaction
+  type, Ref/Cheque no. and branch in the narration, don't import), plus the UTR labels and Inter Bank Transfer pairs.
+  Not in the file: the Tally computer, port and company, voucher types, serial numbers, default ledgers and types, the
+  license, people and passwords, and colours.
+- Loading shows what it would add or change and saves only on Load these filters. It adds to the filters already
+  there and keeps them; a rule with the same text takes the file's ledger or type. Bank accounts are matched by name,
+  then by Tally bank ledger; one never set up takes the file's name and ledger; otherwise one is added.
+
 # 0.20.1 — No license key asked on an update or reinstall while it's active, any password of 4 or more, smoother pages
 - An update or reinstall on a PC in use never asks for the license key while the key is active (karty, 21 Dec 2026:
   Key Admin shows a key only once). The app checks the key online at each start and goes straight to sign-in. Only a

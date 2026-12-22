@@ -381,6 +381,11 @@ dialog form { display: grid; gap: 12px; }
 .rule-list { background: var(--t-surface); padding: 10px 12px; min-width: 0; }
 .rule-list .eyebrow { margin: 0; }
 .utr-rules { padding-left: 18px; }
+/* Save and load filters (0.21.0) */
+.filters-what { padding-left: 18px; }
+.filters-what li + li { margin-top: 4px; }
+.filters-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.filters-list li + li { margin-top: 3px; }
 .diag-result { max-height: 340px; overflow: auto; border: 1px solid var(--t-line-strong); margin: 10px 0; }
 .diag-result table { table-layout: fixed; width: 100%; }
 .diag-result td { font-size: 12.5px; word-break: break-word; }

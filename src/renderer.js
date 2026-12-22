@@ -503,7 +503,7 @@
     $('setNav').innerHTML = `<p class="eyebrow">Connection</p>${item('tally', 'T', 'Tally', 'Computer, port, company')}`
       + `<p class="eyebrow">Bank accounts</p>${setBanks.map((b, i) => { const nameBox = $(`${b.id}Name`); return item(`bank:${b.id}`, String(i + 1), (nameBox && clean(nameBox.value)) || b.name, 'Its own settings and rules'); }).join('')}`
       + (setBanks.length < 12 ? item('addBank', '+', 'Add bank account', '', 'add') : '')
-      + `<p class="eyebrow">Every bank account</p>${item('pairs', 'I', 'Inter Bank Transfer')}${item('utr', 'U', 'UTR search')}`
+      + `<p class="eyebrow">Every bank account</p>${item('pairs', 'I', 'Inter Bank Transfer')}${item('utr', 'U', 'UTR search')}${item('filters', 'S', 'Save and load filters', 'Every rule in one file')}`
       + `<p class="eyebrow">Tools</p>${item('diag', 'C', 'Compare two vouchers')}${item('fix', 'F', 'Fix receipts posted earlier')}`
       + `<p class="eyebrow">This computer</p>${item('people', 'P', 'People', 'Who can sign in')}${item('look', 'C', 'Colours', 'Light, dark and your own')}`;
   }
@@ -891,8 +891,9 @@
 
   function openSettings(panel) {
     opener = document.activeElement; sayIn('settingsMessage', '');
-    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'diag', 'fix', 'people', 'look'].includes(panel) ? panel : `bank:${panel}`;
+    if (panel) setPanel = panel === 'tally' || panel.includes(':') || ['pairs', 'utr', 'filters', 'diag', 'fix', 'people', 'look'].includes(panel) ? panel : `bank:${panel}`;
     fill(settings);
+    hideFiltersConfirm(); sayIn('filtersMessage', '');
     if (setPanel === 'people') showPeople();
     if (!$('diagType').value) $('diagType').value = (settings && settings[`${bank()}VoucherType`]) || '';
     if (bankById(bank())) $('fixBank').value = bank();
@@ -909,6 +910,61 @@
     e.preventDefault();
     try { fill(await api.saveSettings(formValues())); $('settings').close(); say('Settings saved.', 'ok'); showNav(); if (working) { day = await api.openDay(working); showPage(); } else showSetupNote(); } catch (err) { sayIn('settingsMessage', err.message, 'bad'); }
   });
+  // ---------- Settings › Save and load filters (karty, 22 Dec 2026) ----------
+  // One file with every rule by search, the UTR labels and the Inter Bank Transfer pairs. Loading shows what would change
+  // and saves only on "Load these filters". Changes already made in Settings are saved first, like adding a bank account.
+  const howMany = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function filtersBankLine(b) {
+    if (b.skipped) return `${b.name}: ${b.skipped}`;
+    const parts = [];
+    if (b.added) parts.push(howMany(b.added, 'new rule', 'new rules'));
+    if (b.changed) parts.push(`${howMany(b.changed, 'rule', 'rules')} with a new ledger or type`);
+    if (b.leftOut) parts.push(`${howMany(b.leftOut, 'rule', 'rules')} left out because the list is full`);
+    const where = b.isNew ? `${b.name} (added as a new bank account)` : b.filled ? `${b.name} (set up in the bank account that had no Tally ledger yet)` : (b.as.toUpperCase() === b.name.toUpperCase() ? b.name : `${b.name} (goes to ${b.as} here)`);
+    return `${where}: ${parts.length ? parts.join(', ') : 'nothing new'}`;
+  }
+  function filtersLines(r) {
+    const lines = (r.banks || []).map(filtersBankLine);
+    lines.push(`UTR labels: ${r.utrLabels.added ? howMany(r.utrLabels.added, 'new label', 'new labels') : 'nothing new'}${r.utrLabels.leftOut ? `, ${r.utrLabels.leftOut} left out because the list is full` : ''}`);
+    lines.push(`Inter Bank Transfer pairs: ${r.interBankPairs.added ? howMany(r.interBankPairs.added, 'new pair', 'new pairs') : 'nothing new'}${r.interBankPairs.leftOut ? `, ${r.interBankPairs.leftOut} left out because the list is full` : ''}`);
+    return lines;
+  }
+  function hideFiltersConfirm() { $('filtersConfirm').hidden = true; $('filtersConfirmList').innerHTML = ''; }
+  async function keepSettingsFirst() { if ($('settings').open) fill(await api.saveSettings(formValues())); }
+  $('filtersSave').addEventListener('click', () => busy(async () => {
+    hideFiltersConfirm(); sayIn('filtersMessage', '');
+    try {
+      await keepSettingsFirst();
+      const r = await api.saveFilters();
+      if (!r) return;
+      sayIn('filtersMessage', `Saved ${howMany(r.rules, 'rule', 'rules')} for ${howMany(r.banks, 'bank account', 'bank accounts')}, ${howMany(r.utrLabels, 'UTR label', 'UTR labels')} and ${howMany(r.interBankPairs, 'Inter Bank Transfer pair', 'Inter Bank Transfer pairs')} to ${r.saved}.`, 'ok');
+    } catch (err) { sayIn('filtersMessage', err.message, 'bad'); }
+  }));
+  $('filtersOpen').addEventListener('click', () => busy(async () => {
+    hideFiltersConfirm(); sayIn('filtersMessage', '');
+    try {
+      await keepSettingsFirst();
+      const r = await api.openFilters();
+      if (!r) return;
+      if (!r.total) { await api.cancelFilters(); sayIn('filtersMessage', `${r.file} has nothing that isn't here already. Nothing changed.`, 'ok'); return; }
+      $('filtersConfirmHead').textContent = `${r.file}${r.savedAt ? `, saved ${dmy(r.savedAt.slice(0, 10))}` : ''}, would add or change ${howMany(r.total, 'filter', 'filters')}:`;
+      $('filtersConfirmList').innerHTML = filtersLines(r).map((l) => `<li>${esc(l)}</li>`).join('');
+      $('filtersConfirm').hidden = false;
+      $('filtersYes').focus();
+    } catch (err) { sayIn('filtersMessage', err.message, 'bad'); }
+  }));
+  $('filtersNo').addEventListener('click', () => { hideFiltersConfirm(); api.cancelFilters().catch(() => {}); sayIn('filtersMessage', 'Nothing was loaded.'); $('filtersOpen').focus(); });
+  $('filtersYes').addEventListener('click', () => busy(async () => {
+    try {
+      const r = await api.applyFilters();
+      hideFiltersConfirm();
+      fill(r.settings); showNav();
+      if (working) { day = await api.openDay(working); showPage(); } else showSetupNote();
+      sayIn('filtersMessage', `Loaded ${howMany(r.total, 'filter', 'filters')} from ${r.file}. They are saved and used from now on.`, 'ok');
+      $('filtersOpen').focus();
+    } catch (err) { hideFiltersConfirm(); sayIn('filtersMessage', err.message, 'bad'); }
+  }));
+  $('rulesFile').addEventListener('click', () => openSettings('filters'));
   $('testTally').addEventListener('click', () => busy(async () => {
     sayIn('settingsMessage', 'Asking Tally…');
     try {
