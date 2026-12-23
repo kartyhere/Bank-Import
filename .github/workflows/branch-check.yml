@@ -1,0 +1,38 @@
+name: Branch check (tests and window smokes, no release)
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Window libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1
+      - name: Unit tests
+        run: npm test
+      - name: Window smokes
+        env:
+          LICENSE_TEST_OFF: '1'
+          LOGIN_TEST_USER: 'TEST USER'
+        run: |
+          set -e
+          E="xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu"
+          SHOT_AMOUNT=$PWD/amount.png SHOT_CONFIRM=$PWD/confirm.png $E test/check-electron-smoke.cjs
+          for t in electron filters multi utr-rules; do $E test/$t-electron-smoke.cjs; done
+          env -u LOGIN_TEST_USER LOGIN_TEST_IDLE_MS=4000 $E test/login-electron-smoke.cjs
+          for f in '' --restore --reinstall --update; do env -u LICENSE_TEST_OFF -u LOGIN_TEST_USER $E test/license-login-electron-smoke.cjs $f; done
+      - name: Pictures (base64, made-up data)
+        if: always()
+        run: for f in amount.png confirm.png; do [ -f "$f" ] && { echo "BEGIN $f"; base64 -w0 "$f"; echo; echo "END $f"; }; done || true

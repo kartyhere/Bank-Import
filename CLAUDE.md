@@ -196,3 +196,9 @@ CLAUDE.md §1 apply (GSTIN, PAN, Aadhaar, bank accounts, UPI IDs, phone numbers)
   `SURE_DAYS` is 5.
 - 0.17.8: the read-back fetch includes `AllLedgerEntries.BankAllocations.TransactionType`; `Post.landed` gives
   `sentTransType`, `tallyTransType` and `typeDiffers`, shown in the posted list.
+- Amount in narration per date (0.24.0, karty 23 Dec 2026): `${bank}NarrationAmount` in Settings is the account's
+  usual choice; `days.setNarrationAmount(date, bank, true|false|null)` keeps a choice for one bank on one date
+  (`entry.narrationAmount`, kept by `setStatement`); IPC `day:narrationAmount`. `Post.plan(..., { narrationAmount })`
+  returns `narrationAmountDefault`, `narrationAmountFrom` ('settings'|'date') and each voucher's `otherNarration`, so
+  the preview box `#postAmount` swaps narrations without reading Tally again. `post:run` takes `expectAmount` and
+  posts nothing when it differs.

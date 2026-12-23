@@ -1,3 +1,13 @@
+# 0.24.0 — Amount in the narration can be left out for one bank account on one date
+- Some accounts on some days don't need the credited amount in the narration (karty, 23 Dec 2026). The posting preview
+  now has a box, *Add the credited amount to the narration on this date*. It starts from that bank account's setting in
+  Settings. Changing it updates every narration in the preview at once, and the choice is kept for that bank on that
+  date only (also when the statement is uploaded again). Other dates and other accounts keep following Settings.
+- Setting the box back to the account's setting makes the date follow Settings again. The preview's top line and the
+  confirmation say whether narrations go in with or without the amount.
+- Posting checks that the narrations go in the way the preview showed them; if not, nothing is posted.
+- Matching, reports and reconciliation are unchanged: they never read the amount from the narration.
+
 # 0.23.1 — The mouse wheel scrolls the page from anywhere around the entries table
 - The page didn't scroll with the wheel over the top bar, the space under it, or the space left and right of the
   entries table (karty, 22 Dec 2026). Those were outside the part of the window that scrolls. The side space is now part

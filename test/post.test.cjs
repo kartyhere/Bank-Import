@@ -595,6 +595,27 @@ test('a bank account added later is planned with its own settings', async () => 
   await assert.rejects(P.plan({ ...s, bank1Ledger: '' }, 'bank1', '2026-12-10', lines(), {}, { tally }), /Fill in Settings first: the Tally bank ledger/);
 });
 
+test('amount in narration: the account setting, unless a choice was made for the date', async () => {
+  const { tally } = ledgerTally();
+  const s = { port: 9007, banks: [{ id: 'sbi', name: 'SBI' }, { id: 'bank1', name: 'Test New Bank' }], bank1Ledger: 'test bank', bank1VoucherType: 'bank receipt', bank1LastSerial: 'RCT/0042', bank1TargetLedger: 'Suspense A/c', bank1TransactionType: 'Cheque', bank1NarrationAmount: true };
+  const usual = await P.plan(s, 'bank1', '2026-12-10', lines(), {}, { tally });
+  assert.equal(usual.narrationAmount, true); assert.equal(usual.narrationAmountDefault, true); assert.equal(usual.narrationAmountFrom, 'settings');
+  assert.ok(usual.vouchers.length > 0);
+  assert.ok(usual.vouchers.every((v) => / Rs\. /.test(v.narration) && !/ Rs\. /.test(v.otherNarration)));
+  const off = await P.plan(s, 'bank1', '2026-12-10', lines(), {}, { tally, narrationAmount: false });
+  assert.equal(off.narrationAmount, false); assert.equal(off.narrationAmountDefault, true); assert.equal(off.narrationAmountFrom, 'date');
+  assert.deepEqual(off.vouchers.map((v) => v.narration), usual.vouchers.map((v) => v.otherNarration));
+  assert.deepEqual(off.vouchers.map((v) => v.otherNarration), usual.vouchers.map((v) => v.narration));
+  // The voucher sent to Tally carries the narration the preview shows.
+  assert.ok(off.vouchers.every((v) => P.voucherXml(v).includes(`<NARRATION>${P.xmlEscape(v.narration)}</NARRATION>`)));
+  const on = await P.plan({ ...s, bank1NarrationAmount: false }, 'bank1', '2026-12-10', lines(), {}, { tally, narrationAmount: true });
+  assert.equal(on.narrationAmountDefault, false); assert.equal(on.narrationAmountFrom, 'date');
+  assert.ok(on.vouchers.every((v) => / Rs\. /.test(v.narration)));
+  // Anything but true or false follows the account's setting.
+  const odd = await P.plan(s, 'bank1', '2026-12-10', lines(), {}, { tally, narrationAmount: 'no' });
+  assert.equal(odd.narrationAmount, true); assert.equal(odd.narrationAmountFrom, 'settings');
+});
+
 test('settings: bank accounts from older settings, new ids, per-bank amount in narration', () => {
   const old = T.cleanSettings({ otherName: 'Test Axis', narrationAmount: false, sbiLedger: 'A', otherLedger: 'B' });
   assert.deepEqual(old.banks, [{ id: 'sbi', name: 'SBI' }, { id: 'other', name: 'Test Axis' }]);

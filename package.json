@@ -1,6 +1,6 @@
 {
   "name": "bank-receipt-check",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "description": "Checks one day's bank credits against the receipts in Tally (read-only)",
   "main": "src/main.cjs",
   "author": "Bank Receipt Check",

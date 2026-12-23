@@ -332,6 +332,28 @@ tally.listen(0, '127.0.0.1', () => {
       if (requests.some((b) => !/<TALLYREQUEST>Export<\/TALLYREQUEST>/.test(b))) return fail('preview wrote to Tally');
       const brPv = await js(`document.getElementById('postTable').textContent`);
       if (!/CASH DEPOSIT Branch 4321 Rs\. 300\.00/.test(brPv)) return fail(`branch not in the preview narration: ${brPv.slice(0, 300)}`);
+      // Amount in the narration for this date only (0.24.0): starts from the account's setting, kept on the date's page.
+      {
+        const amt = () => js(`({ on: document.getElementById('postAmount').checked, note: document.getElementById('postAmountNote').textContent, setup: document.getElementById('postSetup').textContent, narr: [...document.querySelectorAll('#postTable [data-narr-key]')].map((e) => e.textContent) })`);
+        const a0 = await amt();
+        if (!a0.on || !/As set for this account/.test(a0.note) || !/Amount in narration: yes ·/.test(a0.setup) || !a0.narr.length || !a0.narr.every((n) => / Rs\. /.test(n))) return fail(`amount box at start ${JSON.stringify(a0)}`);
+        await js(`document.getElementById('postAmount').click()`); await wait(400);
+        const a1 = await amt();
+        if (a1.on || !/For this date only\. This account's setting is with the amount/.test(a1.note) || !/Amount in narration: no \(for this date\)/.test(a1.setup) || a1.narr.some((n) => / Rs\. /.test(n)) || !a1.narr.some((n) => /CASH DEPOSIT Branch 4321$/.test(n))) return fail(`amount box off ${JSON.stringify(a1)}`);
+        if (process.env.SHOT_AMOUNT) fs.writeFileSync(process.env.SHOT_AMOUNT, (await wc.capturePage()).toPNG());
+        const kept = await js(`window.brc.previewPost('2026-12-10', 'sbi').then((p) => [p.narrationAmount, p.narrationAmountDefault, p.narrationAmountFrom, p.vouchers.every((v) => !/ Rs\\. /.test(v.narration))].join(' '))`);
+        if (kept !== 'false true date true') return fail(`amount choice not kept for the date: ${kept}`);
+        const other = await js(`window.brc.previewPost('2026-12-11', 'sbi').then((p) => p.narrationAmountFrom, (e) => 'none: ' + e.message)`);
+        if (other === 'date') return fail('amount choice leaked to another date');
+        const key0 = await js(`document.querySelector('#postTable input[data-key]').dataset.key`);
+        const guard = await js(`window.brc.post('2026-12-10', 'sbi', [${JSON.stringify(key0)}], true, undefined, undefined, undefined, true).then(() => 'posted', (e) => e.message)`);
+        if (!/without the amount, not as shown\. Nothing was posted/.test(guard) || requests.some((b) => /Import Data/.test(b))) return fail(`amount guard ${guard}`);
+        await js(`document.getElementById('postAmount').click()`); await wait(400);
+        const a2 = await amt();
+        if (!a2.on || !/As set for this account/.test(a2.note) || !a2.narr.every((n) => / Rs\. /.test(n))) return fail(`amount box back on ${JSON.stringify(a2)}`);
+        const back2 = await js(`window.brc.previewPost('2026-12-10', 'sbi').then((p) => p.narrationAmountFrom)`);
+        if (back2 !== 'settings') return fail(`back to Settings ${back2}`);
+      }
       // Select all / Unselect all; serial numbers follow the ticked lines only.
       const sel = (act) => js(`(() => { ${act}; return [...document.querySelectorAll('#postTable tbody tr')].map((r) => (r.querySelector('input').checked ? 'x' : 'o') + r.children[1].textContent).join(',') + ' | ' + document.getElementById('postTotals').textContent + ' | ' + document.getElementById('postRun').disabled; })()`);
       const s0 = await sel("document.getElementById('postSelectNone').click()");

@@ -500,6 +500,7 @@
       <button id="postTypeApply" type="button" class="small">Set for ticked</button>
       <span id="postTotals" class="hint" aria-live="polite"></span>
     </div>
+    <div class="post-amount"><label class="check"><input id="postAmount" type="checkbox"> Add the credited amount to the narration on this date</label> <span id="postAmountNote" class="hint" aria-live="polite"></span></div>
     <p class="hint">The Cr ledger and transaction type boxes on each line can be changed before you post.</p>
     <div id="postTable" class="table-wrap post-table"></div>
     <datalist id="postLedgerList"></datalist>
@@ -546,7 +547,7 @@
       <label class="field">Default ledger (lines no rule sends elsewhere)<input data-f="TargetLedger" list="allLedgerList" autocomplete="off" placeholder="Usually Suspense"></label>
       <label class="field">Default transaction type<input data-f="TransactionType" list="transactionTypes" autocomplete="off"></label>
     </div>
-    <label class="check"><input type="checkbox" data-f="NarrationAmount"> Add the credited amount to the narration (after the statement description)</label>
+    <label class="check"><input type="checkbox" data-f="NarrationAmount"> Add the credited amount to the narration (after the statement description). This is the account's usual choice; one date can be changed in its posting preview.</label>
     <label class="check"><input type="checkbox" data-f="InterBank"> Post every line as Inter Bank Transfer (RTGS when the statement line says RTGS, else NEFT), with its ledger as bank party, the way Tally saves them, so they show in Tally's bank reconciliation</label>
     <h4><span class="part">3</span> Rules by search&nbsp;<span class="hint inline">(used on every date)</span></h4>
     <p class="hint">When a statement line has the text, in the column you pick, the rule applies. "Ref No. only" looks only in the statement's Ref No. column, so a word there no longer catches descriptions too. For ledgers and types the newest matching rule wins. One line can still be changed in the posting preview.</p>

@@ -76,7 +76,7 @@ function store(dir) {
     const day = load(date);
     const old = day.banks[checkBank(bank)];
     // Lines already posted to Tally stay recorded, even if the statement is opened again.
-    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null, posted: old?.posted || {}, ledgers: old?.ledgers || {} };
+    day.banks[checkBank(bank)] = { statement, dateCheck: dateCheck(statement.credits, date), result: null, posted: old?.posted || {}, ledgers: old?.ledgers || {}, ...(typeof old?.narrationAmount === 'boolean' ? { narrationAmount: old.narrationAmount } : {}) };
     return save(day);
   }
   function setResult(date, bank, result) {
@@ -122,7 +122,18 @@ function store(dir) {
     if (t) b.types[key] = t; else delete b.types[key];
     return save(day);
   }
-  return { load, save, list, summary, setStatement, setResult, addPosted, setLedger, setType };
+  // Amount in the narration for this bank on this date only (karty, 23 Dec 2026): true or false wins over the bank's
+  // setting; null goes back to the setting. Kept on the date's page, like the ledger and type picks.
+  function setNarrationAmount(date, bank, value) {
+    const bk = checkBank(bank);
+    if (value !== null && typeof value !== 'boolean') throw new Error('Pick yes or no for the amount in the narration.');
+    const day = load(date);
+    const b = day.banks[bk];
+    if (!b) throw new Error('Open the statement for this date first.');
+    if (value === null) delete b.narrationAmount; else b.narrationAmount = value;
+    return save(day);
+  }
+  return { load, save, list, summary, setStatement, setResult, addPosted, setLedger, setType, setNarrationAmount };
 }
 
 module.exports = { store, dateCheck, today, isIso, checkDate, checkBank, BANK_ID };

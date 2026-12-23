@@ -184,6 +184,7 @@ function withSkip(day) {
 handle('day:open', (date) => withSkip(days().load(Days.checkDate(date))));
 // The ledger for one entry of the second bank, picked in the posting preview (no Tally read; checked again before posting).
 handle('day:pickLedger', (date, bank, key, ledger) => { days().setLedger(Days.checkDate(date), bank, key, ledger); return true; });
+handle('day:narrationAmount', (date, bank, value) => { days().setNarrationAmount(Days.checkDate(date), bank, value === true ? true : value === false ? false : null); return true; });
 handle('day:pickType', (date, bank, key, type) => { days().setType(Days.checkDate(date), bank, key, type, Post.TRANSACTION_TYPES); return true; });
 
 handle('statement:open', async (date, bank) => {
@@ -267,11 +268,11 @@ function dayEntry(date, bank) {
 }
 const publicPlan = (p, s) => ({
   date: p.date, company: p.company, voucherType: p.voucherType, bankLedger: p.bankLedger,
-  targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, allInterBank: !!p.allInterBank, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount,
+  targetLedger: p.targetLedger, interBank: !!p.interBank, perEntry: !!p.perEntry, allInterBank: !!p.allInterBank, ledgers: p.ledgers || [], transactionType: p.transactionType, narrationAmount: p.narrationAmount, narrationAmountDefault: p.narrationAmountDefault, narrationAmountFrom: p.narrationAmountFrom,
   held: p.held, cleared: p.cleared, skipped: p.skipped || 0, postedBefore: p.postedBefore, backupConfirmed: s.backupConfirmed,
   autoNumber: p.autoNumber, numbering: p.numbering, numberClash: (p.numberClash || []).map((c) => ({ voucher: c.voucher, date: c.date })), lastSerial: p.lastSerial, serialFrom: p.serialFrom, serialDate: p.serialDate, lastEntry: p.lastEntry,
   transactionTypes: Post.TRANSACTION_TYPES,
-  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, hold: !!v.hold, reason: v.reason || '',
+  vouchers: p.vouchers.map((v) => ({ key: v.key, transactionType: v.transactionType, typeRule: v.typeRule, refRule: v.refRule || '', number: v.number, date: v.date, instrumentDate: v.instrumentDate, amount: v.amount, utr: v.utr, narration: v.narration, otherNarration: v.otherNarration || '', hold: !!v.hold, reason: v.reason || '',
     targetLedger: v.targetLedger, ledgerFrom: v.ledgerFrom || 'default', ledgerRule: v.ledgerRule || '', fallbackLedger: v.fallbackLedger || '', fallbackFrom: v.fallbackFrom || 'default', fallbackRule: v.fallbackRule || '',
     billWise: !!v.billWise, lineInterBank: !!v.interBank, ledgerInterBank: !!v.ledgerInterBank, typeFrom: v.typeFrom || 'default', autoType: v.autoType || '', autoFrom: v.autoFrom || 'default', lineMode: Post.transferModeFor(`${v.description || ''} ${v.narration || ''}`), ownType: v.ownType || '', ownTypeRule: v.ownTypeRule || '', ledgerMissing: v.ledgerMissing || '', noType: v.noType || '' }))
 });
@@ -279,7 +280,7 @@ const publicPlan = (p, s) => ({
 handle('post:preview', async (date, bank) => {
   const entry = dayEntry(date, bank);
   const s = loadSettings();
-  const p = await Post.plan(s, bankOf(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {} });
+  const p = await Post.plan(s, bankOf(bank), date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {}, narrationAmount: entry.narrationAmount });
   return publicPlan(p, s);
 });
 
@@ -290,7 +291,7 @@ handle('post:run', async (...args) => {
   postingNow = true;
   try { return await postRun(...args); } finally { postingNow = false; }
 });
-async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLedgers, expectTypes) {
+async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLedgers, expectTypes, expectAmount) {
   const b = bankOf(bank);
   const entry = dayEntry(date, b);
   if (!Array.isArray(keys) || !keys.length) throw new Error('Tick at least one entry to post.');
@@ -299,7 +300,7 @@ async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLe
     if (backupConfirmed !== true) throw new Error('Confirm that Tally has the backup company open before the first posting.');
     s = saveSettings({ backupConfirmed: true });
   }
-  const p = await Post.plan(s, b, date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {} });
+  const p = await Post.plan(s, b, date, entry.statement.credits, entry.posted || {}, { today: Days.today(), ledgerPicks: entry.ledgers || {}, typePicks: entry.types || {}, narrationAmount: entry.narrationAmount });
   // Tally reserves no numbers for a preview: the plan above read the voucher type's last number again just now. If it
   // moved since the preview (someone entered a voucher of that type), nothing is posted and the preview comes back with
   // the new numbers to confirm again.
@@ -316,6 +317,10 @@ async function postRun(date, bank, keys, backupConfirmed, expectSerial, expectLe
   if (expectLedgers && typeof expectLedgers === 'object') {
     const moved = chosen.filter((v) => Tally.ledgerKey(expectLedgers[v.key]) !== Tally.ledgerKey(v.targetLedger));
     if (moved.length) throw new Error(`The ledger of ${moved.length} ticked entr${moved.length === 1 ? 'y' : 'ies'} is not the one shown (${moved[0].targetLedger} now). Nothing was posted. Open the preview again.`);
+  }
+  // The narrations go in with or without the amount, as the preview showed them.
+  if (typeof expectAmount === 'boolean' && expectAmount !== !!p.narrationAmount) {
+    throw new Error(`The narrations would go in ${p.narrationAmount ? 'with' : 'without'} the amount, not as shown. Nothing was posted. Open the preview again.`);
   }
   // And the transaction type each ticked entry goes in with must be the one the preview showed (karty, 17 Dec 2026).
   if (expectTypes && typeof expectTypes === 'object') {

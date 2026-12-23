@@ -287,6 +287,8 @@ td.lcell small { color: var(--t-muted); margin-left: 4px; }
 .post-table td.desc { max-width: 420px; }
 .post-select { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .post-select select { width: auto; min-width: 200px; height: 32px; font-size: 13px; }
+.post-amount { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
+.post-amount .check { margin: 0; }
 .ledger-cell { min-width: 240px; background: var(--t-self); }
 .ledger-pick, .ttype select.type-pick { height: 36px; font-size: 13px; border: 2px solid var(--t-brand-line); background: var(--t-sunken); }
 .ledger-pick.bad { border-color: var(--t-danger); }

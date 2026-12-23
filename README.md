@@ -5,7 +5,7 @@ It reads Tally over its XML server, and can post the receipts that are not in Ta
 creates new receipt vouchers; it never changes or deletes anything, and never creates ledgers or voucher types.
 Every read of Tally asks for one date, never a range.
 
-**Latest version: 0.23.1** (22 Dec 2026). `CHANGES.md` lists what changed in each version, newest first.
+**Latest version: 0.24.0** (23 Dec 2026). `CHANGES.md` lists what changed in each version, newest first.
 
 ## Download and first start
 
@@ -130,7 +130,9 @@ Same as entering it by hand: voucher type and date (the date being entered), Dr 
 (picked on the line, else a rule, else the default in Settings; no bill-wise details, or the whole receipt On Account
 for a ledger kept bill by bill), the amount, bank allocation with the line's transaction type and instrument date =
 the statement's Txn Date (instrument number and bank name left blank), narration = the statement description plus
-"Rs. 1,500.00" (the amount can be switched off). No name on receipt.
+"Rs. 1,500.00". Whether the amount goes in is set for each bank account in Settings, and can be changed for one
+date in the posting preview (*Add the credited amount to the narration on this date*); that date keeps the choice. No
+name on receipt.
 
 - **Transaction type**: picked on the line in the preview, else set by a rule, else Inter Bank Transfer (when the line
   posts that way), else the default in Settings.

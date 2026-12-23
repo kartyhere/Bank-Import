@@ -177,7 +177,8 @@ function buildVouchers(credits, date, cfg) {
   return credits.map((c, i) => ({
     key: creditKey(c), date, voucherType: cfg.voucherType, number: numbers[i] || '',
     bankLedger: cfg.bankLedger, amount: c.amount, ...ledgerFor(c, creditKey(c), cfg),
-    ...((t) => ({ transactionType: t.type, typeRule: t.rule, ownType: t.type, ownTypeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
+    ...((t) => ({ transactionType: t.type, typeRule: t.rule, ownType: t.type, ownTypeRule: t.rule }))(Tally.typeFor(c, cfg.typeRules, cfg.transactionType)), instrumentDate: c.date, narration: narrationFor(c, cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)),
+    otherNarration: narrationFor(c, !cfg.narrationAmount, !!Tally.refRuleFor(c, cfg.refRules), !!Tally.branchRuleFor(c, cfg.branchRules)), refRule: Tally.refRuleFor(c, cfg.refRules),
     branchRule: Tally.branchRuleFor(c, cfg.branchRules),
     utr: c.utr, description: c.description, row: c.row
   }));
@@ -284,9 +285,14 @@ function readOnce(tally) {
     return kept.get(xml);
   };
 }
-async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {}, typePicks = {} } = {}) {
+async function plan(settings, bank, date, statementCredits, postedKeys = {}, { tally = Tally.ask, today = '', ledgerPicks = {}, typePicks = {}, narrationAmount } = {}) {
   tally = readOnce(tally);
   const cfg = importSettings(settings, bank);
+  // The amount in the narration: the bank account's own setting, unless a choice was made for this date in the posting
+  // preview (karty, 23 Dec 2026: some accounts on some days don't need the amount).
+  const amountDefault = cfg.narrationAmount;
+  const amountForDay = typeof narrationAmount === 'boolean' ? narrationAmount : null;
+  cfg.narrationAmount = amountForDay === null ? amountDefault : amountForDay;
   cfg.picks = cfg.perEntry ? cleanPicks(ledgerPicks) : {};
   const typePick = cleanTypePicks(typePicks);
   const missing = missingSettings(cfg);
@@ -371,7 +377,7 @@ async function plan(settings, bank, date, statementCredits, postedKeys = {}, { t
   });
   return {
     date, bank, company, voucherType: vt.name, bankLedger: bankL.name, targetLedger: targetL.name, ledgerRules: cfg.ledgerRules, interBank, perEntry: cfg.perEntry, allInterBank: everyLine, ledgers: choices,
-    transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, takenNumbers, numberClash, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, lastEntry: publicLast(last),
+    transactionType: interBank ? INTER_BANK.type : cfg.transactionType, lastSerial, autoNumber, numbering: vt.numbering || '', serialFrom, serialDate, takenNumbers, numberClash, lookBack: LOOK_BACK_DAYS, narrationAmount: cfg.narrationAmount, narrationAmountDefault: amountDefault, narrationAmountFrom: amountForDay === null ? 'settings' : 'date', lastEntry: publicLast(last),
     vouchers, held: fresh.toCheck.filter((c) => !postedKeys[creditKey(c)]).length, cleared: fresh.entered.length, skipped: fresh.skipped.length, postedBefore: already.length, result: fresh
   };
 }

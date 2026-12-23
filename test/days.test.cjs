@@ -59,3 +59,19 @@ test('a ledger picked for a line is kept for the second bank only, and kept over
   assert.throws(() => s.setLedger('2026-12-10', 'sbi', k, 'Test Party'));
   assert.throws(() => s.setLedger('2026-12-10', 'other', 'nothex', 'Test Party'));
 });
+
+test('amount in narration chosen for one bank on one date is kept, also over a new upload', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brc-days-'));
+  const s = store(dir);
+  assert.throws(() => s.setNarrationAmount('2026-12-10', 'sbi', false), /Open the statement/);
+  s.setStatement('2026-12-10', 'sbi', { fileName: 'a.xlsx', credits: [c('2026-12-10', 100)] });
+  s.setStatement('2026-12-10', 'other', { fileName: 'b.xlsx', credits: [c('2026-12-10', 100)] });
+  s.setNarrationAmount('2026-12-10', 'sbi', false);
+  assert.equal(s.load('2026-12-10').banks.sbi.narrationAmount, false);
+  assert.equal('narrationAmount' in s.load('2026-12-10').banks.other, false);
+  s.setStatement('2026-12-10', 'sbi', { fileName: 'c.xlsx', credits: [c('2026-12-10', 1)] });
+  assert.equal(s.load('2026-12-10').banks.sbi.narrationAmount, false);
+  s.setNarrationAmount('2026-12-10', 'sbi', null);
+  assert.equal('narrationAmount' in s.load('2026-12-10').banks.sbi, false);
+  assert.throws(() => s.setNarrationAmount('2026-12-10', 'sbi', 'no'), /yes or no/);
+});
