@@ -30,7 +30,8 @@ jobs:
           set -e
           E="xvfb-run -a node_modules/.bin/electron --no-sandbox --disable-gpu"
           SHOT_AMOUNT=$PWD/amount.png SHOT_CONFIRM=$PWD/confirm.png $E test/check-electron-smoke.cjs
-          for t in electron filters multi utr-rules; do $E test/$t-electron-smoke.cjs; done
+          $E test/electron-smoke.cjs
+          for t in filters multi utr-rules; do $E test/$t-electron-smoke.cjs; done
           env -u LOGIN_TEST_USER LOGIN_TEST_IDLE_MS=4000 $E test/login-electron-smoke.cjs
           for f in '' --restore --reinstall --update; do env -u LICENSE_TEST_OFF -u LOGIN_TEST_USER $E test/license-login-electron-smoke.cjs $f; done
       - name: Pictures (base64, made-up data)
